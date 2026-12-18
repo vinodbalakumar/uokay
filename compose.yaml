@@ -1,0 +1,29 @@
+name: uokay-local
+
+services:
+  valkey:
+    image: valkey/valkey:8-alpine
+    command: ["valkey-server", "--appendonly", "yes"]
+    ports:
+      - "127.0.0.1:6379:6379"
+    volumes:
+      - uokay-valkey-data:/data
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+    restart: unless-stopped
+
+  livekit:
+    image: livekit/livekit-server:latest
+    command: ["--dev", "--bind", "0.0.0.0", "--node-ip", "${UOKAY_LAN_IP:-127.0.0.1}"]
+    ports:
+      - "${UOKAY_LAN_IP:-127.0.0.1}:7880:7880/tcp"
+      - "${UOKAY_LAN_IP:-127.0.0.1}:7881:7881/tcp"
+      - "${UOKAY_LAN_IP:-127.0.0.1}:7882:7882/udp"
+    restart: unless-stopped
+
+volumes:
+  uokay-valkey-data:
+    name: uokay-valkey-data

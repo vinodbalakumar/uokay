@@ -1,0 +1,162 @@
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, Optional } from "@nestjs/common";
+import type { CreatorApplicationView, CreatorDiscoveryProfile, CreatorFollowResult, StartCreatorLiveRoom } from "@uokay/contracts";
+import { PrismaService } from "./prisma.service.js";
+import { RoomsService, type CreatorLiveMediaSnapshot } from "./rooms.service.js";
+import { toUserProfile } from "./users.js";
+
+const ENGAGED_CALL_STATUSES = ["QUEUED", "RINGING", "ACTIVE"] as const;
+const CREATOR_PRESENCE_PRIORITY = { AVAILABLE: 0, BUSY: 1, DO_NOT_DISTURB: 2, AWAY: 3, OFFLINE: 4, UNKNOWN: 5 } as const;
+
+function adultBirthdateCutoff(now = new Date()): Date {
+  const year = now.getUTCFullYear() - 18;
+  const month = now.getUTCMonth();
+  const day = Math.min(now.getUTCDate(), new Date(Date.UTC(year, month + 1, 0)).getUTCDate());
+  return new Date(Date.UTC(year, month, day));
+}
+
+@Injectable()
+export class CreatorService {
+  constructor(private readonly prisma: PrismaService, @Optional() private readonly rooms?: RoomsService) {}
+
+  async getApplication(userId: string): Promise<CreatorApplicationView | null> {
+    const application = await this.prisma.creatorApplication.findUnique({ where: { userId } });
+    return application ? toApplicationView(application) : null;
+  }
+
+  async discover(userId: string, limit: number): Promise<CreatorDiscoveryProfile[]> {
+    const requestedLimit = Math.min(Math.max(Math.floor(limit), 1), 50);
+    const relationships = await this.prisma.userBlock.findMany({
+      where: { OR: [{ blockerId: userId }, { blockedId: userId }] },
+      select: { blockerId: true, blockedId: true },
+    });
+    const excludedUserIds = new Set<string>([userId]);
+    for (const relationship of relationships) {
+      excludedUserIds.add(relationship.blockerId);
+      excludedUserIds.add(relationship.blockedId);
+    }
+    const applications = await this.prisma.creatorApplication.findMany({
+      where: {
+        status: "APPROVED",
+        userId: { notIn: [...excludedUserIds] },
+        user: {
+          status: "ACTIVE",
+          dateOfBirth: { lte: adultBirthdateCutoff() },
+        },
+      },
+      orderBy: [{ updatedAt: "desc" }, { createdAt: "desc" }, { userId: "asc" }],
+      take: 50,
+      include: {
+        user: {
+          include: {
+            initiatedCalls: { where: { status: { in: [...ENGAGED_CALL_STATUSES] } }, select: { id: true } },
+            receivedCalls: { where: { status: { in: [...ENGAGED_CALL_STATUSES] } }, select: { id: true } },
+            defaultAvatar: { select: { id: true, avatarCode: true, genderCategory: true, assetKey: true, displayName: true } },
+            creatorFollowsReceived: { where: { followerId: userId }, select: { followerId: true } },
+            hostedRooms: {
+              where: { status: "LIVE", category: "CELEBRITY_LIVE" },
+              orderBy: { createdAt: "desc" },
+              take: 1,
+            },
+          },
+        },
+      },
+    });
+    const creatorRooms = applications.flatMap(({ user }) => (user.hostedRooms ?? []).map((room) => ({ roomId: room.id, hostUserId: user.id })));
+    let mediaSnapshots = new Map<string, CreatorLiveMediaSnapshot>();
+    try { if (this.rooms) mediaSnapshots = await this.rooms.getCreatorLiveMediaSnapshots(creatorRooms); } catch { /* Hide live state when LiveKit cannot verify it. */ }
+    return applications.map(({ displayName, user }) => {
+      const room = user.hostedRooms?.[0];
+      const media = room ? mediaSnapshots.get(room.id) : null;
+      return {
+        ...toUserProfile(user),
+        displayName,
+        isFollowing: (user.creatorFollowsReceived?.length ?? 0) > 0,
+        liveRoom: room && media ? {
+          id: room.id,
+          title: room.title,
+          language: room.language,
+          createdAt: room.createdAt.toISOString(),
+          viewerCount: media.viewerCount,
+          mediaMode: media.mediaMode,
+        } : null,
+      };
+    }).sort((left, right) => CREATOR_PRESENCE_PRIORITY[left.presence] - CREATOR_PRESENCE_PRIORITY[right.presence]).slice(0, requestedLimit);
+  }
+
+  async startLive(userId: string, input: StartCreatorLiveRoom) {
+    const application = await this.prisma.creatorApplication.findUnique({ where: { userId }, select: { status: true } });
+    if (application?.status !== "APPROVED") throw new ForbiddenException({ code: "CREATOR_APPROVAL_REQUIRED", message: "Only an approved creator can start a live broadcast." });
+    const existing = await this.prisma.liveRoom.findFirst({ where: { hostUserId: userId, category: "CELEBRITY_LIVE", status: "LIVE" }, select: { id: true, createdAt: true, mediaMode: true } });
+    if (existing) {
+      const snapshot = await this.rooms?.getCreatorLiveMediaSnapshot(existing.id, userId).catch(() => null);
+      if (snapshot && this.rooms) return { room: await this.rooms.get(userId, existing.id), mediaMode: existing.mediaMode ?? snapshot.mediaMode };
+      if (this.rooms?.isCreatorLiveStarting(existing.createdAt)) return { room: await this.rooms.get(userId, existing.id), mediaMode: existing.mediaMode ?? input.mediaMode };
+      if (this.rooms) await this.rooms.end(userId, existing.id);
+    }
+    if (!this.rooms) throw new ConflictException({ code: "CREATOR_LIVE_UNAVAILABLE", message: "Creator live rooms are unavailable in this environment." });
+    const room = await this.rooms.create(userId, { ...input, category: "CELEBRITY_LIVE" });
+    return { room, mediaMode: input.mediaMode };
+  }
+
+  async follow(userId: string, creatorId: string): Promise<CreatorFollowResult> {
+    if (userId === creatorId) throw new BadRequestException({ code: "CREATOR_FOLLOW_SELF", message: "You cannot follow your own creator profile." });
+    const [blocked, application] = await Promise.all([
+      this.prisma.userBlock.findFirst({ where: { OR: [{ blockerId: userId, blockedId: creatorId }, { blockerId: creatorId, blockedId: userId }] }, select: { id: true } }),
+      this.prisma.creatorApplication.findFirst({
+        where: { userId: creatorId, status: "APPROVED", user: { status: "ACTIVE", dateOfBirth: { lte: adultBirthdateCutoff() } } },
+        select: { userId: true },
+      }),
+    ]);
+    if (blocked) throw new ForbiddenException({ code: "CREATOR_FOLLOW_BLOCKED", message: "This creator is unavailable." });
+    if (!application) throw new NotFoundException({ code: "CREATOR_NOT_FOUND", message: "This creator profile is unavailable." });
+    await this.prisma.creatorFollow.upsert({
+      where: { followerId_creatorId: { followerId: userId, creatorId } },
+      create: { followerId: userId, creatorId },
+      update: {},
+    });
+    return { creatorId, isFollowing: true };
+  }
+
+  async unfollow(userId: string, creatorId: string): Promise<CreatorFollowResult> {
+    await this.prisma.creatorFollow.deleteMany({ where: { followerId: userId, creatorId } });
+    return { creatorId, isFollowing: false };
+  }
+
+  async submitApplication(userId: string, displayName: string, introduction: string): Promise<CreatorApplicationView> {
+    const cleanName = displayName.trim();
+    const cleanIntroduction = introduction.trim();
+    if (cleanName.length < 2 || cleanIntroduction.length < 20) {
+      throw new BadRequestException({ code: "CREATOR_APPLICATION_INCOMPLETE", message: "Add a display name and an introduction of at least 20 characters." });
+    }
+    const existing = await this.prisma.creatorApplication.findUnique({ where: { userId } });
+    if (existing?.status === "PENDING" || existing?.status === "APPROVED") {
+      throw new ConflictException({ code: "CREATOR_APPLICATION_EXISTS", message: "An application is already pending or approved." });
+    }
+    let application;
+    try {
+      application = existing
+        ? await this.prisma.creatorApplication.update({ where: { userId }, data: { displayName: cleanName, introduction: cleanIntroduction, status: "PENDING" } })
+        : await this.prisma.creatorApplication.create({ data: { userId, displayName: cleanName, introduction: cleanIntroduction } });
+    } catch (error) {
+      if (isUniqueConstraintError(error)) throw new ConflictException({ code: "CREATOR_APPLICATION_EXISTS", message: "An application was submitted at the same time. Refresh to see its status." });
+      throw error;
+    }
+    return toApplicationView(application);
+  }
+
+  async withdrawApplication(userId: string): Promise<CreatorApplicationView> {
+    const application = await this.prisma.creatorApplication.findUnique({ where: { userId } });
+    if (!application) throw new NotFoundException({ code: "CREATOR_APPLICATION_NOT_FOUND", message: "There is no creator application to withdraw." });
+    if (application.status !== "PENDING") throw new ConflictException({ code: "CREATOR_APPLICATION_NOT_PENDING", message: "Only a pending application can be withdrawn." });
+    const updated = await this.prisma.creatorApplication.update({ where: { userId }, data: { status: "WITHDRAWN" } });
+    return toApplicationView(updated);
+  }
+}
+
+function isUniqueConstraintError(error: unknown): boolean {
+  return typeof error === "object" && error !== null && "code" in error && error.code === "P2002";
+}
+
+function toApplicationView(application: { id: string; displayName: string; introduction: string; status: "PENDING" | "APPROVED" | "REJECTED" | "WITHDRAWN"; createdAt: Date; updatedAt: Date }): CreatorApplicationView {
+  return { id: application.id, displayName: application.displayName, introduction: application.introduction, status: application.status, createdAt: application.createdAt.toISOString(), updatedAt: application.updatedAt.toISOString() };
+}

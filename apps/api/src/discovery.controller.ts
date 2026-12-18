@@ -1,0 +1,38 @@
+import { BadRequestException, Controller, Get, Query, UseGuards } from "@nestjs/common";
+import type { UserProfile } from "@uokay/contracts";
+import { CurrentUser, type UserClaims } from "./current-user.decorator.js";
+import { data } from "./http.js";
+import { DiscoveryService } from "./discovery.service.js";
+import { parseDiscoveryFilters, parseDiscoveryLimit, parseDiscoveryOffset } from "./discovery-query.js";
+import { UserAuthGuard } from "./user-auth.guard.js";
+
+@Controller("discovery")
+@UseGuards(UserAuthGuard)
+export class DiscoveryController {
+  constructor(private readonly discovery: DiscoveryService) {}
+
+  @Get("recommended")
+  async recommended(
+    @CurrentUser() user: UserClaims,
+    @Query("limit") limit?: string,
+    @Query("languages") languages?: string | string[],
+    @Query("topics") topics?: string | string[],
+    @Query("availability") availability?: string,
+    @Query("offset") rawOffset?: string,
+  ): Promise<{ data: UserProfile[] }> {
+    if (availability !== undefined && availability !== "offline") {
+      throw new BadRequestException({ code: "DISCOVERY_AVAILABILITY_INVALID", message: "Availability must be offline when provided." });
+    }
+    const filters = parseDiscoveryFilters({ languages, topics });
+    const pageSize = parseDiscoveryLimit(limit);
+    const offset = parseDiscoveryOffset(rawOffset);
+    if (availability === "offline") {
+      const windowSize = offset + pageSize;
+      const available = await this.discovery.recommended(user.sub, windowSize, filters);
+      if (available.length > 0) return data([]);
+      const offline = await this.discovery.offlineFallback(user.sub, windowSize, filters);
+      return data(offline.slice(offset, windowSize));
+    }
+    return data(await this.discovery.discoverable(user.sub, pageSize, filters, offset));
+  }
+}

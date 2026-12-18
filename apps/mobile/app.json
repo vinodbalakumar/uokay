@@ -1,0 +1,116 @@
+{
+  "expo": {
+    "name": "UOkay",
+    "slug": "uokay",
+    "scheme": "uokay",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "automatic",
+    "newArchEnabled": true,
+    "plugins": [
+      "expo-secure-store",
+      "@react-native-community/datetimepicker",
+      "expo-localization",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Choose a profile photo to show people you connect with.",
+          "cameraPermission": "UOkay uses the camera during a video call when you choose to turn video on.",
+          "microphonePermission": "UOkay uses the microphone for audio and video calls when you choose to connect."
+        }
+      ],
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Use your location once to look up a city or region you choose to share. UOkay saves the place name only, not your coordinates."
+        }
+      ],
+      "@livekit/react-native-expo-plugin",
+      "@config-plugins/react-native-webrtc",
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#080B20",
+          "image": "./assets/uokay-logo-neon.png",
+          "imageWidth": 200,
+          "resizeMode": "contain",
+          "enableFullScreenImage_legacy": false,
+          "dark": {
+            "backgroundColor": "#080B20",
+            "image": "./assets/uokay-logo-neon.png"
+          },
+          "ios": {
+            "backgroundColor": "#080B20",
+            "image": "./assets/uokay-logo-neon.png",
+            "tabletImage": "./assets/uokay-logo-neon.png",
+            "imageWidth": 200,
+            "resizeMode": "contain",
+            "enableFullScreenImage_legacy": false,
+            "dark": {
+              "backgroundColor": "#080B20",
+              "image": "./assets/uokay-logo-neon.png",
+              "tabletImage": "./assets/uokay-logo-neon.png"
+            }
+          },
+          "android": {
+            "backgroundColor": "#080B20",
+            "image": "./assets/uokay-logo-neon.png",
+            "imageWidth": 200,
+            "resizeMode": "contain",
+            "dark": {
+              "backgroundColor": "#080B20",
+              "image": "./assets/uokay-logo-neon.png"
+            }
+          }
+        }
+      ],
+      "expo-audio"
+    ],
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.uokay.app",
+      "infoPlist": {
+        "NSMicrophoneUsageDescription": "UOkay uses the microphone for an audio or video call when you choose to connect.",
+        "NSCameraUsageDescription": "UOkay uses the camera during a video call when you choose to turn video on.",
+        "NSLocalNetworkUsageDescription": "UOkay connects to its local development API and media server over your Wi-Fi network for sign-in and calls.",
+        "NSAppTransportSecurity": {
+          "NSAllowsLocalNetworking": true
+        }
+      },
+      "bitcode": false
+    },
+    "android": {
+      "package": "com.uokay.app",
+      "permissions": [
+        "android.permission.ACCESS_COARSE_LOCATION",
+        "android.permission.RECORD_AUDIO",
+        "android.permission.CAMERA",
+        "android.permission.ACCESS_FINE_LOCATION",
+        "android.permission.ACCESS_NETWORK_STATE",
+        "android.permission.INTERNET",
+        "android.permission.MODIFY_AUDIO_SETTINGS",
+        "android.permission.SYSTEM_ALERT_WINDOW",
+        "android.permission.WAKE_LOCK",
+        "android.permission.BLUETOOTH"
+      ],
+      "adaptiveIcon": {
+        "backgroundColor": "#F5D5E2",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": true
+    },
+    "extra": {
+      "eas": {
+        "projectId": "2b4aa439-61a9-4bba-b906-5660ae58e4b5"
+      }
+    },
+    "owner": "vinodbalakumar"
+  }
+}

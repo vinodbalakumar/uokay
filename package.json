@@ -1,0 +1,36 @@
+{
+  "name": "uokay",
+  "version": "0.1.0",
+  "private": true,
+  "packageManager": "pnpm@11.25.0",
+  "engines": {
+    "node": ">=24.11.0",
+    "pnpm": ">=10.0.0"
+  },
+  "scripts": {
+    "dev": "concurrently -k -n api,admin,website -c cyan,magenta,green \"pnpm dev:api\" \"pnpm dev:admin\" \"pnpm dev:website\"",
+    "dev:api": "dotenv -e .env -- pnpm --filter @uokay/api dev",
+    "dev:admin": "dotenv -e .env -- pnpm --filter @uokay/admin dev",
+    "dev:website": "pnpm --filter @uokay/website dev",
+    "dev:mobile": "dotenv -e .env -v EXPO_NO_DEV_MENU=1 -- pnpm --filter @uokay/mobile start",
+    "build": "pnpm -r --if-present build",
+    "lint": "pnpm -r --if-present lint",
+    "typecheck": "pnpm -r --if-present typecheck",
+    "test": "pnpm -r --if-present test",
+    "test:integration": "pnpm --filter @uokay/api test:integration",
+    "db:migrate": "pnpm --filter @uokay/api db:migrate",
+    "db:seed": "pnpm --filter @uokay/api db:seed",
+    "db:backup-rehearsal": "node apps/api/scripts/backup-restore-rehearsal.mjs",
+    "docker:up": "docker compose up -d valkey livekit",
+    "docker:down": "docker compose stop valkey livekit"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "concurrently": "^9.2.1",
+    "dotenv-cli": "^10.0.0",
+    "eslint": "10.0.0",
+    "globals": "^17.15.0",
+    "typescript": "~5.9.3",
+    "typescript-eslint": "^8.75.0"
+  }
+}

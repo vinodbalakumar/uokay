@@ -1,0 +1,859 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum AccountStatus {
+  ACTIVE
+  SUSPENDED
+  DELETION_PENDING
+}
+
+enum AdminRole {
+  ADMIN
+  MODERATOR
+  SUPPORT
+}
+
+enum CallMode {
+  AUDIO
+  VIDEO
+}
+
+enum CallAvailability {
+  AUDIO
+  VIDEO
+}
+
+enum UserGender {
+  MALE
+  FEMALE
+  OTHER
+}
+
+enum PresencePreference {
+  ONLINE
+  OFFLINE
+  DO_NOT_DISTURB
+  AWAY
+}
+
+enum DiscoveryPreference {
+  WOMEN
+  MEN
+  EVERYONE
+}
+
+enum AvatarGenderCategory {
+  MALE
+  FEMALE
+  NEUTRAL
+}
+
+enum CallStatus {
+  QUEUED
+  RINGING
+  ACTIVE
+  ENDED
+  CANCELLED
+}
+
+enum CallFeedbackTag {
+  FRIENDLY
+  FUN
+  POLITE
+  GOOD_TALK
+  WOULD_CALL_AGAIN
+  GREAT_CONVERSATION
+  AUDIO_ISSUES
+  VIDEO_ISSUES
+  CALL_DROPPED
+  UNEXPECTED_BEHAVIOR
+  SAFETY_CONCERN
+}
+
+enum ReportCategory {
+  HARASSMENT
+  INAPPROPRIATE_CONTENT
+  UNDERAGE
+  SPAM
+  OTHER
+}
+
+enum ReportStatus {
+  OPEN
+  REVIEWING
+  RESOLVED
+  DISMISSED
+}
+
+enum CreatorApplicationStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  WITHDRAWN
+}
+
+enum PublicRequestStatus {
+  OPEN
+  IN_PROGRESS
+  RESOLVED
+  SPAM
+}
+
+enum RoomStatus {
+  LIVE
+  ENDED
+}
+
+enum RoomCategory {
+  CONNECT_ROOMS
+  MAKING_FRIENDS
+  CELEBRITY_LIVE
+  RADIO
+  WATCH_TOGETHER
+  BUSINESS_TALK
+  FLIRT_LOUNGE_18_PLUS
+}
+
+enum RoomParticipantRole {
+  HOST
+  SPEAKER
+  LISTENER
+}
+
+enum RoomSpeakerRequestStatus {
+  PENDING
+  ACCEPTED
+  DECLINED
+  CANCELLED
+}
+
+enum RoomGameStatus {
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+enum RoomGameKind {
+  TRIVIA
+}
+
+enum LedgerDirection {
+  CREDIT
+  DEBIT
+}
+
+enum FriendRequestStatus {
+  PENDING
+  ACCEPTED
+  DECLINED
+  CANCELLED
+}
+
+enum MatrimonyIntent {
+  MARRIAGE
+  SERIOUS_RELATIONSHIP
+}
+
+enum MatrimonyInterestStatus {
+  PENDING
+  ACCEPTED
+  DECLINED
+  WITHDRAWN
+}
+
+enum MatrimonyVerificationReviewStatus {
+  PENDING
+  REVIEWED
+  DECLINED
+}
+
+model User {
+  id                           String                        @id @default(uuid()) @db.Uuid
+  phoneE164                    String                        @unique
+  countryCode                  String                        @db.VarChar(4)
+  dateOfBirth                  DateTime?                     @db.Date
+  fullName                     String?                       @db.VarChar(120)
+  nickname                     String                        @default("New member") @db.VarChar(32)
+  avatarUrl                    String?
+  bio                          String?                       @db.VarChar(240)
+  languages                    String[]                      @default([])
+  locationName                 String?                       @db.VarChar(120)
+  interests                    String[]                      @default([])
+  callAvailability             CallAvailability?
+  gender                       UserGender?
+  discoveryPreference          DiscoveryPreference?
+  onboardingStep               Int                           @default(1)
+  onboardingCompleted          Boolean                       @default(false)
+  audioCallsEnabled            Boolean                       @default(true)
+  videoCallsEnabled            Boolean                       @default(true)
+  defaultAvatarId              String?                       @db.VarChar(80)
+  defaultAvatar                AvatarMaster?                 @relation(fields: [defaultAvatarId], references: [id], onDelete: SetNull)
+  status                       AccountStatus                 @default(ACTIVE)
+  isDevelopmentSeed            Boolean                       @default(false)
+  acceptedTermsAt              DateTime
+  acceptedTermsVersion         String                        @default("1.0")
+  acceptedPrivacyAt            DateTime?
+  acceptedPrivacyVersion       String?
+  ageSelfConfirmedAt           DateTime?
+  lastSeenAt                   DateTime?
+  offlineSinceAt               DateTime?                     @db.Timestamp(3)
+  presencePreference           PresencePreference            @default(ONLINE)
+  presencePreferenceStartsAt   DateTime?                     @db.Timestamp(3)
+  presencePreferenceExpiresAt  DateTime?                     @db.Timestamp(3)
+  createdAt                    DateTime                      @default(now())
+  updatedAt                    DateTime                      @updatedAt
+  refreshSessions              RefreshSession[]
+  initiatedCalls               CallSession[]                 @relation("CallInitiator")
+  receivedCalls                CallSession[]                 @relation("CallReceiver")
+  callFeedbackSubmitted        CallFeedback[]                @relation("CallFeedbackAuthor")
+  callFeedbackReceived         CallFeedback[]                @relation("CallFeedbackRecipient")
+  submittedReports             SafetyReport[]                @relation("ReportReporter")
+  reportsAbout                 SafetyReport[]                @relation("ReportSubject")
+  blocksMade                   UserBlock[]                   @relation("Blocker")
+  blocksReceived               UserBlock[]                   @relation("Blocked")
+  creatorApplication           CreatorApplication?
+  creatorFollowsMade           CreatorFollow[]               @relation("CreatorFollowActor")
+  creatorFollowsReceived       CreatorFollow[]               @relation("CreatorFollowTarget")
+  hostedRooms                  LiveRoom[]
+  roomMemberships              RoomParticipant[]
+  roomGameMemberships          RoomGamePlayer[]
+  sentRoomMessages             RoomMessage[]
+  roomSpeakerRequests          RoomSpeakerRequest[]
+  ledgerEntries                LedgerEntry[]
+  spinClaims                   SpinClaim[]
+  demoCreditGrant              DemoCreditGrant?
+  giftsSent                    VirtualGift[]                 @relation("GiftSender")
+  giftsReceived                VirtualGift[]                 @relation("GiftRecipient")
+  sentFriendRequests           FriendRequest[]               @relation("FriendRequestSender")
+  receivedFriendRequests       FriendRequest[]               @relation("FriendRequestReceiver")
+  conversationsAsA             Conversation[]                @relation("ConversationParticipantA")
+  conversationsAsB             Conversation[]                @relation("ConversationParticipantB")
+  sentMessages                 ChatMessage[]
+  notifications                Notification[]
+  matrimonyProfile             MatrimonyProfile?
+  matrimonyVerificationRequest MatrimonyVerificationRequest?
+  matrimonyInterestsSent       MatrimonyInterest[]           @relation("MatrimonyInterestSender")
+  matrimonyInterestsReceived   MatrimonyInterest[]           @relation("MatrimonyInterestReceiver")
+  matrimonyShortlistsMade      MatrimonyShortlist[]          @relation("MatrimonyShortlistOwner")
+  matrimonyShortlistsTargeted  MatrimonyShortlist[]          @relation("MatrimonyShortlistTarget")
+
+  @@index([status, lastSeenAt])
+  @@index([createdAt])
+  @@index([gender, discoveryPreference, status])
+  @@index([defaultAvatarId])
+  @@index([presencePreference, presencePreferenceExpiresAt])
+  @@index([presencePreference, presencePreferenceStartsAt, presencePreferenceExpiresAt], map: "users_presence_schedule_idx")
+  @@map("users")
+}
+
+model LanguageMaster {
+  id            String          @id @db.VarChar(80)
+  code          String          @unique @db.VarChar(32)
+  englishName   String          @db.VarChar(100)
+  nativeName    String          @db.VarChar(160)
+  regionCode    String?         @db.VarChar(16)
+  textDirection String          @default("LTR") @db.VarChar(3)
+  sortOrder     Int             @default(0)
+  isPopular     Boolean         @default(false)
+  isActive      Boolean         @default(true)
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
+  aliases       LanguageAlias[]
+
+  @@index([isActive, sortOrder])
+  @@map("language_master")
+}
+
+model LanguageAlias {
+  languageId String         @db.VarChar(80)
+  alias      String         @db.VarChar(120)
+  language   LanguageMaster @relation(fields: [languageId], references: [id], onDelete: Cascade)
+
+  @@id([languageId, alias])
+  @@index([alias])
+  @@map("language_aliases")
+}
+
+model InterestCategory {
+  id          String           @id @db.VarChar(80)
+  code        String           @unique @db.VarChar(80)
+  displayName String           @db.VarChar(120)
+  sortOrder   Int              @default(0)
+  isActive    Boolean          @default(true)
+  interests   InterestMaster[]
+
+  @@index([isActive, sortOrder])
+  @@map("interest_categories")
+}
+
+model InterestMaster {
+  id          String           @id @db.VarChar(100)
+  categoryId  String           @db.VarChar(80)
+  code        String           @unique @db.VarChar(100)
+  displayName String           @db.VarChar(120)
+  iconKey     String?          @db.VarChar(80)
+  sortOrder   Int              @default(0)
+  isActive    Boolean          @default(true)
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+  category    InterestCategory @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+
+  @@index([categoryId, isActive, sortOrder])
+  @@map("interest_master")
+}
+
+model AvatarMaster {
+  id             String               @id @db.VarChar(80)
+  avatarCode     String               @unique @db.VarChar(80)
+  genderCategory AvatarGenderCategory
+  assetKey       String               @db.VarChar(255)
+  displayName    String               @db.VarChar(120)
+  sortOrder      Int                  @default(0)
+  isActive       Boolean              @default(true)
+  createdAt      DateTime             @default(now())
+  updatedAt      DateTime             @updatedAt
+  users          User[]
+
+  @@index([genderCategory, isActive, sortOrder])
+  @@map("avatar_master")
+}
+
+model OtpChallenge {
+  id         String    @id @default(uuid()) @db.Uuid
+  phoneE164  String
+  codeHash   String
+  salt       String
+  expiresAt  DateTime
+  attempts   Int       @default(0)
+  consumedAt DateTime?
+  createdAt  DateTime  @default(now())
+
+  @@index([phoneE164, createdAt])
+  @@index([expiresAt])
+  @@map("otp_challenges")
+}
+
+model RefreshSession {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @db.Uuid
+  tokenHash String    @unique
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime  @default(now())
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, expiresAt])
+  @@index([revokedAt])
+  @@map("refresh_sessions")
+}
+
+model AdminAccount {
+  id                           String                         @id @default(uuid()) @db.Uuid
+  email                        String                         @unique
+  passwordHash                 String
+  passwordSalt                 String
+  displayName                  String
+  role                         AdminRole                      @default(ADMIN)
+  isActive                     Boolean                        @default(true)
+  createdAt                    DateTime                       @default(now())
+  updatedAt                    DateTime                       @updatedAt
+  auditLogs                    AdminAuditLog[]
+  matrimonyVerificationReviews MatrimonyVerificationRequest[] @relation("MatrimonyVerificationReviewer")
+
+  @@map("admin_accounts")
+}
+
+model AdminAuditLog {
+  id         String       @id @default(uuid()) @db.Uuid
+  adminId    String       @db.Uuid
+  action     String       @db.VarChar(80)
+  targetType String       @db.VarChar(80)
+  targetId   String       @db.VarChar(80)
+  metadata   Json?
+  createdAt  DateTime     @default(now())
+  admin      AdminAccount @relation(fields: [adminId], references: [id], onDelete: Restrict)
+
+  @@index([createdAt])
+  @@index([targetType, targetId, createdAt])
+  @@map("admin_audit_logs")
+}
+
+model ContactInquiry {
+  id        String              @id @default(uuid()) @db.Uuid
+  name      String              @db.VarChar(120)
+  email     String              @db.VarChar(254)
+  subject   String              @db.VarChar(160)
+  message   String              @db.VarChar(4000)
+  ipHash    String              @db.Char(64)
+  status    PublicRequestStatus @default(OPEN)
+  createdAt DateTime            @default(now())
+  updatedAt DateTime            @updatedAt
+
+  @@index([status, createdAt])
+  @@index([ipHash, createdAt])
+  @@map("contact_inquiries")
+}
+
+model AccountDeletionRequest {
+  id               String              @id @default(uuid()) @db.Uuid
+  name             String              @db.VarChar(120)
+  email            String              @db.VarChar(254)
+  accountPhoneE164 String?             @db.VarChar(16)
+  message          String?             @db.VarChar(1000)
+  ipHash           String              @db.Char(64)
+  status           PublicRequestStatus @default(OPEN)
+  createdAt        DateTime            @default(now())
+  updatedAt        DateTime            @updatedAt
+
+  @@index([status, createdAt])
+  @@index([ipHash, createdAt])
+  @@index([email, createdAt])
+  @@map("account_deletion_requests")
+}
+
+model CallSession {
+  id             String         @id @default(uuid()) @db.Uuid
+  initiatorId    String         @db.Uuid
+  receiverId     String?        @db.Uuid
+  mode           CallMode
+  status         CallStatus     @default(QUEUED)
+  provider       String         @default("LOCAL_SIMULATION")
+  createdAt      DateTime       @default(now())
+  lastActivityAt DateTime       @default(now())
+  startedAt      DateTime?
+  endedAt        DateTime?
+  initiator      User           @relation("CallInitiator", fields: [initiatorId], references: [id], onDelete: Cascade)
+  receiver       User?          @relation("CallReceiver", fields: [receiverId], references: [id], onDelete: SetNull)
+  feedback       CallFeedback[]
+
+  @@index([initiatorId, createdAt])
+  @@index([receiverId, createdAt])
+  @@index([status, createdAt])
+  @@map("call_sessions")
+}
+
+model CallFeedback {
+  id             String            @id @default(uuid()) @db.Uuid
+  callSessionId  String            @db.Uuid
+  authorId       String            @db.Uuid
+  recipientId    String            @db.Uuid
+  rating         Int
+  tags           CallFeedbackTag[] @default([])
+  privateComment String?           @db.VarChar(500)
+  createdAt      DateTime          @default(now())
+  callSession    CallSession       @relation(fields: [callSessionId], references: [id], onDelete: Cascade)
+  author         User              @relation("CallFeedbackAuthor", fields: [authorId], references: [id], onDelete: Cascade)
+  recipient      User              @relation("CallFeedbackRecipient", fields: [recipientId], references: [id], onDelete: Cascade)
+
+  @@unique([callSessionId, authorId])
+  @@index([recipientId, createdAt])
+  @@map("call_feedback")
+}
+
+model UserBlock {
+  id        String   @id @default(uuid()) @db.Uuid
+  blockerId String   @db.Uuid
+  blockedId String   @db.Uuid
+  reason    String?  @db.VarChar(240)
+  createdAt DateTime @default(now())
+  blocker   User     @relation("Blocker", fields: [blockerId], references: [id], onDelete: Cascade)
+  blocked   User     @relation("Blocked", fields: [blockedId], references: [id], onDelete: Cascade)
+
+  @@unique([blockerId, blockedId])
+  @@index([blockedId, createdAt])
+  @@map("user_blocks")
+}
+
+model FriendRequest {
+  id         String              @id @default(uuid()) @db.Uuid
+  senderId   String              @db.Uuid
+  receiverId String              @db.Uuid
+  status     FriendRequestStatus @default(PENDING)
+  createdAt  DateTime            @default(now())
+  updatedAt  DateTime            @updatedAt
+  sender     User                @relation("FriendRequestSender", fields: [senderId], references: [id], onDelete: Cascade)
+  receiver   User                @relation("FriendRequestReceiver", fields: [receiverId], references: [id], onDelete: Cascade)
+
+  @@unique([senderId, receiverId])
+  @@index([receiverId, status, createdAt])
+  @@index([senderId, status, createdAt])
+  @@map("friend_requests")
+}
+
+/// A separate, explicit opt-in profile. Regular UOkay profiles are never
+/// discoverable through Matrimony unless this row is enabled by its owner.
+model MatrimonyProfile {
+  id                 String          @id @default(uuid()) @db.Uuid
+  userId             String          @unique @db.Uuid
+  enabled            Boolean         @default(false)
+  consentAt          DateTime?
+  introduction       String          @default("") @db.VarChar(500)
+  intent             MatrimonyIntent @default(MARRIAGE)
+  city               String?         @db.VarChar(100)
+  education          String?         @db.VarChar(120)
+  profession         String?         @db.VarChar(120)
+  preferredCities    String[]        @default([])
+  preferredLanguages String[]        @default([])
+  preferredGenders   UserGender[]    @default([])
+  minAge             Int             @default(18)
+  maxAge             Int             @default(80)
+  createdAt          DateTime        @default(now())
+  updatedAt          DateTime        @updatedAt
+  user               User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([enabled, intent, updatedAt])
+  @@map("matrimony_profiles")
+}
+
+/// An interest is sent by one member and explicitly accepted or declined by
+/// its recipient. Acceptance records mutual consent before any communication.
+model MatrimonyInterest {
+  id         String                  @id @default(uuid()) @db.Uuid
+  senderId   String                  @db.Uuid
+  receiverId String                  @db.Uuid
+  message    String?                 @db.VarChar(240)
+  status     MatrimonyInterestStatus @default(PENDING)
+  createdAt  DateTime                @default(now())
+  updatedAt  DateTime                @updatedAt
+  sender     User                    @relation("MatrimonyInterestSender", fields: [senderId], references: [id], onDelete: Cascade)
+  receiver   User                    @relation("MatrimonyInterestReceiver", fields: [receiverId], references: [id], onDelete: Cascade)
+
+  @@unique([senderId, receiverId])
+  @@index([receiverId, status, createdAt])
+  @@index([senderId, status, createdAt])
+  @@map("matrimony_interests")
+}
+
+model MatrimonyShortlist {
+  id           String   @id @default(uuid()) @db.Uuid
+  userId       String   @db.Uuid
+  targetUserId String   @db.Uuid
+  createdAt    DateTime @default(now())
+  user         User     @relation("MatrimonyShortlistOwner", fields: [userId], references: [id], onDelete: Cascade)
+  targetUser   User     @relation("MatrimonyShortlistTarget", fields: [targetUserId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, targetUserId])
+  @@index([targetUserId])
+  @@map("matrimony_shortlists")
+}
+
+/// Local request tracking only. This workflow does not verify identity or store identity documents.
+model MatrimonyVerificationRequest {
+  id                String                            @id @default(uuid()) @db.Uuid
+  userId            String                            @unique @db.Uuid
+  status            MatrimonyVerificationReviewStatus @default(PENDING)
+  requestedAt       DateTime                          @default(now())
+  reviewedAt        DateTime?
+  reviewedByAdminId String?                           @db.Uuid
+  reviewerNote      String?                           @db.VarChar(240)
+  createdAt         DateTime                          @default(now())
+  updatedAt         DateTime                          @updatedAt
+  user              User                              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  reviewedBy        AdminAccount?                     @relation("MatrimonyVerificationReviewer", fields: [reviewedByAdminId], references: [id], onDelete: SetNull)
+
+  @@index([status, requestedAt])
+  @@map("matrimony_verification_requests")
+}
+
+enum NotificationKind {
+  FRIEND_REQUEST
+  FRIEND_ACCEPTED
+  DIRECT_MESSAGE
+}
+
+model Notification {
+  id        String           @id @default(uuid()) @db.Uuid
+  userId    String           @db.Uuid
+  kind      NotificationKind
+  title     String           @db.VarChar(80)
+  body      String           @db.VarChar(240)
+  readAt    DateTime?
+  createdAt DateTime         @default(now())
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([userId, readAt, createdAt])
+  @@map("notifications")
+}
+
+model Conversation {
+  id             String        @id @default(uuid()) @db.Uuid
+  participantAId String        @db.Uuid
+  participantBId String        @db.Uuid
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+  participantA   User          @relation("ConversationParticipantA", fields: [participantAId], references: [id], onDelete: Cascade)
+  participantB   User          @relation("ConversationParticipantB", fields: [participantBId], references: [id], onDelete: Cascade)
+  messages       ChatMessage[]
+
+  @@unique([participantAId, participantBId])
+  @@index([participantAId, updatedAt])
+  @@index([participantBId, updatedAt])
+  @@map("conversations")
+}
+
+model ChatMessage {
+  id             String       @id @default(uuid()) @db.Uuid
+  conversationId String       @db.Uuid
+  senderId       String       @db.Uuid
+  body           String       @db.VarChar(4000)
+  readAt         DateTime?
+  createdAt      DateTime     @default(now())
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  sender         User         @relation(fields: [senderId], references: [id], onDelete: Cascade)
+
+  @@index([conversationId, createdAt])
+  @@index([conversationId, senderId, readAt])
+  @@map("chat_messages")
+}
+
+model SafetyReport {
+  id         String         @id @default(uuid()) @db.Uuid
+  reporterId String         @db.Uuid
+  subjectId  String         @db.Uuid
+  category   ReportCategory
+  details    String?        @db.VarChar(1000)
+  status     ReportStatus   @default(OPEN)
+  createdAt  DateTime       @default(now())
+  updatedAt  DateTime       @updatedAt
+  reporter   User           @relation("ReportReporter", fields: [reporterId], references: [id], onDelete: Cascade)
+  subject    User           @relation("ReportSubject", fields: [subjectId], references: [id], onDelete: Cascade)
+
+  @@index([status, createdAt])
+  @@index([subjectId, createdAt])
+  @@map("safety_reports")
+}
+
+model CreatorApplication {
+  id           String                   @id @default(uuid()) @db.Uuid
+  userId       String                   @unique @db.Uuid
+  displayName  String                   @db.VarChar(80)
+  introduction String                   @db.VarChar(500)
+  status       CreatorApplicationStatus @default(PENDING)
+  createdAt    DateTime                 @default(now())
+  updatedAt    DateTime                 @updatedAt
+  user         User                     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([status, createdAt])
+  @@map("creator_applications")
+}
+
+model CreatorFollow {
+  followerId String   @db.Uuid
+  creatorId  String   @db.Uuid
+  createdAt  DateTime @default(now())
+  follower   User     @relation("CreatorFollowActor", fields: [followerId], references: [id], onDelete: Cascade)
+  creator    User     @relation("CreatorFollowTarget", fields: [creatorId], references: [id], onDelete: Cascade)
+
+  @@id([followerId, creatorId])
+  @@index([creatorId, createdAt])
+  @@map("creator_follows")
+}
+
+model LiveRoom {
+  id              String               @id @default(uuid()) @db.Uuid
+  hostUserId      String               @db.Uuid
+  title           String               @db.VarChar(100)
+  language        String               @db.VarChar(32)
+  category        RoomCategory         @default(CONNECT_ROOMS)
+  mediaMode       CallMode?
+  status          RoomStatus           @default(LIVE)
+  createdAt       DateTime             @default(now())
+  endedAt         DateTime?
+  host            User                 @relation(fields: [hostUserId], references: [id], onDelete: Cascade)
+  participants    RoomParticipant[]
+  games           RoomGame[]
+  messages        RoomMessage[]
+  speakerRequests RoomSpeakerRequest[]
+  gifts           VirtualGift[]
+
+  @@index([status, createdAt])
+  @@index([hostUserId, createdAt])
+  @@map("live_rooms")
+}
+
+model RoomParticipant {
+  id       String              @id @default(uuid()) @db.Uuid
+  roomId   String              @db.Uuid
+  userId   String              @db.Uuid
+  role     RoomParticipantRole
+  joinedAt DateTime            @default(now())
+  leftAt   DateTime?
+  room     LiveRoom            @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  user     User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([roomId, userId])
+  @@index([roomId, leftAt, role])
+  @@index([userId, leftAt])
+  @@map("room_participants")
+}
+
+model RoomMessage {
+  id        String   @id @default(uuid()) @db.Uuid
+  roomId    String   @db.Uuid
+  senderId  String   @db.Uuid
+  body      String   @db.VarChar(1000)
+  createdAt DateTime @default(now())
+  room      LiveRoom @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  sender    User     @relation(fields: [senderId], references: [id], onDelete: Cascade)
+
+  @@index([roomId, createdAt])
+  @@index([senderId, createdAt])
+  @@map("room_messages")
+}
+
+model RoomSpeakerRequest {
+  id        String                   @id @default(uuid()) @db.Uuid
+  roomId    String                   @db.Uuid
+  userId    String                   @db.Uuid
+  status    RoomSpeakerRequestStatus @default(PENDING)
+  createdAt DateTime                 @default(now())
+  updatedAt DateTime                 @updatedAt
+  room      LiveRoom                 @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  requester User                     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([roomId, userId])
+  @@index([roomId, status, createdAt])
+  @@map("room_speaker_requests")
+}
+
+model RoomGame {
+  id           String           @id @default(uuid()) @db.Uuid
+  roomId       String           @db.Uuid
+  activeRoomId String?          @unique @db.Uuid
+  kind         RoomGameKind     @default(TRIVIA)
+  status       RoomGameStatus   @default(IN_PROGRESS)
+  roundNumber  Int              @default(1)
+  roundEndsAt  DateTime
+  createdAt    DateTime         @default(now())
+  completedAt  DateTime?
+  room         LiveRoom         @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  players      RoomGamePlayer[]
+  answers      RoomGameAnswer[]
+
+  @@index([roomId, createdAt])
+  @@map("room_games")
+}
+
+model RoomGamePlayer {
+  gameId     String           @db.Uuid
+  userId     String           @db.Uuid
+  nickname   String           @db.VarChar(32)
+  teamNumber Int
+  score      Int              @default(0)
+  joinedAt   DateTime         @default(now())
+  game       RoomGame         @relation(fields: [gameId], references: [id], onDelete: Cascade)
+  user       User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  answers    RoomGameAnswer[]
+
+  @@id([gameId, userId])
+  @@index([userId, joinedAt])
+  @@map("room_game_players")
+}
+
+model RoomGameAnswer {
+  id          String         @id @default(uuid()) @db.Uuid
+  gameId      String         @db.Uuid
+  userId      String         @db.Uuid
+  roundNumber Int
+  optionIndex Int
+  isCorrect   Boolean
+  answeredAt  DateTime       @default(now())
+  game        RoomGame       @relation(fields: [gameId], references: [id], onDelete: Cascade)
+  player      RoomGamePlayer @relation(fields: [gameId, userId], references: [gameId, userId], onDelete: Cascade)
+
+  @@unique([gameId, roundNumber, userId])
+  @@index([gameId, roundNumber, answeredAt])
+  @@map("room_game_answers")
+}
+
+model LedgerEntry {
+  id          String          @id @default(uuid()) @db.Uuid
+  userId      String          @db.Uuid
+  direction   LedgerDirection
+  credits     Int
+  reason      String          @db.VarChar(80)
+  referenceId String?
+  createdAt   DateTime        @default(now())
+  user        User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([direction, createdAt])
+  @@map("ledger_entries")
+}
+
+model DemoCreditGrant {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @unique @db.Uuid
+  credits   Int      @default(100)
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("demo_credit_grants")
+}
+
+model SpinRewardConfig {
+  id            String             @id @default("default") @db.VarChar(32)
+  enabled       Boolean            @default(true)
+  cooldownHours Int                @default(24)
+  configVersion Int                @default(1)
+  updatedAt     DateTime           @updatedAt
+  rewards       SpinRewardOption[]
+
+  @@map("spin_reward_configs")
+}
+
+model SpinRewardOption {
+  id                String           @id @default(uuid()) @db.Uuid
+  configId          String           @db.VarChar(32)
+  credits           Int
+  weightBasisPoints Int
+  displayName       String           @default("UCoins reward") @db.VarChar(60)
+  color             String           @default("#EC008C") @db.VarChar(7)
+  sortOrder         Int              @default(0)
+  config            SpinRewardConfig @relation(fields: [configId], references: [id], onDelete: Cascade)
+
+  @@unique([configId, credits])
+  @@index([configId, weightBasisPoints])
+  @@map("spin_reward_options")
+}
+
+model SpinClaim {
+  id                   String   @id @default(uuid()) @db.Uuid
+  userId               String   @db.Uuid
+  idempotencyKey       String   @db.VarChar(80)
+  credits              Int
+  rewardId             String?  @db.Uuid
+  configurationVersion Int      @default(1)
+  claimedAt            DateTime @default(now())
+  user                 User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, idempotencyKey])
+  @@index([userId, claimedAt])
+  @@map("spin_claims")
+}
+
+model VirtualGift {
+  id             String   @id @default(uuid()) @db.Uuid
+  roomId         String   @db.Uuid
+  senderId       String   @db.Uuid
+  recipientId    String   @db.Uuid
+  idempotencyKey String   @db.VarChar(80)
+  giftCode       String   @db.VarChar(32)
+  credits        Int
+  createdAt      DateTime @default(now())
+  room           LiveRoom @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  sender         User     @relation("GiftSender", fields: [senderId], references: [id], onDelete: Cascade)
+  recipient      User     @relation("GiftRecipient", fields: [recipientId], references: [id], onDelete: Cascade)
+
+  @@unique([senderId, idempotencyKey])
+  @@index([roomId, createdAt])
+  @@index([senderId, createdAt])
+  @@index([recipientId, createdAt])
+  @@map("virtual_gifts")
+}

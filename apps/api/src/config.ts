@@ -1,0 +1,64 @@
+import { randomBytes } from "node:crypto";
+import dotenv from "dotenv";
+import { resolve } from "node:path";
+
+// Load workspace-local configuration before this module snapshots process.env.
+dotenv.config({ path: resolve(process.cwd(), "../../.env") });
+
+const DEVELOPMENT_PLACEHOLDER = "replace-with-a-local-random-secret";
+const configuredSecret = process.env.JWT_ACCESS_SECRET?.trim();
+
+export const configuration = {
+  nodeEnv: process.env.NODE_ENV ?? "development",
+  port: Number.parseInt(process.env.API_PORT ?? "8080", 10),
+  accessTokenTtlSeconds: 15 * 60,
+  refreshTokenTtlSeconds: Number.parseInt(process.env.JWT_REFRESH_TTL_SECONDS ?? `${30 * 24 * 60 * 60}`, 10),
+  accessSecret:
+    configuredSecret && configuredSecret !== DEVELOPMENT_PLACEHOLDER
+      ? configuredSecret
+      : randomBytes(48).toString("base64url"),
+  localOtpCode: "123456",
+  termsVersion: process.env.TERMS_VERSION?.trim() || "local-draft",
+  privacyVersion: process.env.PRIVACY_VERSION?.trim() || "local-draft",
+  exposeLocalOtpCode:
+    process.env.NODE_ENV === "development" && process.env.LOCAL_OTP_EXPOSE_CODE === "true",
+  adminEmail: process.env.ADMIN_EMAIL?.trim().toLowerCase(),
+  adminPassword: process.env.ADMIN_PASSWORD,
+  adminDisplayName: process.env.ADMIN_DISPLAY_NAME?.trim() || "UOkay Development Admin",
+  rtcProvider: process.env.RTC_PROVIDER?.trim() || "local",
+  matrimonyEnabled: process.env.MATRIMONY_ENABLED?.trim().toLowerCase() === "true",
+  livekitUrl: process.env.LIVEKIT_URL?.trim(),
+  livekitApiKey: process.env.LIVEKIT_API_KEY?.trim(),
+  livekitApiSecret: process.env.LIVEKIT_API_SECRET,
+};
+
+export function assertDevelopmentOnlyConfiguration(): void {
+  if (configuration.nodeEnv === "production") {
+    throw new Error(
+      "This UOkay API is a local development build. Production mode is disabled until real identity, RTC, payment, privacy, and operations integrations are implemented and approved.",
+    );
+  }
+
+  if (!Number.isInteger(configuration.port) || configuration.port < 1 || configuration.port > 65535) {
+    throw new Error("API_PORT must be a valid TCP port.");
+  }
+
+  if (!Number.isInteger(configuration.refreshTokenTtlSeconds) || configuration.refreshTokenTtlSeconds < 60) {
+    throw new Error("JWT_REFRESH_TTL_SECONDS must be an integer of at least 60 seconds.");
+  }
+
+  if (configuredSecret && configuredSecret !== DEVELOPMENT_PLACEHOLDER && configuredSecret.length < 32) {
+    throw new Error("JWT_ACCESS_SECRET must contain at least 32 characters when configured.");
+  }
+
+  if (configuration.adminPassword && configuration.adminPassword.length < 16) {
+    throw new Error("ADMIN_PASSWORD must contain at least 16 characters when configured.");
+  }
+
+  if (configuration.rtcProvider === "livekit-local" && (!configuration.livekitUrl || !configuration.livekitApiKey || !configuration.livekitApiSecret)) {
+    throw new Error("LiveKit local mode requires LIVEKIT_URL, LIVEKIT_API_KEY, and LIVEKIT_API_SECRET.");
+  }
+  if (configuration.rtcProvider !== "local" && configuration.rtcProvider !== "livekit-local") {
+    throw new Error("RTC_PROVIDER must be local or livekit-local in this development build.");
+  }
+}

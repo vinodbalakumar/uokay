@@ -1,0 +1,287 @@
+import { ForbiddenException, ConflictException, ServiceUnavailableException } from "@nestjs/common";
+import { jest } from "@jest/globals";
+import { RoomServiceClient, TrackSource } from "livekit-server-sdk";
+import { RoomsService } from "./rooms.service.js";
+import { configuration } from "./config.js";
+import type { PrismaService } from "./prisma.service.js";
+
+const hostId = "d5192b92-d6d8-4f1b-a693-1fc13bb8b5a7";
+const listenerId = "9bcba31e-4882-4750-8fe0-75dd335c9247";
+const roomId = "796ea74f-c2b5-4847-9943-49f9883a8a77";
+
+function user(id: string) {
+  return { id, dateOfBirth: new Date("1990-01-01T00:00:00.000Z"), nickname: "Local member", avatarUrl: null, bio: null, languages: ["en"], interests: [], lastSeenAt: new Date(), status: "ACTIVE" };
+}
+
+function room(speakerCount = 1) {
+  const hostParticipant = { id: hostId, roomId, userId: hostId, role: "HOST", joinedAt: new Date(), leftAt: null, user: user(hostId) };
+  const speakers = Array.from({ length: speakerCount - 1 }, (_, i) => ({ id: `speaker-${i}`, roomId, userId: `speaker-${i}`, role: "SPEAKER", joinedAt: new Date(), leftAt: null, user: user(`speaker-${i}`) }));
+  const listener = { id: "listener-membership", roomId, userId: listenerId, role: "LISTENER", joinedAt: new Date(), leftAt: null, user: user(listenerId) };
+  return { id: roomId, hostUserId: hostId, title: "Local room", language: "en", category: "CONNECT_ROOMS", mediaMode: null, status: "LIVE", createdAt: new Date(), endedAt: null, host: user(hostId), participants: [hostParticipant, ...speakers, listener] };
+}
+
+describe("RoomsService", () => {
+  const originalRtc = { rtcProvider: configuration.rtcProvider, livekitUrl: configuration.livekitUrl, livekitApiKey: configuration.livekitApiKey, livekitApiSecret: configuration.livekitApiSecret };
+  afterEach(() => { Object.assign(configuration, originalRtc); jest.restoreAllMocks(); });
+
+  it("filters live rooms by persisted language without changing block visibility rules", async () => {
+    const found = { ...room(), category: "RADIO" };
+    const prisma = {
+      user: { findFirst: async () => ({ id: listenerId }) },
+      liveRoom: { findMany: async (args: { where: unknown }) => {
+        expect(args.where).toEqual({ status: "LIVE", language: { equals: "Hindi", mode: "insensitive" } });
+        return [found];
+      } },
+      userBlock: { findFirst: async () => null },
+    };
+    const service = new RoomsService(prisma as unknown as PrismaService);
+    const result = await service.list(listenerId, "Hindi");
+    expect(result).toHaveLength(1);
+  });
+
+  it("lists live rooms without applying a language constraint when no filter is supplied", async () => {
+    const prisma = {
+      user: { findFirst: async () => ({ id: listenerId }) },
+      liveRoom: { findMany: async (args: { where: unknown }) => {
+        expect(args.where).toEqual({ status: "LIVE" });
+        return [];
+      } },
+    };
+    const service = new RoomsService(prisma as unknown as PrismaService);
+    await expect(service.list(listenerId)).resolves.toEqual([]);
+  });
+
+  it("reports the configured RTC provider in room summaries", async () => {
+    const found = room();
+    const prisma = {
+      user: { findFirst: async () => ({ id: listenerId }) },
+      liveRoom: { findMany: async () => [found] },
+      userBlock: { findFirst: async () => null },
+    };
+    const service = new RoomsService(prisma as unknown as PrismaService);
+
+    configuration.rtcProvider = "local";
+    await expect(service.list(listenerId)).resolves.toMatchObject([{ provider: "LOCAL_SIMULATION" }]);
+
+    configuration.rtcProvider = "livekit-local";
+    await expect(service.list(listenerId)).resolves.toMatchObject([{ provider: "LIVEKIT_LOCAL" }]);
+  });
+
+  it("filters live rooms by category", async () => {
+    const found = { ...room(), category: "RADIO" };
+    const prisma = {
+      user: { findFirst: async () => ({ id: listenerId }) },
+      liveRoom: { findMany: async (args: { where: unknown }) => {
+        expect(args.where).toEqual({ status: "LIVE", category: "RADIO" });
+        return [found];
+      } },
+      userBlock: { findFirst: async () => null },
+    };
+    const service = new RoomsService(prisma as unknown as PrismaService);
+
+    await expect(service.list(listenerId, undefined, "RADIO")).resolves.toMatchObject([{ category: "RADIO" }]);
+  });
+
+  it("persists a selected category when creating a room", async () => {
+    const createdRoom = { ...room(), category: "WATCH_TOGETHER" };
+    const create = async (args: { data: Record<string, unknown> }) => {
+      expect(args.data).toMatchObject({ hostUserId: hostId, title: "A watch room", language: "Hindi", category: "WATCH_TOGETHER" });
+      return { id: roomId };
+    };
+    const tx = {
+      liveRoom: { create, findUniqueOrThrow: async () => createdRoom },
+      roomParticipant: { create: async () => ({}) },
+    };
+    const prisma = {
+      user: { findFirst: async () => ({ id: hostId }) },
+      $transaction: async <T>(callback: (transaction: typeof tx) => Promise<T>) => callback(tx),
+    };
+    const service = new RoomsService(prisma as unknown as PrismaService);
+
+    await expect(service.create(hostId, { title: " A watch room ", language: " Hindi ", category: "WATCH_TOGETHER" }))
+      .resolves.toMatchObject({ category: "WATCH_TOGETHER" });
+  });
+
+  it("does not let an unapproved account create a celebrity live room through the general room endpoint", async () => {
+    const prisma = {
+      user: { findFirst: async () => ({ id: hostId }) },
+      creatorApplication: { findUnique: async () => ({ status: "PENDING", user: { status: "ACTIVE", dateOfBirth: new Date("1990-01-01T00:00:00.000Z") } }) },
+    };
+    const service = new RoomsService(prisma as unknown as PrismaService);
+
+    await expect(service.create(hostId, { title: "Creator broadcast", language: "Hindi", category: "CELEBRITY_LIVE" }))
+      .rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it("issues a room-scoped microphone-only publisher token to active speakers", async () => {
+    Object.assign(configuration, { rtcProvider: "livekit-local", livekitUrl: "wss://rtc.local", livekitApiKey: "local-key", livekitApiSecret: "local-secret" });
+    const current = room();
+    current.participants.find((item) => item.userId === listenerId)!.role = "SPEAKER";
+    const prisma = {
+      user: { findFirst: async () => ({ id: listenerId }) },
+      liveRoom: { findUnique: async () => current },
+      userBlock: { findFirst: async () => null },
+    };
+    const service = new RoomsService(prisma as unknown as PrismaService);
+    const result = await service.getMediaToken(listenerId, roomId);
+    const payload = JSON.parse(Buffer.from(result.participantToken.split(".")[1]!, "base64url").toString()) as { sub: string; video: Record<string, unknown> };
+
+    expect(result).toMatchObject({ serverUrl: "wss://rtc.local", canPublishAudio: true });
+    expect(payload.sub).toBe(listenerId);
+    expect(payload.video).toMatchObject({ room: roomId, roomJoin: true, canPublish: true, canSubscribe: true, canPublishData: false, canPublishSources: ["microphone"] });
+  });
+
+  it("issues a subscribe-only token to listeners and blocks nonmembers or ended rooms", async () => {
+    Object.assign(configuration, { rtcProvider: "livekit-local", livekitUrl: "wss://rtc.local", livekitApiKey: "local-key", livekitApiSecret: "local-secret" });
+    const current = room();
+    const prisma = {
+      user: { findFirst: async () => ({ id: listenerId }) },
+      liveRoom: { findUnique: async () => current },
+      userBlock: { findFirst: async () => null },
+    };
+    const service = new RoomsService(prisma as unknown as PrismaService);
+    const result = await service.getMediaToken(listenerId, roomId);
+    const payload = JSON.parse(Buffer.from(result.participantToken.split(".")[1]!, "base64url").toString()) as { video: Record<string, unknown> };
+    expect(result.canPublishAudio).toBe(false);
+    expect(payload.video).toMatchObject({ canPublish: false, canSubscribe: true, canPublishData: false, canPublishSources: [] });
+
+    await expect(service.getMediaToken("not-a-member", roomId)).rejects.toBeInstanceOf(ForbiddenException);
+    current.status = "ENDED";
+    await expect(service.getMediaToken(listenerId, roomId)).rejects.toBeInstanceOf(ConflictException);
+  });
+
+  it("grants an approved creator camera publishing while keeping the broadcast room-scoped", async () => {
+    Object.assign(configuration, { rtcProvider: "livekit-local", livekitUrl: "wss://rtc.local", livekitApiKey: "local-key", livekitApiSecret: "local-secret" });
+    const current = { ...room(), category: "CELEBRITY_LIVE", mediaMode: "VIDEO" };
+    const prisma = {
+      user: { findFirst: async () => ({ id: hostId }) },
+      liveRoom: { findUnique: async () => current },
+      creatorApplication: { findUnique: async () => ({ status: "APPROVED", user: { status: "ACTIVE", dateOfBirth: new Date("1990-01-01T00:00:00.000Z") } }) },
+      userBlock: { findFirst: async () => null },
+    };
+    const service = new RoomsService(prisma as unknown as PrismaService);
+
+    const result = await service.getMediaToken(hostId, roomId);
+    const payload = JSON.parse(Buffer.from(result.participantToken.split(".")[1]!, "base64url").toString()) as { video: Record<string, unknown> };
+
+    expect(result).toMatchObject({ canPublishAudio: true, canPublishVideo: true, isCreatorHost: true });
+    expect(payload.video).toMatchObject({ room: roomId, canPublish: true, canSubscribe: true, canPublishSources: ["microphone", "camera"] });
+  });
+
+  it("does not grant camera publishing to an approved creator who started audio-only", async () => {
+    Object.assign(configuration, { rtcProvider: "livekit-local", livekitUrl: "wss://rtc.local", livekitApiKey: "local-key", livekitApiSecret: "local-secret" });
+    const prisma = {
+      user: { findFirst: async () => ({ id: hostId }) },
+      liveRoom: { findUnique: async () => ({ ...room(), category: "CELEBRITY_LIVE", mediaMode: "AUDIO" }) },
+      creatorApplication: { findUnique: async () => ({ status: "APPROVED", user: { status: "ACTIVE", dateOfBirth: new Date("1990-01-01T00:00:00.000Z") } }) },
+      userBlock: { findFirst: async () => null },
+    };
+    const service = new RoomsService(prisma as unknown as PrismaService);
+
+    const result = await service.getMediaToken(hostId, roomId);
+    const payload = JSON.parse(Buffer.from(result.participantToken.split(".")[1]!, "base64url").toString()) as { video: Record<string, unknown> };
+    expect(result).toMatchObject({ canPublishAudio: true, canPublishVideo: false, isCreatorHost: true });
+    expect(payload.video).toMatchObject({ canPublishSources: ["microphone"] });
+  });
+
+  it("rejects a creator host media token after creator approval is absent", async () => {
+    Object.assign(configuration, { rtcProvider: "livekit-local", livekitUrl: "wss://rtc.local", livekitApiKey: "local-key", livekitApiSecret: "local-secret" });
+    const prisma = {
+      user: { findFirst: async () => ({ id: hostId }) },
+      liveRoom: { findUnique: async () => ({ ...room(), category: "CELEBRITY_LIVE" }) },
+      creatorApplication: { findUnique: async () => ({ status: "PENDING", user: { status: "ACTIVE", dateOfBirth: new Date("1990-01-01T00:00:00.000Z") } }) },
+      userBlock: { findFirst: async () => null },
+    };
+    const service = new RoomsService(prisma as unknown as PrismaService);
+
+    await expect(service.getMediaToken(hostId, roomId)).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it("reports live creator viewers and video mode from connected LiveKit participants, not DB members", async () => {
+    Object.assign(configuration, { rtcProvider: "livekit-local", livekitUrl: "wss://rtc.local", livekitApiKey: "local-key", livekitApiSecret: "local-secret" });
+    jest.spyOn(RoomServiceClient.prototype, "listRooms").mockResolvedValue([{ name: roomId } as never]);
+    jest.spyOn(RoomServiceClient.prototype, "listParticipants").mockResolvedValue([
+      { identity: hostId, tracks: [{ source: TrackSource.CAMERA }] },
+      { identity: listenerId, tracks: [] },
+      { identity: "second-viewer", tracks: [] },
+    ] as never);
+    const service = new RoomsService({} as PrismaService);
+
+    await expect(service.getCreatorLiveMediaSnapshot(roomId, hostId)).resolves.toEqual({ viewerCount: 2, mediaMode: "VIDEO" });
+  });
+
+  it("keeps a fresh creator session open briefly while the host media track starts", () => {
+    const service = new RoomsService({} as PrismaService);
+    expect(service.isCreatorLiveStarting(new Date(Date.now() - 30_000))).toBe(true);
+    expect(service.isCreatorLiveStarting(new Date(Date.now() - 100_000))).toBe(false);
+  });
+
+  it("requires the local LiveKit provider and denies blocked participants", async () => {
+    Object.assign(configuration, { rtcProvider: "local", livekitUrl: "wss://rtc.local", livekitApiKey: "local-key", livekitApiSecret: "local-secret" });
+    const prisma = {
+      user: { findFirst: async () => ({ id: listenerId }) },
+      liveRoom: { findUnique: async () => room() },
+      userBlock: { findFirst: async () => ({ id: "blocked-pair" }) },
+    };
+    const service = new RoomsService(prisma as unknown as PrismaService);
+    await expect(service.getMediaToken(listenerId, roomId)).rejects.toBeInstanceOf(ServiceUnavailableException);
+
+    configuration.rtcProvider = "livekit-local";
+    await expect(service.getMediaToken(listenerId, roomId)).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it("refuses joins when a room participant has blocked the caller", async () => {
+    const prisma = {
+      user: { findFirst: async () => ({ id: listenerId }) },
+      liveRoom: { findUnique: async () => room() },
+      userBlock: { findFirst: async () => ({ id: "block" }) },
+    };
+    const service = new RoomsService(prisma as unknown as PrismaService);
+    await expect(service.join(listenerId, roomId)).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it("enforces the six active speaker limit, including the host", async () => {
+    const tx = {
+      liveRoom: { findUnique: async () => ({ hostUserId: hostId, status: "LIVE" }) },
+      roomParticipant: { count: async () => 6, updateMany: async () => ({ count: 1 }) },
+    };
+    const prisma = {
+      user: { findFirst: async () => ({ id: hostId }) },
+      liveRoom: { findUnique: async () => room(6) },
+      userBlock: { findFirst: async () => null },
+      $transaction: async (callback: (transaction: typeof tx) => Promise<unknown>) => callback(tx),
+    };
+    const service = new RoomsService(prisma as unknown as PrismaService);
+    await expect(service.promote(hostId, roomId, listenerId)).rejects.toBeInstanceOf(ConflictException);
+  });
+
+  it("rejects speaker promotion by a non-host", async () => {
+    const prisma = {
+      user: { findFirst: async () => ({ id: listenerId }) },
+      liveRoom: { findUnique: async () => room() },
+    };
+    const service = new RoomsService(prisma as unknown as PrismaService);
+    await expect(service.promote(listenerId, roomId, hostId)).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it("enforces the six-speaker limit when accepting a queued request", async () => {
+    const now = new Date();
+    const tx = {
+      liveRoom: { findUnique: async () => ({ hostUserId: hostId, status: "LIVE" }) },
+      roomSpeakerRequest: { findFirst: async () => ({ id: "request-id", roomId, userId: listenerId, status: "PENDING", createdAt: now, updatedAt: now, requester: user(listenerId) }) },
+      roomParticipant: {
+        findMany: async () => [{ userId: hostId }, { userId: listenerId }],
+        findUnique: async () => ({ role: "LISTENER", leftAt: null, user: { status: "ACTIVE" } }),
+        count: async () => 6,
+        updateMany: async () => ({ count: 1 }),
+      },
+      userBlock: { findFirst: async () => null },
+    };
+    const prisma = {
+      user: { findFirst: async () => ({ id: hostId }) },
+      $transaction: async <T>(callback: (transaction: typeof tx) => Promise<T>) => callback(tx),
+    };
+    const service = new RoomsService(prisma as unknown as PrismaService);
+    await expect(service.resolveSpeakerRequest(hostId, roomId, "request-id", "accept")).rejects.toBeInstanceOf(ConflictException);
+  });
+});

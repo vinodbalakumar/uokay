@@ -1,0 +1,100 @@
+import { Module } from "@nestjs/common";
+import { JwtModule } from "@nestjs/jwt";
+import { configuration } from "./config.js";
+import { PrismaService } from "./prisma.service.js";
+import { AuthController } from "./auth.controller.js";
+import { AuthService } from "./auth.service.js";
+import { ProfileController } from "./profile.controller.js";
+import { ProfileService } from "./profile.service.js";
+import { DiscoveryController } from "./discovery.controller.js";
+import { DiscoveryService } from "./discovery.service.js";
+import { CallsController, MatchesController } from "./calls.controller.js";
+import { CallsService } from "./calls.service.js";
+import { SafetyController } from "./safety.controller.js";
+import { SafetyService } from "./safety.service.js";
+import { FriendsController, ConversationsController } from "./social.controller.js";
+import { SocialService } from "./social.service.js";
+import { AdminAuthController, AdminController } from "./admin.controller.js";
+import { AdminAuthService } from "./admin-auth.service.js";
+import { HealthController } from "./health.controller.js";
+import { UserAuthGuard } from "./user-auth.guard.js";
+import { AdminAuthGuard } from "./admin-auth.guard.js";
+import { RoomsController } from "./rooms.controller.js";
+import { RoomsService } from "./rooms.service.js";
+import { RoomGamesService } from "./room-games.service.js";
+import { RoomChatService } from "./room-chat.service.js";
+import { RoomGiftsController, WalletController } from "./wallet.controller.js";
+import { WalletService } from "./wallet.service.js";
+import { CreatorsController } from "./creators.controller.js";
+import { CreatorService } from "./creator.service.js";
+import { AccountPrivacyService } from "./account-privacy.service.js";
+import { NotificationsController } from "./notifications.controller.js";
+import { NotificationsService } from "./notifications.service.js";
+import { PublicSupportController } from "./public-support.controller.js";
+import { PublicSupportService } from "./public-support.service.js";
+import { MasterDataController } from "./master-data.controller.js";
+import { MasterDataService } from "./master-data.service.js";
+import { OnboardingController } from "./onboarding.controller.js";
+import { OnboardingService } from "./onboarding.service.js";
+import { SpinController } from "./spin.controller.js";
+import { SpinService } from "./spin.service.js";
+import { SpinAdminController } from "./spin-admin.controller.js";
+import { MatrimonyController } from "./matrimony.controller.js";
+import { MatrimonyService } from "./matrimony.service.js";
+import { MatrimonyAdminController } from "./matrimony-admin.controller.js";
+import { MatrimonyEnabledGuard } from "./matrimony-enabled.guard.js";
+
+@Module({
+  imports: [JwtModule.register({ secret: configuration.accessSecret })],
+  controllers: [
+    AuthController,
+    ProfileController,
+    DiscoveryController,
+    MatchesController,
+    CallsController,
+    SafetyController,
+    FriendsController,
+    ConversationsController,
+    RoomsController,
+    WalletController,
+    RoomGiftsController,
+    CreatorsController,
+    NotificationsController,
+    PublicSupportController,
+    MasterDataController,
+    OnboardingController,
+    SpinController,
+    SpinAdminController,
+    MatrimonyController,
+    MatrimonyAdminController,
+    AdminAuthController,
+    AdminController,
+    HealthController,
+  ],
+  providers: [
+    PrismaService,
+    AuthService,
+    ProfileService,
+    DiscoveryService,
+    CallsService,
+    SafetyService,
+    SocialService,
+    RoomsService,
+    RoomGamesService,
+    RoomChatService,
+    WalletService,
+    CreatorService,
+    AccountPrivacyService,
+    NotificationsService,
+    PublicSupportService,
+    MasterDataService,
+    OnboardingService,
+    SpinService,
+    MatrimonyService,
+    MatrimonyEnabledGuard,
+    AdminAuthService,
+    UserAuthGuard,
+    AdminAuthGuard,
+  ],
+})
+export class AppModule {}

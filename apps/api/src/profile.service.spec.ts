@@ -1,0 +1,218 @@
+import { describe, expect, it, jest } from "@jest/globals";
+import type { AvatarGenderCategory } from "@prisma/client";
+import { ProfileService } from "./profile.service.js";
+import type { PrismaService } from "./prisma.service.js";
+
+type Avatar = { id: string; avatarCode: string; genderCategory: AvatarGenderCategory; assetKey: string; displayName: string; sortOrder: number; isActive: boolean };
+
+function harness({ gender = null, avatarUrl = null, defaultAvatarId = null, avatars = [] }: {
+  gender?: "MALE" | "FEMALE" | "OTHER" | null;
+  avatarUrl?: string | null;
+  defaultAvatarId?: string | null;
+  avatars?: Avatar[];
+} = {}) {
+  const account = {
+    id: "user-1",
+    dateOfBirth: new Date("1990-01-01T00:00:00.000Z"),
+    fullName: "Asha Rao",
+    nickname: "Asha",
+    avatarUrl,
+    bio: "Hello",
+    languages: ["English"],
+    interests: ["books", "travel", "music"],
+    callAvailability: null,
+    gender,
+    discoveryPreference: null as "WOMEN" | "MEN" | "EVERYONE" | null,
+    onboardingStep: 1,
+    onboardingCompleted: false,
+    audioCallsEnabled: true,
+    videoCallsEnabled: true,
+    presencePreference: "ONLINE" as const,
+    presencePreferenceStartsAt: null as Date | null,
+    presencePreferenceExpiresAt: null as Date | null,
+    defaultAvatarId,
+    status: "ACTIVE" as const,
+    lastSeenAt: new Date(),
+    initiatedCalls: [] as unknown[],
+    receivedCalls: [] as unknown[],
+  };
+  const matchingAvatar = () => avatars.find((avatar) => avatar.id === account.defaultAvatarId) ?? null;
+  const tx = {
+    $queryRaw: jest.fn(async () => []),
+    callSession: { updateMany: jest.fn(async (args: unknown) => { void args; return { count: 0 }; }) },
+    user: {
+      findUnique: jest.fn(async () => ({ ...account, defaultAvatar: matchingAvatar() })),
+      update: jest.fn(async ({ data }: { data: Record<string, unknown> }) => {
+        Object.assign(account, data);
+        return { ...account, defaultAvatar: matchingAvatar() };
+      }),
+      updateMany: jest.fn(async ({ where, data }: { where: { id: string; gender: typeof account.gender; defaultAvatarId: string | null }; data: Record<string, unknown> }) => {
+        if (where.id !== account.id || where.gender !== account.gender || where.defaultAvatarId !== account.defaultAvatarId) return { count: 0 };
+        Object.assign(account, data);
+        return { count: 1 };
+      }),
+    },
+    avatarMaster: {
+      findFirst: jest.fn(async ({ where }: { where: { id: string; isActive: boolean } }) => avatars.find((avatar) => avatar.id === where.id && avatar.isActive) ?? null),
+      findMany: jest.fn(async ({ where }: { where: { genderCategory: AvatarGenderCategory; isActive: boolean } }) => avatars.filter((avatar) => avatar.genderCategory === where.genderCategory && avatar.isActive).map(({ id }) => ({ id }))),
+    },
+  };
+  const prisma = { $transaction: jest.fn(async (action: (value: typeof tx) => unknown) => action(tx)) };
+  return { service: new ProfileService(prisma as unknown as PrismaService), account, tx };
+}
+
+function avatar(id: string, genderCategory: AvatarGenderCategory): Avatar {
+  return { id, avatarCode: id, genderCategory, assetKey: `uokay-avatar:${id}`, displayName: id, sortOrder: 1, isActive: true };
+}
+
+describe("ProfileService default avatar assignment", () => {
+  it("repairs and persists a legacy placeholder nickname when the profile is loaded", async () => {
+    const account = {
+      id: "user-1", dateOfBirth: new Date("1990-01-01T00:00:00.000Z"), fullName: "Asha Rao", nickname: "New member",
+      avatarUrl: null, bio: "Hello", languages: ["English"], interests: ["books"], callAvailability: null,
+      gender: "FEMALE" as const, discoveryPreference: "MEN" as const, onboardingStep: 7, onboardingCompleted: true,
+      audioCallsEnabled: true, videoCallsEnabled: false, defaultAvatarId: null, status: "ACTIVE" as const,
+      lastSeenAt: new Date(), initiatedCalls: [] as unknown[], receivedCalls: [] as unknown[], defaultAvatar: null,
+    };
+    const prisma = {
+      user: {
+        updateMany: jest.fn(async ({ data }: { data: Record<string, unknown> }) => {
+          Object.assign(account, data);
+          return { count: 1 };
+        }),
+        findFirst: jest.fn(async () => ({ ...account })),
+      },
+    };
+    const service = new ProfileService(prisma as never);
+
+    const profile = await service.get("user-1");
+
+    expect(["Sweety", "Bujji", "Puppy", "Chinni", "Bangaram", "Cutie", "Honey", "Dolly", "Angel", "Laddu"]).toContain(profile.nickname);
+    expect(account.nickname).toBe(profile.nickname);
+  });
+
+  it("assigns and persists a gender-matched nickname when the submitted nickname is blank", async () => {
+    const { service, account } = harness({ gender: "FEMALE" });
+    account.nickname = "New member";
+
+    const profile = await service.update("user-1", { nickname: "   " });
+
+    expect(["Sweety", "Bujji", "Puppy", "Chinni", "Bangaram", "Cutie", "Honey", "Dolly", "Angel", "Laddu"]).toContain(profile.nickname);
+    expect(account.nickname).toBe(profile.nickname);
+  });
+
+  it("uses a friendly gender-neutral nickname when gender is not reported", async () => {
+    const { service } = harness();
+    const profile = await service.update("user-1", { nickname: "" });
+    expect(["Sparky", "Sunny", "Buddy", "Mithra", "Chinni", "Lucky", "Star", "Angel", "Bujji", "Champ"]).toContain(profile.nickname);
+  });
+
+  it("persists Away for exactly 48 hours and clears expiry for other presence choices", async () => {
+    const { service, account, tx } = harness({ gender: "FEMALE" });
+    const before = Date.now();
+    const away = await service.update("user-1", { presencePreference: "AWAY" });
+    expect(away.presencePreference).toBe("AWAY");
+    expect(new Date(away.presencePreferenceStartsAt!).getTime()).toBeLessThanOrEqual(Date.now());
+    expect(new Date(away.presencePreferenceExpiresAt!).getTime()).toBeGreaterThanOrEqual(before + 48 * 60 * 60 * 1000);
+    expect(new Date(away.presencePreferenceExpiresAt!).getTime()).toBeLessThanOrEqual(Date.now() + 48 * 60 * 60 * 1000);
+    const offline = await service.update("user-1", { presencePreference: "OFFLINE" });
+    expect(offline.presencePreference).toBe("OFFLINE");
+    expect(offline.presencePreferenceExpiresAt).toBeNull();
+    expect(offline.presencePreferenceStartsAt).toBeNull();
+    expect(account.presencePreference).toBe("OFFLINE");
+    expect(tx.callSession.updateMany).toHaveBeenCalledWith(expect.objectContaining({ where: { receiverId: "user-1", status: "RINGING" }, data: expect.objectContaining({ status: "CANCELLED" }) }));
+  });
+
+  it("persists a custom Away interval and keeps a future schedule pending", async () => {
+    const { service, account } = harness();
+    const startsAt = new Date(Date.now() + 60 * 60 * 1000);
+    const expiresAt = new Date(startsAt.getTime() + 4 * 60 * 60 * 1000);
+
+    const profile = await service.update("user-1", { presencePreference: "AWAY", presencePreferenceStartsAt: startsAt.toISOString(), presencePreferenceExpiresAt: expiresAt.toISOString() });
+
+    expect(profile.presencePreferenceStartsAt).toBe(startsAt.toISOString());
+    expect(profile.presencePreferenceExpiresAt).toBe(expiresAt.toISOString());
+    expect(account.presencePreferenceStartsAt).toEqual(startsAt);
+    expect(account.presencePreferenceExpiresAt).toEqual(expiresAt);
+    expect(profile.presence).toBe("AVAILABLE");
+  });
+
+  it("rejects an incomplete or reversed custom Away interval", async () => {
+    const { service } = harness();
+    await expect(service.update("user-1", { presencePreference: "AWAY", presencePreferenceStartsAt: new Date().toISOString() })).rejects.toMatchObject({ response: { code: "PRESENCE_SCHEDULE_INVALID" } });
+    const startsAt = new Date(Date.now() + 60 * 60 * 1000);
+    await expect(service.update("user-1", { presencePreference: "AWAY", presencePreferenceStartsAt: startsAt.toISOString(), presencePreferenceExpiresAt: new Date(startsAt.getTime() - 1000).toISOString() })).rejects.toMatchObject({ response: { code: "PRESENCE_SCHEDULE_INVALID" } });
+  });
+
+  it("assigns a gender-matched default on gender save and preserves the uploaded photo", async () => {
+    const { service, account } = harness({
+      avatarUrl: "https://images.example.test/asha.jpg",
+      avatars: [avatar("f-01", "FEMALE"), avatar("m-01", "MALE"), avatar("n-01", "NEUTRAL")],
+    });
+
+    const profile = await service.update("user-1", { gender: "FEMALE" });
+
+    expect(profile.defaultAvatarId).toBe("f-01");
+    expect(profile.defaultAvatar?.genderCategory).toBe("FEMALE");
+    expect(profile.avatarUrl).toBe("https://images.example.test/asha.jpg");
+    expect(account.avatarUrl).toBe("https://images.example.test/asha.jpg");
+  });
+
+  it("replaces a mismatched default when the explicit gender changes", async () => {
+    const { service } = harness({
+      gender: "MALE",
+      defaultAvatarId: "m-01",
+      avatars: [avatar("f-01", "FEMALE"), avatar("m-01", "MALE")],
+    });
+
+    const profile = await service.update("user-1", { gender: "FEMALE" });
+
+    expect(profile.defaultAvatarId).toBe("f-01");
+    expect(profile.defaultAvatar?.genderCategory).toBe("FEMALE");
+  });
+
+  it("uses the neutral catalog for OTHER and unreported legacy gender", async () => {
+    const avatars = [avatar("n-01", "NEUTRAL"), avatar("f-01", "FEMALE")];
+    const other = harness({ avatars });
+    expect((await other.service.update("user-1", { gender: "OTHER" })).defaultAvatarId).toBe("n-01");
+
+    const legacy = harness({ avatars });
+    const { ensureDefaultAvatarAssignment } = await import("./avatar-assignment.js");
+    await legacy.service.update("user-1", { nickname: "Legacy" });
+    // A null gender is resolved only to neutral when assignment is requested by completion.
+    expect(legacy.account.defaultAvatarId).toBeNull();
+    const tx = legacy.tx as unknown as import("@prisma/client").Prisma.TransactionClient;
+    expect(await ensureDefaultAvatarAssignment(tx, "user-1")).toBe("n-01");
+  });
+
+  it("does not assign an avatar when the matching collection is empty", async () => {
+    const { service } = harness();
+
+    const profile = await service.update("user-1", { gender: "FEMALE" });
+
+    expect(profile.defaultAvatarId).toBeNull();
+    expect(profile.avatarUrl).toBeNull();
+  });
+
+  it("allows a different avatar collection without changing gender or matching preferences", async () => {
+    const { service, account } = harness({ gender: "MALE", avatars: [avatar("f-01", "FEMALE")] });
+    const profile = await service.update("user-1", { defaultAvatarId: "f-01" });
+    expect(profile.defaultAvatarId).toBe("f-01");
+    expect(account.gender).toBe("MALE");
+    expect(account.discoveryPreference).toBeNull();
+  });
+
+  it("preserves the assigned fallback when a user removes their uploaded photo", async () => {
+    const { service } = harness({
+      gender: "FEMALE",
+      avatarUrl: "https://images.example.test/asha.jpg",
+      defaultAvatarId: "f-01",
+      avatars: [avatar("f-01", "FEMALE")],
+    });
+
+    const profile = await service.update("user-1", { avatarUrl: null });
+
+    expect(profile.avatarUrl).toBeNull();
+    expect(profile.defaultAvatarId).toBe("f-01");
+  });
+});

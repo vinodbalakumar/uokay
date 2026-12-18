@@ -1,0 +1,124 @@
+const primary = "#EC008C";
+const primaryButton = "#C60076";
+const primaryPressed = "#AD0068";
+const secondary = "#1683FF";
+const secondaryPressed = "#0065D6";
+const accent = "#A855F7";
+const background = "#FFFCFA";
+const textPrimary = "#111B35";
+const textSecondary = "#64748B";
+const textMuted = "#64748B";
+const pinkSurface = "#FCE5F1";
+const blueSurface = "#E6F0FF";
+const lavenderSurface = "#F1EBFC";
+const border = "#EEEAF3";
+const inputBorder = "#E2E8F0";
+const success = "#16A34A";
+const warning = "#F59E0B";
+const error = "#DC2626";
+const white = "#FFFFFF";
+
+export const colors = {
+  primary,
+  primaryButton,
+  primaryPressed,
+  primaryDisabled: "#E895C0",
+  secondary,
+  secondaryPressed,
+  accent,
+  background,
+  splashBackground: "#080B20",
+  textPrimary,
+  textSecondary,
+  textMuted,
+  pinkSurface,
+  blueSurface,
+  lavenderSurface,
+  divider: "#E9E5EF",
+  chevron: textMuted,
+  brandGradient: [primary, accent, secondary] as const,
+  border,
+  inputBorder,
+  inputFocused: primary,
+  errorSurface: "#FEF2F2",
+  errorBorder: "#FECACA",
+  successSurface: "#F0FDF4",
+  scrim: textPrimary + "80",
+  white,
+  surface: white,
+  success,
+  warning,
+  error,
+  coins: "#F5B82E",
+  coinText: "#7A4B00",
+  busySurface: "#FEF3C7",
+  offlineSurface: "#F1F5F9",
+  offlineStatus: "#94A3B8",
+  presenceOnline: "#16A34A",
+  presenceAway: "#CA8A04",
+  presenceBusy: "#C4314B",
+  presenceDoNotDisturb: "#8E1C25",
+  presenceOffline: "#94A3B8",
+  presenceUnknown: "#64748B",
+};
+
+export const roomCategorySurfaces = {
+  connect: "#F2E5FF",
+  friends: "#FCE3F0",
+  celebrity: "#FFF1D8",
+  radio: "#EFE4FF",
+  watch: "#FFF0E0",
+  business: "#E4F1FF",
+  flirt: "#FCE5F1",
+} as const;
+
+export const avatarPalettes = {
+  backgrounds: ["#FCE4F2", "#E8E5FF", "#DDF2F2", "#FFF0D9", "#E3EEFF", "#F5E5DC", "#E7F3E2"],
+  skins: ["#F5C8A5", "#E7B28E", "#D79B76", "#C78362", "#A9684D", "#F0B995", "#8E563F", "#DCA581"],
+  hairs: ["#241815", "#37231D", "#503026", "#17191E", "#62402E", "#2F2029", "#79533A", "#422A24"],
+  clothes: ["#EC008C", "#1683FF", "#7B4CE2", "#E56B49", "#187D78", "#D5A137", "#BE527C", "#35446B", "#49A19A"],
+  accents: ["#F6C84B", "#EC78A7", "#52A8E8", "#93C86E", "#D78956"],
+  details: {
+    white: "#FFFFFF",
+    pupil: "#27202A",
+    femaleLip: "#A94F58",
+    maleLip: "#8B4F4A",
+    lipHighlight: "#FFF5EE",
+    glasses: "#363D50",
+  },
+} as const;
+
+export const typography = {
+  family: "System",
+  heroTitle: { fontSize: 28, lineHeight: 35, fontWeight: "700" as const },
+  sectionLabel: { fontSize: 12, lineHeight: 18, fontWeight: "600" as const, letterSpacing: 1 },
+  fieldLabel: { fontSize: 15, lineHeight: 21, fontWeight: "600" as const },
+  inputText: { fontSize: 16, lineHeight: 22, fontWeight: "400" as const },
+  sectionTitle: { fontSize: 22, lineHeight: 28, fontWeight: "700" as const },
+  cardTitle: { fontSize: 17, lineHeight: 23, fontWeight: "600" as const },
+  body: { fontSize: 15, lineHeight: 23, fontWeight: "400" as const },
+  supportingText: { fontSize: 14, lineHeight: 21, fontWeight: "400" as const },
+  button: { fontSize: 17, lineHeight: 23, fontWeight: "600" as const },
+  caption: { fontSize: 12, lineHeight: 18, fontWeight: "500" as const },
+  label: { fontSize: 13, lineHeight: 18, fontWeight: "600" as const },
+  size: { caption: 11, small: 12, body: 14, bodyLarge: 16, title: 20, heading: 24, display: 32 },
+  weight: { regular: "400", medium: "500", semibold: "600", bold: "700", heavy: "800" },
+};
+
+export const spacing = { xsmall: 4, small: 8, medium: 12, large: 16, xlarge: 24, xxlarge: 32 };
+export const radius = { small: 12, card: 22, large: 30, pill: 999 };
+export const sizes = { icon: { small: 16, medium: 20, large: 24 }, button: { minHeight: 48 }, avatar: { small: 36, medium: 48, large: 72 } };
+export const shadows = {
+  card: { shadowColor: colors.textPrimary, shadowOpacity: 0.06, shadowRadius: 12, shadowOffset: { width: 0, height: 5 }, elevation: 2 },
+};
+export const gradients = {
+  brand: colors.brandGradient,
+  audio: [primaryButton, primary],
+  video: [secondary, secondaryPressed],
+};
+export const inputs = { minHeight: 52, borderRadius: 14, borderWidth: 1, background: colors.surface, text: colors.textPrimary, placeholder: colors.textMuted, border: colors.inputBorder };
+export const modals = { borderRadius: 24, padding: spacing.large, scrim: colors.scrim, background: colors.white };
+export const navigation = { barHeight: 70, selectedBackground: colors.primary, selectedText: colors.white, idleText: colors.textSecondary, selectedRadius: 14 };
+export const breakpoints = { compact: 360, phone: 430, tablet: 768, largeTablet: 1024 };
+
+export const theme = { colors, typography, spacing, radius, sizes, shadows, gradients, inputs, modals, navigation, breakpoints };

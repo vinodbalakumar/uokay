@@ -1,0 +1,187 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { AdminApiError, getAdminResource, getAdminUserDetails, getSpinRewardConfig, reviewCreatorApplication, reviewSafetyReport, signIn, updateAdminUserAccess, updateSpinRewardConfig } from "./api";
+
+const jsonResponse = (body: unknown, status = 200) => new Response(JSON.stringify(body), {
+  status,
+  headers: { "Content-Type": "application/json" },
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+describe("admin API client", () => {
+  it("sends credentials and returns the API-issued admin session", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse({
+      data: { accessToken: "signed-token", expiresIn: 900, admin: { id: "admin-1", email: "ops@example.test", role: "ADMIN" } },
+    }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const session = await signIn("ops@example.test", "strong-password");
+
+    expect(fetchMock).toHaveBeenCalledOnce();
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe("http://localhost:8080/api/v1/admin/auth/login");
+    expect(init.method).toBe("POST");
+    expect(JSON.parse(String(init.body))).toEqual({ email: "ops@example.test", password: "strong-password" });
+    expect(session.accessToken).toBe("signed-token");
+    expect(session.admin?.role).toBe("ADMIN");
+  });
+
+  it("requests an authenticated page and unwraps list data", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse({
+      data: { items: [{ id: "user-1", nickname: "Anya" }], page: 2, pageSize: 20, total: 24 },
+    }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await getAdminResource("/admin/users", "signed-token", 2);
+
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe("http://localhost:8080/api/v1/admin/users?page=2&limit=20");
+    expect(new Headers(init.headers).get("Authorization")).toBe("Bearer signed-token");
+    expect(result).toMatchObject({ page: 2, pageSize: 20, total: 24, items: [{ id: "user-1" }] });
+  });
+
+  it("URL-encodes scoped member filters and gets member details", async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(jsonResponse({ data: { items: [], page: 1, pageSize: 20, total: 0 } }))
+      .mockResolvedValueOnce(jsonResponse({ data: { id: "user-1", activity: {}, accessHistory: [] } }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await getAdminResource("/admin/users", "signed-token", 1, { q: "A & B", status: "ACTIVE", developmentSeed: "false" });
+    await getAdminUserDetails("user-1", "signed-token");
+
+    expect(fetchMock.mock.calls[0]?.[0]).toBe("http://localhost:8080/api/v1/admin/users?page=1&limit=20&q=A+%26+B&status=ACTIVE&developmentSeed=false");
+    expect(fetchMock.mock.calls[1]?.[0]).toBe("http://localhost:8080/api/v1/admin/users/user-1");
+  });
+
+  it("keeps an unimplemented endpoint visibly distinguishable from empty data", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(jsonResponse({ message: "Not found" }, 404)));
+
+    await expect(getAdminResource("/admin/rooms", "signed-token")).rejects.toMatchObject<Partial<AdminApiError>>({
+      name: "AdminApiError",
+      status: 404,
+    });
+  });
+
+  it("rejects a success response that does not contain an access token", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(jsonResponse({ data: { admin: { role: "ADMIN" } } })));
+
+    await expect(signIn("ops@example.test", "password")).rejects.toMatchObject<Partial<AdminApiError>>({
+      name: "AdminApiError",
+      status: 502,
+    });
+  });
+
+  it("records a creator review decision with the admin session", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ data: { id: "app-1", status: "APPROVED" } }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await reviewCreatorApplication("app-1", "APPROVED", "signed-token");
+
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe("http://localhost:8080/api/v1/admin/creators/app-1/review");
+    expect(init.method).toBe("POST");
+    expect(new Headers(init.headers).get("Authorization")).toBe("Bearer signed-token");
+    expect(JSON.parse(String(init.body))).toEqual({ status: "APPROVED" });
+  });
+
+  it("records a safety report decision with the admin session", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ data: { id: "report-1", status: "RESOLVED", updatedAt: "2026-12-12T12:00:00.000Z" } }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await reviewSafetyReport("report-1", "RESOLVED", "signed-token");
+
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe("http://localhost:8080/api/v1/admin/reports/report-1/review");
+    expect(init.method).toBe("POST");
+    expect(new Headers(init.headers).get("Authorization")).toBe("Bearer signed-token");
+    expect(JSON.parse(String(init.body))).toEqual({ status: "RESOLVED" });
+    expect(result.status).toBe("RESOLVED");
+  });
+
+  it("rejects a report review response with a mismatched status", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(jsonResponse({ data: { id: "report-1", status: "DISMISSED", updatedAt: "2026-12-12T12:00:00.000Z" } })));
+
+    await expect(reviewSafetyReport("report-1", "RESOLVED", "signed-token")).rejects.toMatchObject<Partial<AdminApiError>>({
+      name: "AdminApiError",
+      status: 502,
+    });
+  });
+
+  it("updates a member's access with the admin session and reports revoked sessions", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ data: { id: "user-1", status: "SUSPENDED", updatedAt: "2026-12-12T12:00:00.000Z", revokedSessions: 2 } }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await updateAdminUserAccess("user-1", "SUSPENDED", "signed-token");
+
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe("http://localhost:8080/api/v1/admin/users/user-1/access");
+    expect(init.method).toBe("POST");
+    expect(new Headers(init.headers).get("Authorization")).toBe("Bearer signed-token");
+    expect(JSON.parse(String(init.body))).toEqual({ status: "SUSPENDED" });
+    expect(result).toMatchObject({ id: "user-1", status: "SUSPENDED", revokedSessions: 2 });
+  });
+
+  it("accepts a configured zero-credit Better Luck outcome from the API", async () => {
+    const config = {
+      id: "spin-policy",
+      enabled: true,
+      cooldownHours: 24,
+      rewards: [
+        { id: "reward-better-luck", displayName: "Better Luck", color: "#7B61FF", sortOrder: 0, credits: 0, weightBasisPoints: 2500 },
+        { id: "reward-ten", displayName: "10 UCoins", color: "#EC008C", sortOrder: 1, credits: 10, weightBasisPoints: 7500 },
+      ],
+      updatedAt: "2026-12-16T12:00:00.000Z",
+      unit: "DEMO_UCOINS",
+      isSimulation: true,
+      hasCashValue: false,
+    };
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(jsonResponse({ data: config })));
+
+    await expect(getSpinRewardConfig("signed-token")).resolves.toMatchObject({
+      rewards: [
+        { id: "reward-better-luck", displayName: "Better Luck", color: "#7B61FF", sortOrder: 0, credits: 0, weightBasisPoints: 2500 },
+        { id: "reward-ten", displayName: "10 UCoins", color: "#EC008C", sortOrder: 1, credits: 10, weightBasisPoints: 7500 },
+      ],
+      unit: "DEMO_UCOINS",
+      hasCashValue: false,
+    });
+  });
+
+  it("sends a zero-credit Better Luck outcome in the spin config update", async () => {
+    const config = {
+      id: "spin-policy",
+      enabled: true,
+      cooldownHours: 24,
+      rewards: [{ id: "reward-better-luck", displayName: "Better Luck", color: "#7B61FF", sortOrder: 0, credits: 0, weightBasisPoints: 2500 }, { id: "reward-fifty", displayName: "50 UCoins", color: "#1683FF", sortOrder: 1, credits: 50, weightBasisPoints: 7500 }],
+      updatedAt: "2026-12-16T12:00:00.000Z",
+      unit: "DEMO_UCOINS",
+      isSimulation: true,
+      hasCashValue: false,
+    };
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ data: config }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await updateSpinRewardConfig("signed-token", { enabled: true, cooldownHours: 24, rewards: [{ ...config.rewards[0]! }, { displayName: "50 UCoins", color: "#1683FF", sortOrder: 1, credits: 50, weightBasisPoints: 7500 }] });
+
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe("http://localhost:8080/api/v1/admin/spin/config");
+    expect(init.method).toBe("PATCH");
+    const sent = JSON.parse(String(init.body)) as { rewards: Array<Record<string, unknown>> };
+    expect(sent.rewards).toEqual([
+      { id: "reward-better-luck", displayName: "Better Luck", color: "#7B61FF", sortOrder: 0, credits: 0, weightBasisPoints: 2500 },
+      { displayName: "50 UCoins", color: "#1683FF", sortOrder: 1, credits: 50, weightBasisPoints: 7500 },
+    ]);
+  });
+
+  it("rejects a member access result that does not match the requested state", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(jsonResponse({ data: { id: "user-1", status: "ACTIVE", updatedAt: "2026-12-12T12:00:00.000Z", revokedSessions: 0 } })));
+
+    await expect(updateAdminUserAccess("user-1", "SUSPENDED", "signed-token")).rejects.toMatchObject<Partial<AdminApiError>>({
+      name: "AdminApiError",
+      status: 502,
+    });
+  });
+});

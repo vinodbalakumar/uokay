@@ -1,0 +1,163 @@
+import type { AdminUserAccessStatus } from "@uokay/contracts";
+
+const API_BASE = (import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8080/api/v1").replace(/\/$/, "");
+
+export type AdminSession = {
+  accessToken: string;
+  expiresIn?: number;
+  admin?: { id?: string; email?: string; displayName?: string; role?: string };
+};
+
+export type ApiPayload = Record<string, unknown> | unknown[];
+export type AdminSafetyReportStatus = "REVIEWING" | "RESOLVED" | "DISMISSED";
+export type PublicSupportStatus = "OPEN" | "IN_PROGRESS" | "RESOLVED" | "SPAM";
+export type AdminMemberFilters = { q?: string; status?: string; developmentSeed?: string };
+export type SpinRewardOption = { id: string; displayName: string; color: string; sortOrder: number; credits: number; weightBasisPoints: number };
+export type SpinRewardConfig = {
+  id: string;
+  enabled: boolean;
+  cooldownHours: number;
+  rewards: SpinRewardOption[];
+  updatedAt: string;
+  unit: "DEMO_UCOINS";
+  isSimulation: true;
+  hasCashValue: false;
+};
+export type SpinClaim = { id: string; user: { id: string; nickname: string; isDevelopmentSeed: boolean }; credits: number; claimedAt: string };
+export type SpinClaimsPage = { items: SpinClaim[]; page: number; pageSize: number; total: number; unit: "DEMO_UCOINS"; isSimulation: true; hasCashValue: false };
+
+export class AdminApiError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+    this.name = "AdminApiError";
+  }
+}
+
+async function request<T>(path: string, token?: string, init?: RequestInit): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE}${path}`, {
+      ...init,
+      headers: {
+        Accept: "application/json",
+        ...(init?.body ? { "Content-Type": "application/json" } : {}),
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...init?.headers,
+      },
+    });
+  } catch {
+    throw new AdminApiError("The UOkay API could not be reached. Check that the local API is running.", 0);
+  }
+
+  const payload = await response.json().catch(() => null) as unknown;
+  if (!response.ok) {
+    const body = payload && typeof payload === "object" ? payload as Record<string, unknown> : {};
+    const message = typeof body.message === "string" ? body.message : `Request failed (${response.status})`;
+    throw new AdminApiError(message, response.status);
+  }
+  return payload as T;
+}
+
+export async function signIn(email: string, password: string): Promise<AdminSession> {
+  const payload = await request<unknown>("/admin/auth/login", undefined, {
+    method: "POST",
+    body: JSON.stringify({ email, password }),
+  });
+
+  const body = payload && typeof payload === "object" && "data" in payload
+    ? (payload as { data: unknown }).data
+    : payload;
+  if (!body || typeof body !== "object" || !("accessToken" in body) || typeof (body as { accessToken?: unknown }).accessToken !== "string") {
+    throw new AdminApiError("The API returned an invalid admin session.", 502);
+  }
+  return body as AdminSession;
+}
+
+export async function getAdminResource(path: string, token: string, page?: number, filters?: AdminMemberFilters): Promise<ApiPayload> {
+  const query = new URLSearchParams();
+  if (page !== undefined) { query.set("page", String(page)); query.set("limit", "20"); }
+  for (const [key, value] of Object.entries(filters ?? {})) if (value) query.set(key, value);
+  const route = query.size ? `${path}?${query.toString()}` : path;
+  const payload = await request<unknown>(route, token);
+  const body = payload && typeof payload === "object" && "data" in payload
+    ? (payload as { data: unknown }).data
+    : payload;
+  if (Array.isArray(body)) return body;
+  if (body && typeof body === "object") return body as ApiPayload;
+  return {};
+}
+
+function unwrapData(payload: unknown): unknown {
+  return payload && typeof payload === "object" && "data" in payload ? (payload as { data: unknown }).data : payload;
+}
+
+function isSpinRewardConfig(value: unknown): value is SpinRewardConfig {
+  if (!value || typeof value !== "object" || !("id" in value) || typeof value.id !== "string" || !("enabled" in value) || typeof value.enabled !== "boolean" || !("cooldownHours" in value) || !Number.isInteger(value.cooldownHours) || Number(value.cooldownHours) < 1 || Number(value.cooldownHours) > 8760 || !("rewards" in value) || !Array.isArray(value.rewards) || value.rewards.length < 1 || value.rewards.length > 20 || !value.rewards.every((reward) => Boolean(reward && typeof reward === "object" && "id" in reward && typeof reward.id === "string" && reward.id.length > 0 && "displayName" in reward && typeof reward.displayName === "string" && reward.displayName.trim().length > 0 && reward.displayName.length <= 80 && "color" in reward && typeof reward.color === "string" && /^#[\da-f]{6}$/i.test(reward.color) && "sortOrder" in reward && Number.isInteger(reward.sortOrder) && Number(reward.sortOrder) >= 0 && "credits" in reward && Number.isInteger(reward.credits) && Number(reward.credits) >= 0 && Number(reward.credits) <= 2_000_000_000 && "weightBasisPoints" in reward && Number.isInteger(reward.weightBasisPoints) && Number(reward.weightBasisPoints) >= 1 && Number(reward.weightBasisPoints) <= 10_000)) || !("updatedAt" in value) || typeof value.updatedAt !== "string" || !("unit" in value) || value.unit !== "DEMO_UCOINS" || !("isSimulation" in value) || value.isSimulation !== true || !("hasCashValue" in value) || value.hasCashValue !== false) return false;
+  const rewards = value.rewards as SpinRewardOption[];
+  return new Set(rewards.map((reward) => reward.id)).size === rewards.length && new Set(rewards.map((reward) => reward.credits)).size === rewards.length && new Set(rewards.map((reward) => reward.sortOrder)).size === rewards.length && rewards.reduce((total, reward) => total + reward.weightBasisPoints, 0) === 10_000;
+}
+
+export async function getSpinRewardConfig(token: string): Promise<SpinRewardConfig> {
+  const result = unwrapData(await request<unknown>("/admin/spin/config", token));
+  if (!isSpinRewardConfig(result)) throw new AdminApiError("The API returned an invalid Spin & Win configuration.", 502);
+  return result;
+}
+
+export type SpinRewardUpdateOption = Omit<SpinRewardOption, "id"> & { id?: string };
+
+export async function updateSpinRewardConfig(token: string, value: { enabled: boolean; cooldownHours: number; rewards: SpinRewardUpdateOption[] }): Promise<SpinRewardConfig> {
+  const result = unwrapData(await request<unknown>("/admin/spin/config", token, { method: "PATCH", body: JSON.stringify(value) }));
+  if (!isSpinRewardConfig(result)) throw new AdminApiError("The API returned an invalid Spin & Win configuration.", 502);
+  return result;
+}
+
+export async function getSpinClaims(token: string, page: number, userId?: string): Promise<SpinClaimsPage> {
+  const query = new URLSearchParams({ page: String(page), limit: "20" });
+  if (userId) query.set("userId", userId);
+  const result = unwrapData(await request<unknown>(`/admin/spin/claims?${query.toString()}`, token));
+  const valid = Boolean(result && typeof result === "object" && "items" in result && Array.isArray(result.items) && "page" in result && Number.isInteger(result.page) && "pageSize" in result && Number.isInteger(result.pageSize) && "total" in result && Number.isInteger(result.total) && "unit" in result && result.unit === "DEMO_UCOINS" && "isSimulation" in result && result.isSimulation === true && "hasCashValue" in result && result.hasCashValue === false && result.items.every((claim) => Boolean(claim && typeof claim === "object" && "id" in claim && typeof claim.id === "string" && "user" in claim && claim.user && typeof claim.user === "object" && "id" in claim.user && typeof claim.user.id === "string" && "nickname" in claim.user && typeof claim.user.nickname === "string" && "isDevelopmentSeed" in claim.user && typeof claim.user.isDevelopmentSeed === "boolean" && "credits" in claim && Number.isInteger(claim.credits) && "claimedAt" in claim && typeof claim.claimedAt === "string")));
+  if (!valid) throw new AdminApiError("The API returned invalid Spin & Win claim activity.", 502);
+  return result as SpinClaimsPage;
+}
+
+export async function getAdminUserDetails(id: string, token: string): Promise<Record<string, unknown>> {
+  const payload = await request<unknown>(`/admin/users/${encodeURIComponent(id)}`, token);
+  const body = payload && typeof payload === "object" && "data" in payload ? (payload as { data: unknown }).data : payload;
+  if (!body || typeof body !== "object" || !("id" in body) || (body as { id?: unknown }).id !== id || !("activity" in body) || !("accessHistory" in body)) {
+    throw new AdminApiError("The API returned invalid member details.", 502);
+  }
+  return body as Record<string, unknown>;
+}
+
+export async function reviewCreatorApplication(id: string, status: "APPROVED" | "REJECTED", token: string): Promise<void> {
+  await request(`/admin/creators/${encodeURIComponent(id)}/review`, token, { method: "POST", body: JSON.stringify({ status }) });
+}
+
+export async function reviewSafetyReport(id: string, status: AdminSafetyReportStatus, token: string): Promise<{ id: string; status: AdminSafetyReportStatus; updatedAt: string }> {
+  const payload = await request<unknown>(`/admin/reports/${encodeURIComponent(id)}/review`, token, { method: "POST", body: JSON.stringify({ status }) });
+  const body = payload && typeof payload === "object" && "data" in payload ? (payload as { data: unknown }).data : payload;
+  if (!body || typeof body !== "object" || !("id" in body) || typeof (body as { id?: unknown }).id !== "string" || !("updatedAt" in body) || typeof (body as { updatedAt?: unknown }).updatedAt !== "string") {
+    throw new AdminApiError("The API returned an invalid report review result.", 502);
+  }
+  const result = body as { id: string; status?: unknown; updatedAt: string };
+  if (result.id !== id || result.status !== status) throw new AdminApiError("The API returned an unexpected report review status.", 502);
+  return { id: result.id, status, updatedAt: result.updatedAt };
+}
+
+export async function updatePublicRequestStatus(kind: "contact-inquiries" | "account-deletion-requests", id: string, status: PublicSupportStatus, token: string): Promise<void> {
+  await request(`/admin/${kind}/${encodeURIComponent(id)}/status`, token, { method: "PATCH", body: JSON.stringify({ status }) });
+}
+
+export async function updateAdminUserAccess(id: string, status: AdminUserAccessStatus, token: string): Promise<{ id: string; status: AdminUserAccessStatus; updatedAt: string; revokedSessions: number }> {
+  const payload = await request<unknown>(`/admin/users/${encodeURIComponent(id)}/access`, token, { method: "POST", body: JSON.stringify({ status }) });
+  const body = payload && typeof payload === "object" && "data" in payload ? (payload as { data: unknown }).data : payload;
+  if (!body || typeof body !== "object" || !("id" in body) || typeof (body as { id?: unknown }).id !== "string" || !("updatedAt" in body) || typeof (body as { updatedAt?: unknown }).updatedAt !== "string" || !("revokedSessions" in body) || typeof (body as { revokedSessions?: unknown }).revokedSessions !== "number") {
+    throw new AdminApiError("The API returned an invalid member access result.", 502);
+  }
+  const result = body as { id: string; status?: unknown; updatedAt: string; revokedSessions: number };
+  if (result.id !== id || result.status !== status || result.revokedSessions < 0 || !Number.isInteger(result.revokedSessions)) throw new AdminApiError("The API returned an unexpected member access result.", 502);
+  return { id: result.id, status, updatedAt: result.updatedAt, revokedSessions: result.revokedSessions };
+}

@@ -1,0 +1,557 @@
+[
+  {
+    "avatarCode": "FEMALE_01",
+    "assetKey": "uokay-avatar:female-01",
+    "collection": "FEMALE",
+    "asset": "female/female_01.jpg",
+    "displayOrder": 1,
+    "active": true,
+    "version": "premium-v2"
+  },
+  {
+    "avatarCode": "FEMALE_02",
+    "assetKey": "uokay-avatar:female-02",
+    "collection": "FEMALE",
+    "asset": "female/female_02.jpg",
+    "displayOrder": 2,
+    "active": true,
+    "version": "premium-v2"
+  },
+  {
+    "avatarCode": "FEMALE_03",
+    "assetKey": "uokay-avatar:female-03",
+    "collection": "FEMALE",
+    "asset": "female/female_03.jpg",
+    "displayOrder": 3,
+    "active": true,
+    "version": "premium-v2"
+  },
+  {
+    "avatarCode": "FEMALE_04",
+    "assetKey": "uokay-avatar:female-04",
+    "collection": "FEMALE",
+    "asset": "female/female_04.jpg",
+    "displayOrder": 4,
+    "active": true,
+    "version": "premium-v2"
+  },
+  {
+    "avatarCode": "FEMALE_05",
+    "assetKey": "uokay-avatar:female-05",
+    "collection": "FEMALE",
+    "asset": "female/female_05.jpg",
+    "displayOrder": 5,
+    "active": true,
+    "version": "premium-v2"
+  },
+  {
+    "avatarCode": "FEMALE_06",
+    "assetKey": "uokay-avatar:female-06",
+    "collection": "FEMALE",
+    "asset": "female/female_06.jpg",
+    "displayOrder": 6,
+    "active": true,
+    "version": "premium-v2"
+  },
+  {
+    "avatarCode": "FEMALE_07",
+    "assetKey": "uokay-avatar:female-07",
+    "collection": "FEMALE",
+    "asset": "female/female_07.jpg",
+    "displayOrder": 7,
+    "active": true,
+    "version": "premium-v2"
+  },
+  {
+    "avatarCode": "FEMALE_08",
+    "assetKey": "uokay-avatar:female-08",
+    "collection": "FEMALE",
+    "asset": "female/female_08.jpg",
+    "displayOrder": 8,
+    "active": true,
+    "version": "premium-v2"
+  },
+  {
+    "avatarCode": "FEMALE_09",
+    "assetKey": "uokay-avatar:female-09",
+    "collection": "FEMALE",
+    "asset": "female/female_09.jpg",
+    "displayOrder": 9,
+    "active": true,
+    "version": "premium-v2"
+  },
+  {
+    "avatarCode": "FEMALE_10",
+    "assetKey": "uokay-avatar:female-10",
+    "collection": "FEMALE",
+    "asset": "female/female_10.jpg",
+    "displayOrder": 10,
+    "active": true,
+    "version": "premium-v2"
+  },
+  {
+    "avatarCode": "FEMALE_11",
+    "assetKey": "uokay-avatar:female-11",
+    "collection": "FEMALE",
+    "asset": "female/female_11.jpg",
+    "displayOrder": 11,
+    "active": true,
+    "version": "premium-v3"
+  },
+  {
+    "avatarCode": "FEMALE_12",
+    "assetKey": "uokay-avatar:female-12",
+    "collection": "FEMALE",
+    "asset": "female/female_12.jpg",
+    "displayOrder": 12,
+    "active": true,
+    "version": "premium-v3"
+  },
+  {
+    "avatarCode": "FEMALE_13",
+    "assetKey": "uokay-avatar:female-13",
+    "collection": "FEMALE",
+    "asset": "female/female_13.jpg",
+    "displayOrder": 13,
+    "active": true,
+    "version": "premium-v3"
+  },
+  {
+    "avatarCode": "FEMALE_14",
+    "assetKey": "uokay-avatar:female-14",
+    "collection": "FEMALE",
+    "asset": "female/female_14.jpg",
+    "displayOrder": 14,
+    "active": true,
+    "version": "premium-v3"
+  },
+  {
+    "avatarCode": "FEMALE_15",
+    "assetKey": "uokay-avatar:female-15",
+    "collection": "FEMALE",
+    "asset": "female/female_15.jpg",
+    "displayOrder": 15,
+    "active": true,
+    "version": "premium-v3"
+  },
+  {
+    "avatarCode": "FEMALE_16",
+    "assetKey": "uokay-avatar:female-16",
+    "collection": "FEMALE",
+    "asset": "female/female_16.jpg",
+    "displayOrder": 16,
+    "active": true,
+    "version": "premium-v3"
+  },
+  {
+    "avatarCode": "FEMALE_17",
+    "assetKey": "uokay-avatar:female-17",
+    "collection": "FEMALE",
+    "asset": "female/female_17.jpg",
+    "displayOrder": 17,
+    "active": true,
+    "version": "premium-v3"
+  },
+  {
+    "avatarCode": "FEMALE_18",
+    "assetKey": "uokay-avatar:female-18",
+    "collection": "FEMALE",
+    "asset": "female/female_18.jpg",
+    "displayOrder": 18,
+    "active": true,
+    "version": "premium-v3"
+  },
+  {
+    "avatarCode": "FEMALE_19",
+    "assetKey": "uokay-avatar:female-19",
+    "collection": "FEMALE",
+    "asset": "female/female_19.jpg",
+    "displayOrder": 19,
+    "active": true,
+    "version": "premium-v3"
+  },
+  {
+    "avatarCode": "FEMALE_20",
+    "assetKey": "uokay-avatar:female-20",
+    "collection": "FEMALE",
+    "asset": "female/female_20.jpg",
+    "displayOrder": 20,
+    "active": true,
+    "version": "premium-v3"
+  },
+  {
+    "avatarCode": "FEMALE_21",
+    "assetKey": "uokay-avatar:female-21",
+    "collection": "FEMALE",
+    "asset": "female/female_21.jpg",
+    "displayOrder": 21,
+    "active": true,
+    "version": "premium-v3"
+  },
+  {
+    "avatarCode": "FEMALE_22",
+    "assetKey": "uokay-avatar:female-22",
+    "collection": "FEMALE",
+    "asset": "female/female_22.jpg",
+    "displayOrder": 22,
+    "active": true,
+    "version": "premium-v3"
+  },
+  {
+    "avatarCode": "FEMALE_23",
+    "assetKey": "uokay-avatar:female-23",
+    "collection": "FEMALE",
+    "asset": "female/female_23.jpg",
+    "displayOrder": 23,
+    "active": true,
+    "version": "premium-v3"
+  },
+  {
+    "avatarCode": "FEMALE_24",
+    "assetKey": "uokay-avatar:female-24",
+    "collection": "FEMALE",
+    "asset": "female/female_24.jpg",
+    "displayOrder": 24,
+    "active": true,
+    "version": "premium-v3"
+  },
+  {
+    "avatarCode": "FEMALE_25",
+    "assetKey": "uokay-avatar:female-25",
+    "collection": "FEMALE",
+    "asset": "female/female_25.jpg",
+    "displayOrder": 25,
+    "active": true,
+    "version": "premium-v3"
+  },
+  {
+    "avatarCode": "MALE_01",
+    "assetKey": "uokay-avatar:male-01",
+    "collection": "MALE",
+    "asset": "male/male_01.jpg",
+    "displayOrder": 1,
+    "active": true,
+    "version": "premium-v2"
+  },
+  {
+    "avatarCode": "MALE_02",
+    "assetKey": "uokay-avatar:male-02",
+    "collection": "MALE",
+    "asset": "male/male_02.jpg",
+    "displayOrder": 2,
+    "active": true,
+    "version": "premium-v2"
+  },
+  {
+    "avatarCode": "MALE_03",
+    "assetKey": "uokay-avatar:male-03",
+    "collection": "MALE",
+    "asset": "male/male_03.jpg",
+    "displayOrder": 3,
+    "active": true,
+    "version": "premium-v2"
+  },
+  {
+    "avatarCode": "MALE_04",
+    "assetKey": "uokay-avatar:male-04",
+    "collection": "MALE",
+    "asset": "male/male_04.jpg",
+    "displayOrder": 4,
+    "active": true,
+    "version": "premium-v2"
+  },
+  {
+    "avatarCode": "MALE_05",
+    "assetKey": "uokay-avatar:male-05",
+    "collection": "MALE",
+    "asset": "male/male_05.jpg",
+    "displayOrder": 5,
+    "active": true,
+    "version": "premium-v2"
+  },
+  {
+    "avatarCode": "MALE_06",
+    "assetKey": "uokay-avatar:male-06",
+    "collection": "MALE",
+    "asset": "male/male_06.jpg",
+    "displayOrder": 6,
+    "active": true,
+    "version": "premium-v2"
+  },
+  {
+    "avatarCode": "MALE_07",
+    "assetKey": "uokay-avatar:male-07",
+    "collection": "MALE",
+    "asset": "male/male_07.jpg",
+    "displayOrder": 7,
+    "active": true,
+    "version": "premium-v2"
+  },
+  {
+    "avatarCode": "MALE_08",
+    "assetKey": "uokay-avatar:male-08",
+    "collection": "MALE",
+    "asset": "male/male_08.jpg",
+    "displayOrder": 8,
+    "active": true,
+    "version": "premium-v2"
+  },
+  {
+    "avatarCode": "MALE_09",
+    "assetKey": "uokay-avatar:male-09",
+    "collection": "MALE",
+    "asset": "male/male_09.jpg",
+    "displayOrder": 9,
+    "active": true,
+    "version": "premium-v2"
+  },
+  {
+    "avatarCode": "MALE_10",
+    "assetKey": "uokay-avatar:male-10",
+    "collection": "MALE",
+    "asset": "male/male_10.jpg",
+    "displayOrder": 10,
+    "active": true,
+    "version": "premium-v2"
+  },
+  {
+    "avatarCode": "MALE_11",
+    "assetKey": "uokay-avatar:male-11",
+    "collection": "MALE",
+    "asset": "male/male_11.jpg",
+    "displayOrder": 11,
+    "active": true,
+    "version": "premium-v3"
+  },
+  {
+    "avatarCode": "MALE_12",
+    "assetKey": "uokay-avatar:male-12",
+    "collection": "MALE",
+    "asset": "male/male_12.jpg",
+    "displayOrder": 12,
+    "active": true,
+    "version": "premium-v3"
+  },
+  {
+    "avatarCode": "MALE_13",
+    "assetKey": "uokay-avatar:male-13",
+    "collection": "MALE",
+    "asset": "male/male_13.jpg",
+    "displayOrder": 13,
+    "active": true,
+    "version": "premium-v3"
+  },
+  {
+    "avatarCode": "MALE_14",
+    "assetKey": "uokay-avatar:male-14",
+    "collection": "MALE",
+    "asset": "male/male_14.jpg",
+    "displayOrder": 14,
+    "active": true,
+    "version": "premium-v3"
+  },
+  {
+    "avatarCode": "MALE_15",
+    "assetKey": "uokay-avatar:male-15",
+    "collection": "MALE",
+    "asset": "male/male_15.jpg",
+    "displayOrder": 15,
+    "active": true,
+    "version": "premium-v3"
+  },
+  {
+    "avatarCode": "MALE_16",
+    "assetKey": "uokay-avatar:male-16",
+    "collection": "MALE",
+    "asset": "male/male_16.jpg",
+    "displayOrder": 16,
+    "active": true,
+    "version": "premium-v3"
+  },
+  {
+    "avatarCode": "MALE_17",
+    "assetKey": "uokay-avatar:male-17",
+    "collection": "MALE",
+    "asset": "male/male_17.jpg",
+    "displayOrder": 17,
+    "active": true,
+    "version": "premium-v3"
+  },
+  {
+    "avatarCode": "MALE_18",
+    "assetKey": "uokay-avatar:male-18",
+    "collection": "MALE",
+    "asset": "male/male_18.jpg",
+    "displayOrder": 18,
+    "active": true,
+    "version": "premium-v3"
+  },
+  {
+    "avatarCode": "MALE_19",
+    "assetKey": "uokay-avatar:male-19",
+    "collection": "MALE",
+    "asset": "male/male_19.jpg",
+    "displayOrder": 19,
+    "active": true,
+    "version": "premium-v3"
+  },
+  {
+    "avatarCode": "MALE_20",
+    "assetKey": "uokay-avatar:male-20",
+    "collection": "MALE",
+    "asset": "male/male_20.jpg",
+    "displayOrder": 20,
+    "active": true,
+    "version": "premium-v3"
+  },
+  {
+    "avatarCode": "MALE_21",
+    "assetKey": "uokay-avatar:male-21",
+    "collection": "MALE",
+    "asset": "male/male_21.jpg",
+    "displayOrder": 21,
+    "active": true,
+    "version": "premium-v3"
+  },
+  {
+    "avatarCode": "MALE_22",
+    "assetKey": "uokay-avatar:male-22",
+    "collection": "MALE",
+    "asset": "male/male_22.jpg",
+    "displayOrder": 22,
+    "active": true,
+    "version": "premium-v3"
+  },
+  {
+    "avatarCode": "MALE_23",
+    "assetKey": "uokay-avatar:male-23",
+    "collection": "MALE",
+    "asset": "male/male_23.jpg",
+    "displayOrder": 23,
+    "active": true,
+    "version": "premium-v3"
+  },
+  {
+    "avatarCode": "MALE_24",
+    "assetKey": "uokay-avatar:male-24",
+    "collection": "MALE",
+    "asset": "male/male_24.jpg",
+    "displayOrder": 24,
+    "active": true,
+    "version": "premium-v3"
+  },
+  {
+    "avatarCode": "MALE_25",
+    "assetKey": "uokay-avatar:male-25",
+    "collection": "MALE",
+    "asset": "male/male_25.jpg",
+    "displayOrder": 25,
+    "active": true,
+    "version": "premium-v3"
+  },
+  {
+    "avatarCode": "NEUTRAL_01",
+    "assetKey": "uokay-avatar:neutral-01",
+    "collection": "NEUTRAL",
+    "asset": "neutral/neutral_01.jpg",
+    "displayOrder": 1,
+    "active": true,
+    "version": "premium-v3"
+  },
+  {
+    "avatarCode": "NEUTRAL_02",
+    "assetKey": "uokay-avatar:neutral-02",
+    "collection": "NEUTRAL",
+    "asset": "neutral/neutral_02.jpg",
+    "displayOrder": 2,
+    "active": true,
+    "version": "premium-v3"
+  },
+  {
+    "avatarCode": "NEUTRAL_03",
+    "assetKey": "uokay-avatar:neutral-03",
+    "collection": "NEUTRAL",
+    "asset": "neutral/neutral_03.jpg",
+    "displayOrder": 3,
+    "active": true,
+    "version": "premium-v3"
+  },
+  {
+    "avatarCode": "NEUTRAL_04",
+    "assetKey": "uokay-avatar:neutral-04",
+    "collection": "NEUTRAL",
+    "asset": "neutral/neutral_04.jpg",
+    "displayOrder": 4,
+    "active": true,
+    "version": "premium-v3"
+  },
+  {
+    "avatarCode": "NEUTRAL_05",
+    "assetKey": "uokay-avatar:neutral-05",
+    "collection": "NEUTRAL",
+    "asset": "neutral/neutral_05.jpg",
+    "displayOrder": 5,
+    "active": true,
+    "version": "premium-v3"
+  },
+  {
+    "avatarCode": "FEMALE_26",
+    "assetKey": "uokay-avatar:female-26",
+    "collection": "FEMALE",
+    "asset": "female/female_26.jpg",
+    "displayName": "Female avatar 26",
+    "displayOrder": 26,
+    "active": true,
+    "version": "cute-v1"
+  },
+  {
+    "avatarCode": "FEMALE_27",
+    "assetKey": "uokay-avatar:female-27",
+    "collection": "FEMALE",
+    "asset": "female/female_27.jpg",
+    "displayName": "Female avatar 27",
+    "displayOrder": 27,
+    "active": true,
+    "version": "cute-v1"
+  },
+  {
+    "avatarCode": "FEMALE_28",
+    "assetKey": "uokay-avatar:female-28",
+    "collection": "FEMALE",
+    "asset": "female/female_28.jpg",
+    "displayName": "Female avatar 28",
+    "displayOrder": 28,
+    "active": true,
+    "version": "cute-v1"
+  },
+  {
+    "avatarCode": "MALE_26",
+    "assetKey": "uokay-avatar:male-26",
+    "collection": "MALE",
+    "asset": "male/male_26.jpg",
+    "displayName": "Male avatar 26",
+    "displayOrder": 26,
+    "active": true,
+    "version": "cute-v1"
+  },
+  {
+    "avatarCode": "MALE_27",
+    "assetKey": "uokay-avatar:male-27",
+    "collection": "MALE",
+    "asset": "male/male_27.jpg",
+    "displayName": "Male avatar 27",
+    "displayOrder": 27,
+    "active": true,
+    "version": "cute-v1"
+  },
+  {
+    "avatarCode": "NEUTRAL_06",
+    "assetKey": "uokay-avatar:neutral-06",
+    "collection": "NEUTRAL",
+    "asset": "neutral/neutral_06.jpg",
+    "displayName": "Neutral avatar 06",
+    "displayOrder": 6,
+    "active": true,
+    "version": "cute-v1"
+  }
+]

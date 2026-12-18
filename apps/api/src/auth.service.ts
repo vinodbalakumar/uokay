@@ -1,0 +1,197 @@
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+  OnModuleInit,
+  UnauthorizedException,
+} from "@nestjs/common";
+import { JwtService } from "@nestjs/jwt";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
+import type { AuthSession, OtpRequestResult } from "@uokay/contracts";
+import type { User } from "@prisma/client";
+import { configuration } from "./config.js";
+import { PrismaService } from "./prisma.service.js";
+import { equalHex, hashOtp, hashOpaqueToken } from "./security.js";
+import { assertAccountCanSignIn, calculateAge, parseDateOnly, toAuthenticatedUserProfile } from "./users.js";
+import { normalizePhone, normalizeCountryCode } from "./phone.js";
+import { LocalOtpRateLimiter } from "./auth-rate-limit.js";
+import type { OtpRequestDto, OtpVerifyDto } from "./dto.js";
+
+@Injectable()
+export class AuthService implements OnModuleInit {
+  private readonly otpRateLimiter = new LocalOtpRateLimiter();
+
+  constructor(private readonly prisma: PrismaService, private readonly jwt: JwtService) {}
+
+  async onModuleInit(): Promise<void> {
+    if (configuration.nodeEnv === "production") {
+      throw new Error("Local OTP authentication is disabled in production.");
+    }
+  }
+
+  async requestOtp(input: OtpRequestDto, requesterIp: string): Promise<OtpRequestResult> {
+    const phoneE164 = normalizePhone(input.countryCode, input.phoneNumber);
+    const networkKey = createHash("sha256").update(requesterIp).digest("hex");
+    if (this.otpRateLimiter.consume(phoneE164, networkKey)) {
+      throw new BadRequestException({ code: "OTP_RATE_LIMITED", message: "Please wait before requesting another code." });
+    }
+
+    const salt = randomBytes(16).toString("hex");
+    const codeHash = await hashOtp(configuration.localOtpCode, salt);
+    const expiresAt = new Date(Date.now() + 5 * 60 * 1000);
+    await this.prisma.otpChallenge.create({
+      data: { id: randomUUID(), phoneE164, codeHash, salt, expiresAt },
+    });
+
+    const result: OtpRequestResult = { delivery: "LOCAL_SIMULATION", expiresIn: 300 };
+    if (configuration.exposeLocalOtpCode) result.developmentCode = configuration.localOtpCode;
+    return result;
+  }
+
+  async verifyOtp(input: OtpVerifyDto): Promise<AuthSession> {
+    const phoneE164 = normalizePhone(input.countryCode, input.phoneNumber);
+    const now = new Date();
+    const challenge = await this.prisma.otpChallenge.findFirst({
+      where: { phoneE164, consumedAt: null, expiresAt: { gt: now }, attempts: { lt: 5 } },
+      orderBy: { createdAt: "desc" },
+    });
+    if (!challenge) {
+      throw new UnauthorizedException({ code: "OTP_INVALID", message: "The code is invalid or has expired." });
+    }
+
+    const codeHash = await hashOtp(input.code, challenge.salt);
+    if (!equalHex(codeHash, challenge.codeHash)) {
+      await this.prisma.otpChallenge.update({ where: { id: challenge.id }, data: { attempts: { increment: 1 } } });
+      throw new UnauthorizedException({ code: "OTP_INVALID", message: "The code is invalid or has expired." });
+    }
+
+    const submittedBirthDate = input.dateOfBirth ? parseDateOnly(input.dateOfBirth) : null;
+    if (input.dateOfBirth && (!submittedBirthDate || submittedBirthDate.getTime() >= now.getTime())) {
+      throw new BadRequestException({ code: "DATE_OF_BIRTH_INVALID", message: "Enter a valid date of birth." });
+    }
+    if (input.ageConfirmed !== true) {
+      throw new BadRequestException({ code: "AGE_CONFIRMATION_REQUIRED", message: "Confirm that you are at least 18 years old." });
+    }
+    if (input.termsAccepted !== true || input.privacyAccepted !== true) {
+      throw new BadRequestException({ code: "LEGAL_CONSENT_REQUIRED", message: "Accept the Terms of Use and Privacy Policy to continue." });
+    }
+
+    const existing = await this.prisma.user.findUnique({ where: { phoneE164 } });
+    const effectiveBirthDate = existing?.dateOfBirth ?? submittedBirthDate;
+    if (effectiveBirthDate && calculateAge(effectiveBirthDate, now) < 18) {
+      throw new ForbiddenException({ code: "AGE_RESTRICTED", message: "UOkay is available only to adults aged 18 or older." });
+    }
+
+    const refreshToken = randomBytes(32).toString("base64url");
+    const session = await this.prisma.$transaction(async (tx) => {
+      const consume = await tx.otpChallenge.updateMany({
+        where: { id: challenge.id, consumedAt: null, expiresAt: { gt: now }, attempts: { lt: 5 } },
+        data: { consumedAt: now },
+      });
+      if (consume.count !== 1) {
+        throw new UnauthorizedException({ code: "OTP_ALREADY_USED", message: "That code has already been used. Request another one." });
+      }
+
+      const currentUser = await tx.user.findUnique({ where: { phoneE164 } });
+      assertAccountCanSignIn(currentUser?.status);
+
+      const user = await tx.user.upsert({
+        where: { phoneE164 },
+        update: {
+          dateOfBirth: currentUser?.dateOfBirth ?? submittedBirthDate,
+          lastSeenAt: now,
+          ageSelfConfirmedAt: now,
+          acceptedTermsAt: now,
+          acceptedTermsVersion: configuration.termsVersion,
+          acceptedPrivacyAt: now,
+          acceptedPrivacyVersion: configuration.privacyVersion,
+        },
+        create: {
+          phoneE164,
+          countryCode: normalizeCountryCode(input.countryCode),
+          dateOfBirth: submittedBirthDate,
+          ageSelfConfirmedAt: now,
+          acceptedTermsAt: now,
+          acceptedTermsVersion: configuration.termsVersion,
+          acceptedPrivacyAt: now,
+          acceptedPrivacyVersion: configuration.privacyVersion,
+          lastSeenAt: now,
+        },
+      });
+      const refreshSession = await tx.refreshSession.create({
+        data: {
+          userId: user.id,
+          tokenHash: hashOpaqueToken(refreshToken),
+          expiresAt: new Date(now.getTime() + configuration.refreshTokenTtlSeconds * 1000),
+        },
+      });
+      return { user, sessionId: refreshSession.id };
+    });
+
+    return this.makeSession(session.user, session.sessionId, refreshToken);
+  }
+
+  async refresh(refreshToken: string): Promise<AuthSession> {
+    const tokenHash = hashOpaqueToken(refreshToken);
+    const now = new Date();
+    const existing = await this.prisma.refreshSession.findUnique({ where: { tokenHash }, include: { user: true } });
+    if (!existing || existing.revokedAt || existing.expiresAt <= now || existing.user.status !== "ACTIVE") {
+      throw new UnauthorizedException({ code: "REFRESH_INVALID", message: "Your session expired. Sign in again." });
+    }
+
+    const nextRefreshToken = randomBytes(32).toString("base64url");
+    const nextSession = await this.prisma.$transaction(async (tx) => {
+      const revoked = await tx.refreshSession.updateMany({
+        where: { id: existing.id, revokedAt: null, expiresAt: { gt: now } },
+        data: { revokedAt: now },
+      });
+      if (revoked.count !== 1) {
+        throw new UnauthorizedException({ code: "REFRESH_REPLAYED", message: "This refresh token has already been used." });
+      }
+      const created = await tx.refreshSession.create({
+        data: {
+          userId: existing.userId,
+          tokenHash: hashOpaqueToken(nextRefreshToken),
+          expiresAt: new Date(now.getTime() + configuration.refreshTokenTtlSeconds * 1000),
+        },
+      });
+      return created;
+    });
+
+    return this.makeSession(existing.user, nextSession.id, nextRefreshToken);
+  }
+
+  async logout(userId: string, sessionId: string): Promise<{ revoked: true }> {
+    await this.prisma.refreshSession.updateMany({
+      where: { id: sessionId, userId, revokedAt: null },
+      data: { revokedAt: new Date() },
+    });
+    return { revoked: true };
+  }
+
+  async markRecentlyActive(userId: string): Promise<void> {
+    const staleBefore = new Date(Date.now() - 60_000);
+    await this.prisma.user.updateMany({
+      where: { id: userId, OR: [{ lastSeenAt: null }, { lastSeenAt: { lt: staleBefore } }] },
+      data: { lastSeenAt: new Date() },
+    });
+  }
+
+  private async makeSession(user: User, sessionId: string, refreshToken: string): Promise<AuthSession> {
+    const profile = await this.prisma.user.findUnique({ where: { id: user.id }, include: {
+      defaultAvatar: true,
+      initiatedCalls: { where: { status: { in: ["QUEUED", "RINGING", "ACTIVE"] } }, select: { id: true } },
+      receivedCalls: { where: { status: { in: ["QUEUED", "RINGING", "ACTIVE"] } }, select: { id: true } },
+    } });
+    const accessToken = await this.jwt.signAsync(
+      { sub: user.id, sid: sessionId, typ: "user" },
+      { expiresIn: configuration.accessTokenTtlSeconds },
+    );
+    return {
+      accessToken,
+      refreshToken,
+      expiresIn: configuration.accessTokenTtlSeconds,
+      user: toAuthenticatedUserProfile(profile ?? user),
+    };
+  }
+}

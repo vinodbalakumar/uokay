@@ -1,0 +1,31 @@
+import { describe, expect, it } from "vitest";
+import { canViewAdminSection, type AdminSectionId } from "./access";
+
+const allSections: AdminSectionId[] = ["overview", "users", "creators", "reports", "calls", "rooms", "finance", "audit", "contact", "deletions"];
+
+describe("admin section visibility", () => {
+  it("shows all sections to administrators", () => {
+    expect(allSections.filter((section) => canViewAdminSection("ADMIN", section))).toEqual(allSections);
+  });
+
+  it("hides the ledger from moderators", () => {
+    expect(canViewAdminSection("MODERATOR", "finance")).toBe(false);
+    expect(canViewAdminSection("MODERATOR", "reports")).toBe(true);
+  });
+
+  it("shows public support queues to support staff and administrators only", () => {
+    expect(canViewAdminSection("SUPPORT", "contact")).toBe(true);
+    expect(canViewAdminSection("SUPPORT", "deletions")).toBe(true);
+    expect(canViewAdminSection("MODERATOR", "contact")).toBe(false);
+    expect(canViewAdminSection("ADMIN", "deletions")).toBe(true);
+  });
+
+  it("limits support navigation to overview, member records, and public support", () => {
+    expect(allSections.filter((section) => canViewAdminSection("SUPPORT", section))).toEqual(["overview", "users", "contact", "deletions"]);
+  });
+
+  it("grants no sections to an unknown role", () => {
+    expect(allSections.some((section) => canViewAdminSection("UNKNOWN", section))).toBe(false);
+    expect(allSections.some((section) => canViewAdminSection(undefined, section))).toBe(false);
+  });
+});

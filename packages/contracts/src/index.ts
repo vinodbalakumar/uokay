@@ -1,0 +1,705 @@
+export type ApiError = {
+  statusCode: number;
+  code: string;
+  message: string;
+};
+
+export type ApiResult<T> = { data: T } | { error: ApiError };
+
+export interface PaginatedResponse<T> {
+  items: T[];
+  page: number;
+  pageSize: number;
+  total: number;
+}
+
+export type CallMode = "AUDIO" | "VIDEO";
+export type CallAvailability = CallMode | null;
+export type CallStatus = "QUEUED" | "RINGING" | "ACTIVE" | "ENDED" | "CANCELLED";
+export type UserGender = "MALE" | "FEMALE" | "OTHER";
+export type DiscoveryPreference = "WOMEN" | "MEN" | "EVERYONE";
+export type AvatarGenderCategory = "MALE" | "FEMALE" | "NEUTRAL";
+export type PresencePreference = "ONLINE" | "OFFLINE" | "DO_NOT_DISTURB" | "AWAY";
+export type UserPresence = "AVAILABLE" | "BUSY" | "DO_NOT_DISTURB" | "AWAY" | "OFFLINE" | "UNKNOWN";
+
+export interface DefaultAvatarSummary {
+  id: string;
+  avatarCode: string;
+  genderCategory: AvatarGenderCategory;
+  assetKey: string;
+  displayName: string;
+}
+
+export interface UserProfile {
+  id: string;
+  nickname: string;
+  /** Public integer age only; date of birth is never included in discovery. */
+  age: number | null;
+  /** Presence state from the API; UNKNOWN must not be rendered as online. */
+  presence: UserPresence;
+  /** When this profile became offline; null when the transition time is unknown. */
+  offlineSinceAt: string | null;
+  avatarUrl: string | null;
+  bio: string | null;
+  languages: string[];
+  /** Optional user-approved city/region label. Raw coordinates are never stored. */
+  locationName: string | null;
+  interests: string[];
+  online: boolean;
+  callAvailability: CallAvailability;
+  gender: UserGender | null;
+  audioCallsEnabled: boolean;
+  videoCallsEnabled: boolean;
+  defaultAvatarId: string | null;
+  defaultAvatar: DefaultAvatarSummary | null;
+}
+
+export interface BlockedAccountView {
+  id: string;
+  nickname: string;
+  avatarUrl: string | null;
+  bio: string | null;
+  languages: string[];
+  interests: string[];
+  blockedAt: string;
+}
+
+export interface AuthSession {
+  accessToken: string;
+  refreshToken: string;
+  expiresIn: number;
+  user: AuthenticatedUserProfile;
+}
+
+/** Private fields returned only to the signed-in account, never to discovery. */
+export interface AuthenticatedUserProfile extends UserProfile {
+  presencePreference: PresencePreference;
+  presencePreferenceStartsAt: string | null;
+  presencePreferenceExpiresAt: string | null;
+  fullName: string | null;
+  /** Private date-only value, returned only to the authenticated account owner. */
+  dateOfBirth: string | null;
+  discoveryPreference: DiscoveryPreference | null;
+  onboardingStep: number;
+  onboardingCompleted: boolean;
+}
+
+export interface OtpRequest {
+  phoneNumber: string;
+  countryCode: string;
+}
+
+export interface OtpVerification extends OtpRequest {
+  code: string;
+  ageConfirmed: true;
+  termsAccepted: true;
+  privacyAccepted: true;
+}
+
+export interface OtpRequestResult {
+  delivery: "LOCAL_SIMULATION";
+  expiresIn: number;
+  /** Only emitted by the local development adapter. Never returned in production. */
+  developmentCode?: string;
+}
+
+export interface ProfileUpdate {
+  fullName?: string;
+  nickname?: string;
+  avatarUrl?: string | null;
+  bio?: string | null;
+  languages?: string[];
+  locationName?: string | null;
+  interests?: string[];
+  callAvailability?: CallAvailability;
+  defaultAvatarId?: string | null;
+  presencePreference?: PresencePreference;
+  presencePreferenceStartsAt?: string | null;
+  presencePreferenceExpiresAt?: string | null;
+}
+
+export interface UserDataExport {
+  exportedAt: string;
+  account: {
+    id: string;
+    phoneE164: string;
+    countryCode: string;
+    dateOfBirth: string | null;
+    fullName: string | null;
+    nickname: string;
+    locationName: string | null;
+    avatarUrl: string | null;
+    bio: string | null;
+    languages: string[];
+    interests: string[];
+    status: "ACTIVE" | "SUSPENDED" | "DELETION_PENDING";
+    lastSeenAt: string | null;
+    offlineSinceAt: string | null;
+    acceptedTermsAt: string;
+    acceptedTermsVersion: string;
+    acceptedPrivacyAt: string | null;
+    acceptedPrivacyVersion: string | null;
+    ageSelfConfirmedAt: string | null;
+    createdAt: string;
+    updatedAt: string;
+  };
+  data: Record<string, unknown>;
+}
+
+export type CreatorApplicationStatus = "PENDING" | "APPROVED" | "REJECTED" | "WITHDRAWN";
+
+export interface CreatorApplicationView {
+  id: string;
+  displayName: string;
+  introduction: string;
+  status: CreatorApplicationStatus;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CreatorFollowResult {
+  creatorId: string;
+  isFollowing: boolean;
+}
+
+/** Public profile for an admin-approved creator application. No verification or schedule is implied. */
+export interface CreatorDiscoveryProfile extends UserProfile {
+  displayName: string;
+  isFollowing: boolean;
+  /** The creator's actual, open Celebrity Connect room, if one exists. */
+  liveRoom: CreatorLiveRoom | null;
+}
+
+export interface CreatorLiveRoom {
+  id: string;
+  title: string;
+  language: string;
+  createdAt: string;
+  /** Connected LiveKit participants excluding the creator. */
+  viewerCount: number;
+  mediaMode: CallMode;
+}
+
+export interface CreatorLiveStartResult {
+  room: LiveRoomDetail;
+  mediaMode: CallMode;
+}
+
+export interface MatchPreferences {
+  mode: CallMode;
+  languages: string[];
+  interests: string[];
+}
+
+export interface CallSession {
+  id: string;
+  mode: CallMode;
+  status: CallStatus;
+  /** Present when a match response may already be an incoming request. */
+  direction?: "INCOMING" | "OUTGOING";
+  participant: UserProfile | null;
+  startedAt: string | null;
+  endedAt: string | null;
+  provider: "LOCAL_SIMULATION" | "LIVEKIT_LOCAL" | "AGORA";
+}
+
+export interface StartCallRequest extends MatchPreferences {}
+
+export interface CallHistoryItem extends CallSession {
+  createdAt: string;
+  direction: "INCOMING" | "OUTGOING";
+}
+
+export const CALL_FEEDBACK_TAGS = [
+  "FRIENDLY",
+  "FUN",
+  "POLITE",
+  "GOOD_TALK",
+  "WOULD_CALL_AGAIN",
+  "GREAT_CONVERSATION",
+  "AUDIO_ISSUES",
+  "VIDEO_ISSUES",
+  "CALL_DROPPED",
+  "UNEXPECTED_BEHAVIOR",
+  "SAFETY_CONCERN",
+] as const;
+
+export type CallFeedbackTag = (typeof CALL_FEEDBACK_TAGS)[number];
+
+export interface SubmitCallFeedbackRequest {
+  rating: number;
+  tags?: CallFeedbackTag[];
+  privateComment?: string;
+}
+
+export interface CallFeedback {
+  id: string;
+  callId: string;
+  rating: number;
+  tags: CallFeedbackTag[];
+  privateComment: string | null;
+  createdAt: string;
+}
+
+export interface RefreshSession {
+  refreshToken: string;
+}
+
+export interface BlockRequest {
+  reason?: string;
+}
+
+export interface SafetyReport {
+  subjectUserId: string;
+  category: "HARASSMENT" | "INAPPROPRIATE_CONTENT" | "UNDERAGE" | "SPAM" | "OTHER";
+  details?: string;
+}
+
+export type AdminSafetyReportStatus = "REVIEWING" | "RESOLVED" | "DISMISSED";
+export type AdminUserAccessStatus = "ACTIVE" | "SUSPENDED";
+
+export interface FriendRequestView {
+  id: string;
+  user: UserProfile;
+  createdAt: string;
+}
+
+export type NotificationKind = "FRIEND_REQUEST" | "FRIEND_ACCEPTED" | "DIRECT_MESSAGE";
+
+export interface NotificationView {
+  id: string;
+  kind: NotificationKind;
+  title: string;
+  body: string;
+  createdAt: string;
+  readAt: string | null;
+}
+
+export interface FriendsOverview {
+  friends: UserProfile[];
+  incoming: FriendRequestView[];
+  outgoing: FriendRequestView[];
+}
+
+export interface ConversationSummary {
+  id: string;
+  participant: UserProfile;
+  lastMessage: ChatMessage | null;
+  unreadCount: number;
+  updatedAt: string;
+}
+
+export interface ChatMessage {
+  id: string;
+  conversationId: string;
+  senderId: string;
+  body: string;
+  createdAt: string;
+}
+
+export interface CreateFriendRequest {
+  userId: string;
+}
+
+export interface CreateConversation {
+  participantId: string;
+}
+
+export interface SendChatMessage {
+  body: string;
+}
+
+export type RoomRole = "HOST" | "SPEAKER" | "LISTENER";
+export const ROOM_CATEGORIES = [
+  "CONNECT_ROOMS",
+  "MAKING_FRIENDS",
+  "CELEBRITY_LIVE",
+  "RADIO",
+  "WATCH_TOGETHER",
+  "BUSINESS_TALK",
+  "FLIRT_LOUNGE_18_PLUS",
+] as const;
+export type RoomCategory = typeof ROOM_CATEGORIES[number];
+
+export interface RoomParticipant {
+  user: UserProfile;
+  role: RoomRole;
+  joinedAt: string;
+}
+
+export interface LiveRoomSummary {
+  id: string;
+  title: string;
+  language: string;
+  category: RoomCategory;
+  status: "LIVE" | "ENDED";
+  provider: "LOCAL_SIMULATION" | "LIVEKIT_LOCAL";
+  host: UserProfile;
+  speakers: RoomParticipant[];
+  listenerCount: number;
+  /** Present for a creator broadcast and counted from connected LiveKit participants. */
+  viewerCount?: number;
+  /** Present for a live creator broadcast and determined from the host's published tracks. */
+  mediaMode?: CallMode;
+  createdAt: string;
+}
+
+export interface LiveRoomDetail extends LiveRoomSummary {
+  participants: RoomParticipant[];
+}
+
+export interface RoomMessage {
+  id: string;
+  roomId: string;
+  sender: UserProfile;
+  body: string;
+  createdAt: string;
+}
+
+export interface RoomSpeakerRequest {
+  id: string;
+  roomId: string;
+  requester: UserProfile;
+  status: "PENDING" | "ACCEPTED" | "DECLINED" | "CANCELLED";
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface WalletLedgerItem {
+  id: string;
+  direction: "CREDIT" | "DEBIT";
+  credits: number;
+  reason: string;
+  createdAt: string;
+}
+
+export interface DemoWalletView {
+  balance: number;
+  unit: "DEMO_UCOINS";
+  isSimulation: true;
+  hasCashValue: false;
+  purchasable: false;
+  redeemable: false;
+  grantAvailable: boolean;
+  entries: WalletLedgerItem[];
+}
+
+export interface SpinRewardOption {
+  id: string;
+  credits: number;
+  /** Exact integer probability in basis points; all enabled rewards total 10,000. */
+  weightBasisPoints: number;
+  displayName: string;
+  color: string;
+  sortOrder: number;
+}
+
+export interface SpinClaimReceipt {
+  id: string;
+  credits: number;
+  rewardId: string | null;
+  configurationVersion: number;
+  source: "DAILY_FREE";
+  status: "COMPLETED";
+  claimedAt: string;
+  replayed: boolean;
+}
+
+export interface SpinClaimHistoryItem {
+  id: string;
+  credits: number;
+  rewardId: string | null;
+  configurationVersion: number;
+  source: "DAILY_FREE";
+  status: "COMPLETED";
+  claimedAt: string;
+}
+
+/** Spin balance is local, non-purchasable demo UCoins with no cash value. */
+export interface SpinStatus {
+  eligible: boolean;
+  nextSpinAt: string | null;
+  /** Current free-spin cooldown configured by the active campaign, or null when unavailable. */
+  cooldownHours: number | null;
+  configurationVersion: number;
+  rewards: SpinRewardOption[];
+  claim: SpinClaimReceipt | null;
+  balance: number;
+  unit: "DEMO_UCOINS";
+  isSimulation: true;
+}
+
+export interface AdminSpinRewardConfig {
+  id: string;
+  enabled: boolean;
+  cooldownHours: number;
+  configurationVersion: number;
+  /** Integer basis points; all enabled rewards sum to 10,000 (100%). */
+  rewards: SpinRewardOption[];
+  updatedAt: string;
+  unit: "DEMO_UCOINS";
+  isSimulation: true;
+  hasCashValue: false;
+}
+
+export interface AdminSpinClaimItem {
+  id: string;
+  user: { id: string; nickname: string; isDevelopmentSeed: boolean };
+  credits: number;
+  rewardId: string | null;
+  configurationVersion: number;
+  source: "DAILY_FREE";
+  status: "COMPLETED";
+  claimedAt: string;
+}
+
+export interface VirtualGiftCatalogItem {
+  code: string;
+  label: string;
+  emoji: string;
+  credits: number;
+}
+
+export interface RoomGift {
+  id: string;
+  roomId: string;
+  senderId: string;
+  senderNickname: string;
+  recipientId: string;
+  recipientNickname: string;
+  giftCode: string;
+  giftLabel: string;
+  credits: number;
+  createdAt: string;
+}
+
+export interface CreateLiveRoom {
+  title: string;
+  language: string;
+  category?: RoomCategory;
+}
+
+export interface StartCreatorLiveRoom {
+  title: string;
+  language: string;
+  mediaMode: CallMode;
+}
+
+export type RoomGameStatus = "IN_PROGRESS" | "COMPLETED" | "CANCELLED";
+
+export interface RoomTriviaPlayer {
+  userId: string;
+  nickname: string;
+  teamNumber: 1 | 2;
+  score: number;
+  answeredCurrentRound: boolean;
+}
+
+export interface RoomTriviaTeam {
+  teamNumber: 1 | 2;
+  score: number;
+  winner: boolean;
+}
+
+export interface RoomTriviaGame {
+  id: string;
+  roomId: string;
+  kind: "TRIVIA";
+  status: RoomGameStatus;
+  roundNumber: number;
+  totalRounds: number;
+  roundEndsAt: string;
+  myAnswer: number | null;
+  reveal: boolean;
+  correctOptionIndex: number | null;
+  question: { id: string; prompt: string; options: string[] } | null;
+  players: RoomTriviaPlayer[];
+  teams: RoomTriviaTeam[];
+  createdAt: string;
+  completedAt: string | null;
+}
+
+export interface RoomTriviaHistoryItem {
+  id: string;
+  status: RoomGameStatus;
+  roundNumber: number;
+  totalRounds: number;
+  playerCount: number;
+  teams: RoomTriviaTeam[];
+  createdAt: string;
+  completedAt: string | null;
+}
+
+export type MatrimonyIntent = "MARRIAGE" | "SERIOUS_RELATIONSHIP";
+export type MatrimonyInterestStatus = "PENDING" | "ACCEPTED" | "DECLINED" | "WITHDRAWN";
+
+export interface MatrimonyProfileView {
+  id: string;
+  userId: string;
+  enabled: boolean;
+  consentAt: string | null;
+  introduction: string;
+  intent: MatrimonyIntent;
+  city: string | null;
+  education: string | null;
+  profession: string | null;
+  preferredCities: string[];
+  preferredLanguages: string[];
+  preferredGenders: UserGender[];
+  minAge: number;
+  maxAge: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SaveMatrimonyProfile {
+  enabled: boolean;
+  consentToMatrimony: boolean;
+  introduction: string;
+  intent: MatrimonyIntent;
+  city?: string | null;
+  education?: string | null;
+  profession?: string | null;
+  preferredCities: string[];
+  preferredLanguages: string[];
+  preferredGenders: UserGender[];
+  minAge: number;
+  maxAge: number;
+}
+
+export interface MatrimonyCandidate {
+  id: string;
+  nickname: string;
+  age: number;
+  avatarUrl: string | null;
+  defaultAvatar: DefaultAvatarSummary | null;
+  gender: UserGender | null;
+  languages: string[];
+  city: string | null;
+  countryCode: string;
+  presence: UserPresence;
+  audioCallsEnabled: boolean;
+  videoCallsEnabled: boolean;
+  intent: MatrimonyIntent;
+  introduction: string;
+  education: string | null;
+  profession: string | null;
+  sharedLanguages: string[];
+  sharedCityPreference: boolean;
+  isShortlisted: boolean;
+}
+
+export interface MatrimonyInterestView {
+  id: string;
+  status: MatrimonyInterestStatus;
+  message: string | null;
+  createdAt: string;
+  matched: boolean;
+  user: Pick<MatrimonyCandidate, "id" | "nickname" | "age" | "avatarUrl" | "defaultAvatar" | "gender" | "languages" | "city" | "countryCode" | "presence" | "audioCallsEnabled" | "videoCallsEnabled">;
+}
+
+export interface MatrimonyInterestInbox {
+  received: MatrimonyInterestView[];
+  sent: MatrimonyInterestView[];
+}
+
+/** Local administrative review tracking; REVIEWED never means identity verified. */
+export type MatrimonyVerificationReviewStatus = "PENDING" | "REVIEWED" | "DECLINED";
+export interface MatrimonyVerificationView {
+  status: MatrimonyVerificationReviewStatus;
+  requestedAt: string;
+  reviewedAt: string | null;
+  reviewerNote: string | null;
+}
+export interface MatrimonyVerificationReviewItem extends MatrimonyVerificationView {
+  id: string;
+  userId: string;
+  nickname: string;
+  city: string | null;
+  countryCode: string;
+}
+
+export const API_BASE_PATH = "/api/v1" as const;
+
+export const API_ROUTES = {
+  requestOtp: `${API_BASE_PATH}/auth/otp/request`,
+  verifyOtp: `${API_BASE_PATH}/auth/otp/verify`,
+  refresh: `${API_BASE_PATH}/auth/refresh`,
+  logout: `${API_BASE_PATH}/auth/logout`,
+  me: `${API_BASE_PATH}/me`,
+  meExport: `${API_BASE_PATH}/me/export`,
+  meAccount: `${API_BASE_PATH}/me/account`,
+  creatorApplication: `${API_BASE_PATH}/creators/application`,
+  creatorDiscovery: `${API_BASE_PATH}/creators/discover`,
+  creatorLiveStart: `${API_BASE_PATH}/creators/live`,
+  creatorLiveEnd: (id: string) => `${API_BASE_PATH}/creators/live/${encodeURIComponent(id)}/end`,
+  creatorFollow: (id: string) => `${API_BASE_PATH}/creators/${encodeURIComponent(id)}/follow`,
+  matrimonyProfile: `${API_BASE_PATH}/matrimony/profile`,
+  matrimonyVerification: `${API_BASE_PATH}/matrimony/verification`,
+  matrimonyDiscover: `${API_BASE_PATH}/matrimony/discover`,
+  matrimonyInterests: `${API_BASE_PATH}/matrimony/interests`,
+  matrimonyInterestRespond: (id: string) => `${API_BASE_PATH}/matrimony/interests/${encodeURIComponent(id)}/respond`,
+  matrimonyIntroductionCall: (id: string) => `${API_BASE_PATH}/matrimony/interests/${encodeURIComponent(id)}/introduction-call`,
+  matrimonyShortlist: `${API_BASE_PATH}/matrimony/shortlist`,
+  matrimonyShortlistMember: (id: string) => `${API_BASE_PATH}/matrimony/shortlist/${encodeURIComponent(id)}`,
+  discovery: `${API_BASE_PATH}/discovery/recommended`,
+  matches: `${API_BASE_PATH}/matches`,
+  match: (id: string) => `${API_BASE_PATH}/matches/${encodeURIComponent(id)}`,
+  calls: `${API_BASE_PATH}/calls`,
+  currentCall: `${API_BASE_PATH}/calls/current`,
+  call: (id: string) => `${API_BASE_PATH}/calls/${encodeURIComponent(id)}`,
+  acceptCall: (id: string) => `${API_BASE_PATH}/calls/${encodeURIComponent(id)}/accept`,
+  endCall: (id: string) => `${API_BASE_PATH}/calls/${encodeURIComponent(id)}/end`,
+  cancelCall: (id: string) => `${API_BASE_PATH}/calls/${encodeURIComponent(id)}/cancel`,
+  reports: `${API_BASE_PATH}/safety/reports`,
+  blocks: `${API_BASE_PATH}/safety/blocks`,
+  block: (userId: string) => `${API_BASE_PATH}/safety/blocks/${encodeURIComponent(userId)}`,
+  friends: `${API_BASE_PATH}/friends`,
+  friendRequests: `${API_BASE_PATH}/friends/requests`,
+  notifications: `${API_BASE_PATH}/notifications`,
+  notificationRead: (id: string) => `${API_BASE_PATH}/notifications/${encodeURIComponent(id)}/read`,
+  notificationsReadAll: `${API_BASE_PATH}/notifications/read-all`,
+  acceptFriendRequest: (id: string) => `${API_BASE_PATH}/friends/requests/${encodeURIComponent(id)}/accept`,
+  removeFriendRequest: (id: string) => `${API_BASE_PATH}/friends/requests/${encodeURIComponent(id)}`,
+  conversations: `${API_BASE_PATH}/conversations`,
+  conversation: (id: string) => `${API_BASE_PATH}/conversations/${encodeURIComponent(id)}`,
+  conversationMessages: (id: string) => `${API_BASE_PATH}/conversations/${encodeURIComponent(id)}/messages`,
+  rooms: `${API_BASE_PATH}/rooms`,
+  room: (id: string) => `${API_BASE_PATH}/rooms/${encodeURIComponent(id)}`,
+  roomMessages: (id: string) => `${API_BASE_PATH}/rooms/${encodeURIComponent(id)}/messages`,
+  roomGiftCatalog: (id: string) => `${API_BASE_PATH}/rooms/${encodeURIComponent(id)}/gifts/catalog`,
+  roomGifts: (id: string) => `${API_BASE_PATH}/rooms/${encodeURIComponent(id)}/gifts`,
+  roomSpeakerRequests: (id: string) => `${API_BASE_PATH}/rooms/${encodeURIComponent(id)}/speaker-requests`,
+  myRoomSpeakerRequest: (id: string) => `${API_BASE_PATH}/rooms/${encodeURIComponent(id)}/speaker-requests/mine`,
+  roomSpeakerRequest: (id: string, requestId: string) => `${API_BASE_PATH}/rooms/${encodeURIComponent(id)}/speaker-requests/${encodeURIComponent(requestId)}`,
+  acceptRoomSpeakerRequest: (id: string, requestId: string) => `${API_BASE_PATH}/rooms/${encodeURIComponent(id)}/speaker-requests/${encodeURIComponent(requestId)}/accept`,
+  declineRoomSpeakerRequest: (id: string, requestId: string) => `${API_BASE_PATH}/rooms/${encodeURIComponent(id)}/speaker-requests/${encodeURIComponent(requestId)}/decline`,
+  joinRoom: (id: string) => `${API_BASE_PATH}/rooms/${encodeURIComponent(id)}/join`,
+  leaveRoom: (id: string) => `${API_BASE_PATH}/rooms/${encodeURIComponent(id)}/leave`,
+  promoteRoomSpeaker: (id: string, userId: string) => `${API_BASE_PATH}/rooms/${encodeURIComponent(id)}/speakers/${encodeURIComponent(userId)}`,
+  endRoom: (id: string) => `${API_BASE_PATH}/rooms/${encodeURIComponent(id)}/end`,
+  roomGame: (id: string) => `${API_BASE_PATH}/rooms/${encodeURIComponent(id)}/games/current`,
+  roomGameHistory: (id: string) => `${API_BASE_PATH}/rooms/${encodeURIComponent(id)}/games`,
+  startRoomGame: (id: string) => `${API_BASE_PATH}/rooms/${encodeURIComponent(id)}/games/trivia/start`,
+  answerRoomGame: (id: string) => `${API_BASE_PATH}/rooms/${encodeURIComponent(id)}/games/trivia/answer`,
+  nextRoomGameRound: (id: string) => `${API_BASE_PATH}/rooms/${encodeURIComponent(id)}/games/trivia/next`,
+  adminLogin: `${API_BASE_PATH}/admin/auth/login`,
+  adminOverview: `${API_BASE_PATH}/admin/overview`,
+  adminUsers: `${API_BASE_PATH}/admin/users`,
+  adminUserAccess: (id: string) => `${API_BASE_PATH}/admin/users/${encodeURIComponent(id)}/access`,
+  adminCreators: `${API_BASE_PATH}/admin/creators`,
+  adminCreatorReview: (id: string) => `${API_BASE_PATH}/admin/creators/${encodeURIComponent(id)}/review`,
+  adminAuditLogs: `${API_BASE_PATH}/admin/audit-logs`,
+  adminReports: `${API_BASE_PATH}/admin/reports`,
+  adminReportReview: (id: string) => `${API_BASE_PATH}/admin/reports/${encodeURIComponent(id)}/review`,
+  adminCalls: `${API_BASE_PATH}/admin/calls`,
+  adminRooms: `${API_BASE_PATH}/admin/rooms`,
+  adminFinance: `${API_BASE_PATH}/admin/finance`,
+  adminSpinConfig: `${API_BASE_PATH}/admin/spin/config`,
+  adminSpinClaims: `${API_BASE_PATH}/admin/spin/claims`,
+  wallet: `${API_BASE_PATH}/wallet`,
+  walletDemoGrant: `${API_BASE_PATH}/wallet/demo-grant`,
+  spin: `${API_BASE_PATH}/spin`,
+  spinClaim: `${API_BASE_PATH}/spin/claim`,
+  spinHistory: `${API_BASE_PATH}/spin/history`,
+} as const;

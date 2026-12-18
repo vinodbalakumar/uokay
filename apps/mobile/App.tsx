@@ -1,0 +1,2143 @@
+import { Ionicons } from "@expo/vector-icons";
+import type { AuthSession, AuthenticatedUserProfile, BlockedAccountView, CallHistoryItem, CallMode, CallSession, ChatMessage, ConversationSummary, CreatorApplicationView, CreatorDiscoveryProfile, CreatorLiveStartResult, FriendRequestView, FriendsOverview, LiveRoomDetail, LiveRoomSummary, NotificationView, ProfileUpdate, RoomCategory, SafetyReport, SpinClaimHistoryItem, SpinClaimReceipt, SpinStatus, UserProfile } from "@uokay/contracts";
+import { StatusBar } from "expo-status-bar";
+import * as SplashScreen from "expo-splash-screen";
+import * as SecureStore from "expo-secure-store";
+import * as ImagePicker from "expo-image-picker";
+import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ActivityIndicator, Alert, Animated, AppState, BackHandler, FlatList, Image, KeyboardAvoidingView, Modal, Platform, ScrollView, StyleSheet, Vibration, View, useWindowDimensions } from "react-native";
+import { setAudioModeAsync, useAudioPlayer } from "expo-audio";
+import Svg, { Circle, Defs, Ellipse, LinearGradient, Path, Stop } from "react-native-svg";
+import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
+import { getDeviceRegionCode } from "./src/CountryCodePicker";
+import { LegalDocumentSheet, type LegalDocument } from "./src/LegalDocumentSheet";
+import { clearPendingSpinClaim, executeRecoverableSpinClaim, readPendingSpinClaimKey, SpinClaimStorageError } from "./src/spin-claim-recovery";
+import { spinErrorMessage } from "./src/spin-error";
+import { LanguageProvider, LocalizedPressable as Pressable, LocalizedText as Text, LocalizedTextInput as TextInput } from "./src/localization";
+import { translateMessage } from "./src/localization-catalog";
+import { toggleFilterValue, type RecommendedFilters } from "./src/discovery-filters";
+import { asOfflineProfiles } from "./src/discovery-fallback";
+import { ConversationGames } from "./src/ConversationGames";
+import { RoomTriviaGame } from "./src/RoomTriviaGame";
+import { RoomChat } from "./src/RoomChat";
+import { RoomSpeakerRequests } from "./src/RoomSpeakerRequests";
+import { RoomGifts, WalletPanel } from "./src/WalletAndGifts";
+import { CreatorApplicationPanel } from "./src/CreatorApplication";
+import { AccountPrivacy } from "./src/AccountPrivacy";
+import { NotificationsInbox } from "./src/NotificationsInbox";
+import { BlockedAccounts } from "./src/BlockedAccounts";
+import { AboutUOkay } from "./src/AboutUOkay";
+import { SplashScreenView } from "./src/SplashScreenView";
+import { WelcomeScreen } from "./src/WelcomeScreen";
+import { LoginScreen } from "./src/LoginScreen";
+import { OnboardingFlow } from "./src/OnboardingFlow";
+import { ProfileAvatar } from "./src/ProfileAvatar";
+import { PresenceSettingsSheet } from "./src/PresenceSettingsSheet";
+import { formatPresenceSchedule, presenceColor, presenceLabel } from "./src/presence";
+import { CelebrityConnectScreen } from "./src/CelebrityConnectScreen";
+import { CallFeedbackScreen } from "./src/CallFeedbackScreen";
+import { LiveMediaRoom } from "./src/LiveMediaRoom.native";
+import { SpinHistoryScreen } from "./src/SpinHistoryScreen";
+import { SpinRulesScreen } from "./src/SpinRulesScreen";
+import { SpinWinScreen, type SpinStage } from "./src/SpinWinScreen";
+import { ProfilePhotoManager } from "./src/ProfilePhotoManager";
+import { AvatarSelectionScreen } from "./src/AvatarSelectionScreen";
+import { ProfileSettingsScreens, type ProfileSettingsView } from "./src/ProfileSettingsScreens";
+import { PROFILE_CHILD_ROUTES, routeForProfileAction, type ProfileAction } from "./src/profile-navigation";
+import { UOkayLogo } from "./src/UOkayLogo";
+import { LiveMediaCall } from "./src/LiveMediaCall";
+import { DEFAULT_LANGUAGE_PREFERENCES, UI_LANGUAGE_OPTIONS, CONVERSATION_LANGUAGE_OPTIONS, getSettingsCopy, mergeConversationLanguage, type LanguagePreferences, type UiLanguage } from "./src/language-preferences";
+import { loadLanguagePreferences, saveLanguagePreferences } from "./src/language-preference-storage";
+import { acceptCall, acceptFriendRequest, ApiRequestError, blockUser, cancelCall, claimSpinReward, clearSession, createConversation, createFriendRequest, createLiveRoom, disconnectPresence, endCall, endLiveRoom, getBlockedAccounts, getCall, getCallHistory, getCurrentCall, getConversationMessages, getConversations, getCreatorApplication, getCreatorDiscovery, getDemoWallet, getFriends, getLiveRoom, getLiveRooms, getNotifications, getOnboardingStatus, getRecommended, getSpinHistory, getSpinStatus, joinLiveRoom, leaveLiveRoom, markAllNotificationsRead as markAllNotificationsReadApi, markNotificationRead, promoteLiveRoomSpeaker, refreshPresence, removeFriendRequest, requestOtp, restoreSession, sendConversationMessage, startDirectCall, startMatch, submitReport, unblockUser, updateProfile, verifyOtp } from "./src/services/api";
+import { colors, radius, roomCategorySurfaces } from "./src/theme";
+import { needsProfileOnboarding } from "./src/onboarding";
+import { scheduleSplashCompletion } from "./src/splash-layout";
+import { parseMobileNumber } from "./src/phone-input";
+
+void SplashScreen.preventAutoHideAsync().catch(() => undefined);
+
+type Screen = "welcome" | "about" | "auth" | "verify" | "onboarding" | "home" | "discover" | "creator-connect" | "friends" | "rooms" | "room-category" | "room" | "games" | "history" | "spin" | "spin-history" | "spin-rules" | "profile" | "edit-profile" | "photo" | "gender-settings" | "discovery-settings" | "language-settings" | "interest-settings" | "call-settings" | "avatar-selection" | "wallet" | "host" | "privacy" | "person" | "call" | "chat" | "report" | "settings" | "notifications" | "blocked";
+type Tab = Extract<Screen, "home" | "discover" | "friends" | "rooms" | "history">;
+type PendingAuth = { countryCode: string; phoneNumber: string };
+const API_BOOTSTRAP_TIMEOUT_MS = 3_500;
+const ONBOARDING_STATUS_TIMEOUT_MS = 1_200;
+const CONNECT_PAGE_SIZE = 25;
+const CONNECT_MAX_RESULTS = 500;
+const tabs: { key: Tab; label: string; icon: keyof typeof Ionicons.glyphMap }[] = [
+  { key: "home", label: "Home", icon: "home-outline" },
+  { key: "discover", label: "Connect", icon: "compass-outline" },
+  { key: "friends", label: "UOkay", icon: "people-outline" },
+  { key: "rooms", label: "Group", icon: "people-circle-outline" },
+  { key: "history", label: "Recents", icon: "time-outline" },
+];
+const presencePriority: Record<UserProfile["presence"], number> = { AVAILABLE: 0, BUSY: 1, DO_NOT_DISTURB: 2, AWAY: 3, OFFLINE: 4, UNKNOWN: 5 };
+
+function errorText(error: unknown) {
+  return error instanceof ApiRequestError ? error.message : "Something went wrong. Please try again.";
+}
+
+function authRequestErrorText(error: unknown) {
+  if (error instanceof ApiRequestError) {
+    if (error.code === "OTP_RATE_LIMITED") return "Please wait a little before requesting another code.";
+    if (error.code === "PHONE_INVALID") return "Enter a valid mobile number for the selected country.";
+    if (error.code === "NETWORK_UNAVAILABLE" || error.code === "API_NOT_CONFIGURED") return "We couldn’t connect. Check your connection and try again.";
+    if (error.statusCode >= 500) return "We couldn’t send a code just now. Please try again.";
+  }
+  return "We couldn’t send a code. Check your details and try again.";
+}
+
+async function readOnboardingStatus(session: AuthSession) {
+  let timeout: ReturnType<typeof setTimeout> | undefined;
+  const timedOut = new Promise<null>((resolve) => { timeout = setTimeout(() => resolve(null), ONBOARDING_STATUS_TIMEOUT_MS); });
+  try { return await Promise.race([getOnboardingStatus(session).catch(() => null), timedOut]); }
+  finally { if (timeout) clearTimeout(timeout); }
+}
+
+function mergeMessages(existing: ChatMessage[], incoming: ChatMessage[]) {
+  const unique = new Map<string, ChatMessage>();
+  for (const message of [...existing, ...incoming]) unique.set(message.id, message);
+  return [...unique.values()].sort((left, right) => left.createdAt.localeCompare(right.createdAt));
+}
+
+function Brand() {
+  return <View style={s.brand}><UOkayLogo width={62} height={44} /></View>;
+}
+
+function UCoinIcon({ size = 16 }: { size?: number }) {
+  return <View accessibilityElementsHidden style={{ width: size, height: size, alignItems: "center", justifyContent: "center" }}><Ionicons name="ellipse" size={size} color={colors.coins} /><Text style={{ position: "absolute", color: colors.coinText, fontSize: Math.max(7, size * 0.48), lineHeight: size, fontWeight: "900" }}>U</Text></View>;
+}
+
+function MiniSpinWheel() {
+  const colorsForWheel = [colors.primary, colors.accent, colors.coins, colors.secondary, colors.blueSurface, colors.primaryButton, colors.coins, colors.pinkSurface];
+  const size = 58, center = 29, radius = 22;
+  const sectors = colorsForWheel.map((fill, index) => {
+    const start = -90 + index * 45, end = start + 45;
+    const point = (angle: number) => ({ x: center + radius * Math.cos(angle * Math.PI / 180), y: center + radius * Math.sin(angle * Math.PI / 180) });
+    const first = point(start), last = point(end);
+    return <Path key={index} d={`M ${center} ${center} L ${first.x} ${first.y} A ${radius} ${radius} 0 0 1 ${last.x} ${last.y} Z`} fill={fill} stroke={colors.white} strokeWidth={1.8} />;
+  });
+  return <View accessibilityRole="image" accessibilityLabel="Spin and Win prize wheel with eight colorful sections" style={s.spinBannerWheel}>
+    <Svg width={size} height={size} viewBox={`0 0 ${size} ${size}`}>
+      <Defs>
+        <LinearGradient id="spin-rim" x1="0" y1="0" x2="1" y2="1"><Stop offset="0" stopColor={colors.primary} /><Stop offset="0.55" stopColor={colors.primaryButton} /><Stop offset="1" stopColor={colors.coins} /></LinearGradient>
+        <LinearGradient id="spin-pointer" x1="0" y1="0" x2="0" y2="1"><Stop offset="0" stopColor={colors.primary} /><Stop offset="1" stopColor={colors.primaryButton} /></LinearGradient>
+      </Defs>
+      <Ellipse cx={center} cy={center + 1} rx={26} ry={26} fill={colors.primaryButton} opacity={0.14} />
+      <Circle cx={center} cy={center} r={26} fill={colors.white} />
+      {sectors}
+      <Circle cx={center} cy={center} r={23} fill="none" stroke={colors.white} strokeWidth={1.5} />
+      <Circle cx={center} cy={center} r={25} fill="none" stroke="url(#spin-rim)" strokeWidth={3.5} />
+      <Circle cx={center} cy={center} r={5.7} fill={colors.coins} stroke={colors.white} strokeWidth={2} />
+      <Circle cx={center - 1.4} cy={center - 1.7} r={1.6} fill={colors.white} opacity={0.85} />
+      <Path d={`M ${center} 1 Q ${center - 1} 1 ${center - 2} 3 L ${center - 6} 11 Q ${center - 6.5} 14 ${center} 12.5 Q ${center + 6.5} 14 ${center + 6} 11 L ${center + 2} 3 Q ${center + 1} 1 ${center} 1 Z`} fill="url(#spin-pointer)" stroke={colors.white} strokeWidth={1.2} strokeLinejoin="round" />
+    </Svg>
+  </View>;
+}
+
+function MiniRewardArt({ compact = false }: { compact?: boolean }) {
+  const width = compact ? 48 : 74;
+  const height = compact ? 46 : 64;
+  return <View accessibilityElementsHidden style={[homeSpinStyles.rewardArt, compact && homeSpinStyles.compactRewardArt]}>
+    <Svg width={width} height={height} viewBox="0 0 74 64">
+      <Defs>
+        <LinearGradient id="gift-front" x1="0" y1="0" x2="0.9" y2="1"><Stop offset="0" stopColor={colors.primary} /><Stop offset="1" stopColor={colors.primaryButton} /></LinearGradient>
+        <LinearGradient id="gift-side" x1="0" y1="0" x2="1" y2="1"><Stop offset="0" stopColor={colors.primaryButton} /><Stop offset="1" stopColor={colors.primaryPressed} /></LinearGradient>
+        <LinearGradient id="gift-gold" x1="0" y1="0" x2="0.8" y2="1"><Stop offset="0" stopColor={colors.warning} /><Stop offset="0.5" stopColor={colors.coins} /><Stop offset="1" stopColor={colors.coinText} /></LinearGradient>
+      </Defs>
+      <Path d="M7 53 L13 50 L15 54 L9 57Z M62 49 L68 46 L70 50 L64 53Z" fill={colors.coins} />
+      <Path d="M13 13 L14.5 17 L18.5 18.5 L14.5 20 L13 24 L11.5 20 L7.5 18.5 L11.5 17Z" fill={colors.warning} />
+      <Path d="M64 8 L65.5 12 L69.5 13.5 L65.5 15 L64 19 L62.5 15 L58.5 13.5 L62.5 12Z" fill={colors.accent} />
+      <Ellipse cx="18" cy="48" rx="11" ry="4" fill="url(#gift-gold)" />
+      <Path d="M7 48 V51 C7 53.2 29 53.2 29 51 V48" fill={colors.coins} stroke={colors.warning} strokeWidth="1" />
+      <Ellipse cx="18" cy="47" rx="11" ry="4" fill={colors.warning} stroke={colors.coins} strokeWidth="1" />
+      <Path d="M15.5 47 H20.5 M18 44.8 V49.2" stroke={colors.coinText} strokeWidth="1" strokeLinecap="round" />
+      <Ellipse cx="59" cy="49" rx="9" ry="3.5" fill={colors.coins} stroke={colors.warning} strokeWidth="1" />
+      <Path d="M50 49 V51.5 C50 53.5 68 53.5 68 51.5 V49" fill={colors.warning} />
+      <Ellipse cx="59" cy="48" rx="9" ry="3.5" fill={colors.warning} stroke={colors.coins} strokeWidth="1" />
+      <Path d="M55 48 H63 M59 45.8 V50.2" stroke={colors.coinText} strokeWidth="1" strokeLinecap="round" />
+      <Path d="M20 28 L48 28 L61 23 L34 23Z" fill="url(#gift-gold)" stroke={colors.coinText} strokeWidth="0.6" />
+      <Path d="M20 28 L48 28 L48 52 L20 52Z" fill="url(#gift-front)" />
+      <Path d="M48 28 L61 23 L61 46 L48 52Z" fill="url(#gift-side)" />
+      <Path d="M31 28 H37 V52 H31Z" fill={colors.coins} />
+      <Path d="M48 28 L54 25.7 V49.7 L48 52Z" fill={colors.warning} />
+      <Path d="M18 24 L48 24 L63 19 L34 19Z" fill="url(#gift-gold)" stroke={colors.coinText} strokeWidth="0.7" />
+      <Path d="M18 24 L48 24 L48 30 L18 30Z" fill={colors.primary} />
+      <Path d="M48 24 L63 19 L63 25 L48 30Z" fill={colors.primaryButton} />
+      <Path d="M30 24 H36 V30 H30Z" fill={colors.coins} />
+      <Path d="M48 24 L54 22 L54 28 L48 30Z" fill={colors.warning} />
+      <Path d="M33 20 C27 17 25 12 28 10 C32 8 36 13 37 20 C38 12 43 8 46 11 C49 14 44 18 37 21Z" fill="url(#gift-gold)" stroke={colors.coinText} strokeWidth="0.7" />
+      <Path d="M35 18 C30 16 27 13 29 12 C31 11 34 14 37 20 M39 19 C41 14 45 12 46 14 C47 16 42 18 38 21" fill="none" stroke={colors.warning} strokeWidth="1.4" strokeLinecap="round" />
+      <Circle cx="37" cy="21" r="2.4" fill={colors.primaryButton} stroke={colors.coins} strokeWidth="1" />
+    </Svg>
+  </View>;
+}
+
+function Button({ label, onPress, variant = "primary", icon, loading, disabled }: { label: string; onPress: () => void; variant?: "primary" | "dark" | "outline" | "danger"; icon?: keyof typeof Ionicons.glyphMap; loading?: boolean; disabled?: boolean }) {
+  return <Pressable accessibilityRole="button" accessibilityState={{ disabled: Boolean(disabled || loading), busy: Boolean(loading) }} disabled={disabled || loading} onPress={onPress} style={({ pressed }) => [s.button, s[`button_${variant}`], pressed && variant === "primary" && !disabled && !loading && s.buttonPrimaryPressed, pressed && !disabled && !loading && s.pressed, disabled && !loading && variant === "primary" && s.buttonPrimaryDisabled, (disabled || loading) && variant !== "primary" && s.disabled]}>
+    {loading ? <ActivityIndicator color={variant === "primary" ? colors.white : colors.primaryButton} /> : icon ? <Ionicons name={icon} size={18} color={variant === "primary" ? colors.white : variant === "dark" ? colors.white : variant === "danger" ? colors.error : colors.primaryButton} /> : null}
+    <Text style={[s.buttonText, s[`buttonText_${variant}`]]}>{label}</Text>
+  </Pressable>;
+}
+
+function Field({ label, value, onChangeText, placeholder, keyboardType, multiline, autoCapitalize = "none" }: { label: string; value: string; onChangeText: (value: string) => void; placeholder: string; keyboardType?: "default" | "phone-pad" | "numeric"; multiline?: boolean; autoCapitalize?: "none" | "sentences" | "words" }) {
+  return <View style={s.field}><Text style={s.fieldLabel}>{label}</Text><TextInput accessibilityLabel={label} autoCapitalize={autoCapitalize} autoCorrect={false} keyboardType={keyboardType} multiline={multiline} onChangeText={onChangeText} placeholder={placeholder} placeholderTextColor={colors.textMuted} style={[s.input, multiline && s.multiline]} value={value} /></View>;
+}
+
+function Notice({ text, error = false }: { text: string; error?: boolean }) {
+  return <View style={[s.notice, error && s.noticeError]}><Ionicons name={error ? "alert-circle-outline" : "information-circle-outline"} size={18} color={error ? colors.error : colors.primaryButton} /><Text accessibilityRole={error ? "alert" : undefined} style={s.noticeText}>{text}</Text></View>;
+}
+
+function Avatar({ profile, size = 68, onlineDotSize }: { profile?: UserProfile | null; size?: number; onlineDotSize?: number }) {
+  return <ProfileAvatar imageUri={profile?.avatarUrl} fallbackImageUri={profile?.defaultAvatar?.assetKey} displayName={profile?.nickname} gender={profile?.gender} size={size} online={profile?.presence === "AVAILABLE"} onlineDotSize={onlineDotSize} />;
+}
+
+function availableCallModes(profile: UserProfile): CallMode[] {
+  if (profile.presence !== "AVAILABLE") return [];
+  return [
+    ...(profile.audioCallsEnabled ? ["AUDIO" as const] : []),
+    ...(profile.videoCallsEnabled ? ["VIDEO" as const] : []),
+  ];
+}
+
+function profilePresenceCopy(profile: UserProfile) {
+  if (profile.presence === "AVAILABLE") return availableCallModes(profile).length ? "Available now" : "Online";
+  if (profile.presence === "BUSY") return "Busy";
+  if (profile.presence === "DO_NOT_DISTURB") return "Do not disturb";
+  if (profile.presence === "AWAY") return "Away";
+  if (profile.presence === "OFFLINE") {
+    const elapsed = profile.offlineSinceAt ? formatOfflineDuration(profile.offlineSinceAt) : null;
+    return elapsed ? `Offline · ${elapsed}` : "Offline";
+  }
+  return "Status unavailable";
+}
+
+function formatOfflineDuration(value: string): string | null {
+  const timestamp = new Date(value).getTime();
+  if (!Number.isFinite(timestamp)) return null;
+  const minutes = Math.max(0, Math.floor((Date.now() - timestamp) / 60_000));
+  if (minutes < 1) return "<1m";
+  if (minutes < 60) return `${minutes}m`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours}h ${minutes % 60}m`;
+  const days = Math.floor(hours / 24);
+  return `${days}d ${hours % 24}h`;
+}
+
+const HomeProfileCard = React.memo(function HomeProfileCard({ profile, width, busy, onOpen, onCall, index, scrollX, snapInterval }: {
+  profile: UserProfile;
+  width: number;
+  busy: boolean;
+  onOpen: () => void;
+  onCall: (mode: CallMode) => void;
+  index: number;
+  scrollX: Animated.Value;
+  snapInterval: number;
+}) {
+  const modes = availableCallModes(profile);
+  const inputRange = [(index - 1) * snapInterval, index * snapInterval, (index + 1) * snapInterval];
+  const scale = scrollX.interpolate({ inputRange, outputRange: [0.93, 1, 0.93], extrapolate: "clamp" });
+  const opacity = scrollX.interpolate({ inputRange, outputRange: [0.84, 1, 0.84], extrapolate: "clamp" });
+  const borderColor = scrollX.interpolate({ inputRange, outputRange: [colors.border, colors.primary, colors.border], extrapolate: "clamp" });
+  const shadowOpacity = scrollX.interpolate({ inputRange, outputRange: [0.04, 0.18, 0.04], extrapolate: "clamp" });
+  const presence = profile.presence;
+  const locationName = profile.locationName?.trim();
+  const statusStyle = presence === "AVAILABLE" ? homeCardStyles.statusOnline : presence === "BUSY" ? homeCardStyles.statusBusy : homeCardStyles.statusOffline;
+  return <Animated.View style={[homeCardStyles.card, { width, transform: [{ scale }], opacity, borderColor, shadowOpacity }]}>
+      <Pressable accessibilityRole="button" accessibilityLabel={`View ${profile.nickname}'s profile`} onPress={onOpen} style={homeCardStyles.portrait}>
+        <ProfileAvatar imageUri={profile.avatarUrl} fallbackImageUri={profile.defaultAvatar?.assetKey} displayName={profile.nickname} gender={profile.gender} variant="portrait" width={width} height={100} borderRadius={17} style={homeCardStyles.portraitImage} />
+        <View style={[homeCardStyles.statusPill, statusStyle, { borderColor: `${presenceColor(presence)}66` }]}><View style={[homeCardStyles.statusDot, { backgroundColor: presenceColor(presence) }]} /><Text numberOfLines={1} style={[homeCardStyles.statusText, { color: presenceColor(presence) }]}>{profilePresenceCopy(profile)}</Text></View>
+      </Pressable>
+      <View style={homeCardStyles.details}>
+        <Pressable accessibilityRole="button" accessibilityLabel={`View ${profile.nickname}'s profile`} onPress={onOpen}><Text numberOfLines={2} style={homeCardStyles.name}>{profile.nickname}{profile.age !== null && profile.age !== undefined ? `, ${profile.age}` : ""}</Text></Pressable>
+        {profile.languages.length ? <View style={homeCardStyles.metaRow}><Ionicons name="globe-outline" size={14} color={colors.textMuted} /><Text numberOfLines={2} style={homeCardStyles.languages}>{profile.languages.join(" · ")}</Text></View> : null}
+        <View accessibilityLabel={locationName ? `Location: ${locationName}` : "Location not shared"} style={homeCardStyles.metaRow}><Ionicons name="location-outline" size={14} color={colors.textMuted} /><Text numberOfLines={1} style={[homeCardStyles.languages, !locationName && homeCardStyles.locationUnavailable]}>{locationName || "Location not shared"}</Text></View>
+        {modes.length ? <View style={homeCardStyles.actions}>{modes.map(mode => {
+          const audio = mode === "AUDIO";
+          return <Pressable key={mode} accessibilityRole="button" accessibilityLabel={`${audio ? "Join Audio" : "Join Video"} with ${profile.nickname}`} accessibilityState={{ disabled: busy }} disabled={busy} onPress={() => onCall(mode)} style={[homeCardStyles.callButton, audio ? homeCardStyles.audioButton : homeCardStyles.videoButton, modes.length === 1 && homeCardStyles.singleAction, busy && homeCardStyles.disabled]}>
+            <Ionicons name={audio ? "call" : "videocam"} size={17} color={colors.white} />
+            <Text numberOfLines={1} style={homeCardStyles.callLabel}>{audio ? "Audio" : "Video"}</Text>
+          </Pressable>;
+        })}</View> : <View style={homeCardStyles.actions}><Pressable accessibilityRole="button" accessibilityLabel={`View ${profile.nickname}'s profile`} onPress={onOpen} style={homeCardStyles.viewProfile}><Text style={homeCardStyles.viewProfileText}>View Profile</Text></Pressable></View>}
+      </View>
+  </Animated.View>;
+});
+
+function relativeCallDate(date: Date, now = new Date()): string {
+  const callDay = new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  if (callDay === today) return "Today";
+  if (callDay === today - 24 * 60 * 60 * 1000) return "Yesterday";
+  return date.toLocaleDateString(undefined, { month: "long", day: "numeric" });
+}
+
+function spinCountdown(nextSpinAt: string | null, now: number): string {
+  if (!nextSpinAt) return "Check back soon";
+  const remaining = Math.max(0, new Date(nextSpinAt).getTime() - now);
+  const totalSeconds = Math.floor(remaining / 1000);
+  const days = Math.floor(totalSeconds / 86400);
+  const hours = Math.floor((totalSeconds % 86400) / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+  return days ? `${days}d ${hours}h ${minutes}m` : `${hours}h ${minutes}m ${seconds}s`;
+}
+
+function formatCompactUCoins(value: number) {
+  return new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 }).format(value);
+}
+
+function ProfilePhotoButton({ uri, onPress }: { uri: string | null; onPress: () => void }) {
+  return <Pressable accessibilityRole="button" onPress={onPress} style={s.profilePhotoPicker}>
+    <View style={s.profilePhotoPreview}>{uri ? <Image source={{ uri }} resizeMode="cover" style={s.profilePhotoImage} /> : <Ionicons name="person-outline" size={28} color={colors.primary} />}</View>
+    <View style={{ flex: 1 }}><Text style={s.profilePhotoTitle}>{uri ? "Change profile photo" : "Add profile photo"}</Text><Text style={s.small}>Square photo · cropped to fit</Text></View>
+    <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
+  </Pressable>;
+}
+
+function Card({ children, style }: { children: React.ReactNode; style?: object }) { return <View style={[s.card, style]}>{children}</View>; }
+
+function ProfileNavigationRow({ icon, label, summary, onPress, disabled = false }: { icon: keyof typeof Ionicons.glyphMap; label: string; summary?: string; onPress?: () => void; disabled?: boolean }) {
+  return <Pressable accessibilityRole={disabled ? "text" : "button"} accessibilityState={{ disabled }} accessibilityLabel={summary ? `${label}, ${summary}` : label} disabled={disabled} onPress={onPress} style={({ pressed }) => [s.settingRow, disabled && { opacity: 0.62 }, pressed && !disabled && s.pressed]}>
+    <Ionicons name={icon} size={20} color={disabled ? colors.textMuted : colors.primaryButton} />
+    <View style={{ flex: 1, minWidth: 0, gap: 2 }}><Text numberOfLines={1} style={{ color: colors.textPrimary, fontWeight: "700" }}>{label}</Text>{summary ? <Text numberOfLines={1} ellipsizeMode="tail" style={s.small}>{summary}</Text> : null}</View>
+    {disabled ? <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}><Text style={s.small}>Coming Soon</Text><Ionicons name="lock-closed-outline" size={15} color={colors.textMuted} /></View> : <Ionicons name="chevron-forward" size={17} color={colors.textMuted} />}
+  </Pressable>;
+}
+
+function ProfileSummaryCard({ icon, label, summary, disclosure, onPress }: { icon: keyof typeof Ionicons.glyphMap; label: string; summary: string; disclosure?: string; onPress: () => void }) {
+  return <Pressable accessibilityRole="button" onPress={onPress} style={({ pressed }) => [profileStyles.summaryCard, pressed && s.pressed]}>
+    <View style={profileStyles.summaryIcon}><Ionicons name={icon} size={21} color={colors.primaryButton} /></View>
+    <View style={{ flex: 1, minWidth: 0, gap: 3 }}><Text style={profileStyles.summaryTitle}>{label}</Text><Text numberOfLines={1} style={profileStyles.summaryText}>{summary}</Text>{disclosure ? <Text numberOfLines={1} style={profileStyles.summaryDisclosure}>{disclosure}</Text> : null}</View>
+    <Ionicons name="chevron-forward" size={17} color={colors.textMuted} />
+  </Pressable>;
+}
+
+function shortSummary(values: string[], maxItems = 2) {
+  if (!values.length) return "Not set";
+  const shown = values.slice(0, maxItems).join(", ");
+  const remaining = values.length - maxItems;
+  return remaining > 0 ? `${shown} +${remaining}` : shown;
+}
+
+export default function App() {
+  const ringtonePlayer = useAudioPlayer(require("./assets/incoming-call.wav"));
+  const [appIsForeground, setAppIsForeground] = useState(AppState.currentState !== "background" && AppState.currentState !== "inactive");
+  const appIsForegroundRef = useRef(AppState.currentState !== "background" && AppState.currentState !== "inactive");
+  const { width } = useWindowDimensions();
+  const wide = width >= 840;
+  const maxWidth = wide ? 760 : 600;
+  const [screen, setScreen] = useState<Screen>("welcome");
+  const [profileReturnScreen, setProfileReturnScreen] = useState<Screen>("home");
+  const [walletReturnScreen, setWalletReturnScreen] = useState<Screen>("home");
+  const [settingsReturnScreen, setSettingsReturnScreen] = useState<Screen>("home");
+  const [photoReturnScreen, setPhotoReturnScreen] = useState<Screen>("profile");
+  const [hostApplication, setHostApplication] = useState<CreatorApplicationView | null>(null);
+  const [hostLoading, setHostLoading] = useState(false);
+  const [hostStatusUnavailable, setHostStatusUnavailable] = useState(false);
+  const editProfileBackRef = useRef<() => void>(() => setScreen("profile"));
+  const profileSwipeStartRef = useRef<{ x: number; y: number } | null>(null);
+  const goBackFromAbout = useCallback(() => setScreen("welcome"), []);
+  const [startupReady, setStartupReady] = useState(false);
+  const [splashVisibleAt, setSplashVisibleAt] = useState<number | null>(null);
+  const [minimumSplashElapsed, setMinimumSplashElapsed] = useState(false);
+  const [startupError, setStartupError] = useState<string | null>(null);
+  const [retryingStartup, setRetryingStartup] = useState(false);
+  const splashShownRef = useRef(false);
+  const navigationLoggedRef = useRef(false);
+  const [session, setSession] = useState<AuthSession | null>(null);
+  const [pending, setPending] = useState<PendingAuth | null>(null);
+  const [devCode, setDevCode] = useState<string | null>(null);
+  const [phone, setPhone] = useState("");
+  const [regionCode, setRegionCode] = useState(() => getDeviceRegionCode());
+  const [legalDocument, setLegalDocument] = useState<LegalDocument | null>(null);
+  const [otp, setOtp] = useState("");
+  const [ageOK, setAgeOK] = useState(false);
+  const [termsOK, setTermsOK] = useState(false);
+  const [privacyOK, setPrivacyOK] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [presenceSheetOpen, setPresenceSheetOpen] = useState(false);
+  const [presenceSaving, setPresenceSaving] = useState(false);
+  const [presenceError, setPresenceError] = useState("");
+  const [randomSheetOpen, setRandomSheetOpen] = useState(false);
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState(false);
+  const [profiles, setProfiles] = useState<UserProfile[]>([]);
+  const [offlineProfiles, setOfflineProfiles] = useState<UserProfile[]>([]);
+  const [profilesLoading, setProfilesLoading] = useState(false);
+  const [profilesLoadingMore, setProfilesLoadingMore] = useState(false);
+  const [profilesHasMore, setProfilesHasMore] = useState(false);
+  const profilesFetchInFlightRef = useRef(false);
+  const [profilesError, setProfilesError] = useState("");
+  const [homeCreators, setHomeCreators] = useState<CreatorDiscoveryProfile[]>([]);
+  const homeCarouselRef = useRef<FlatList<UserProfile>>(null);
+  const homeScrollX = useRef(new Animated.Value(0)).current;
+  const [homeActiveIndex, setHomeActiveIndex] = useState(0);
+  const [homeHeaderWidth, setHomeHeaderWidth] = useState(Math.max(0, Math.min(width, maxWidth) - 36));
+  const [homeHeaderActionsWidth, setHomeHeaderActionsWidth] = useState(width < 520 ? 108 : 152);
+  const knownProfilesRef = useRef<UserProfile[]>([]);
+  const discoveryOffsetRef = useRef(0);
+  const discoveryLoadingMoreRef = useRef(false);
+  const [connectSearchOpen, setConnectSearchOpen] = useState(false);
+  const [connectSearch, setConnectSearch] = useState("");
+  const [connectModeFilter, setConnectModeFilter] = useState<"ALL" | "ONLINE" | "AUDIO" | "VIDEO">("ALL");
+  const [connectFiltersVisible, setConnectFiltersVisible] = useState(false);
+  const [demoBalance, setDemoBalance] = useState<number | null>(null);
+  const [balanceLoading, setBalanceLoading] = useState(false);
+  const [balanceError, setBalanceError] = useState("");
+  const [spinStatus, setSpinStatus] = useState<SpinStatus | null>(null);
+  const [spinReceipt, setSpinReceipt] = useState<SpinClaimReceipt | null>(null);
+  const [spinStage, setSpinStage] = useState<SpinStage>("intro");
+  const [spinHistory, setSpinHistory] = useState<SpinClaimHistoryItem[]>([]);
+  const [spinHistoryLoading, setSpinHistoryLoading] = useState(false);
+  const [spinHistoryLoadingMore, setSpinHistoryLoadingMore] = useState(false);
+  const [spinHistoryHasMore, setSpinHistoryHasMore] = useState(false);
+  const [spinHistoryError, setSpinHistoryError] = useState("");
+  const spinHistoryPageRef = useRef(1);
+  const spinHistoryLoadingMoreRef = useRef(false);
+  const [spinLoading, setSpinLoading] = useState(false);
+  const [spinSubmitting, setSpinSubmitting] = useState(false);
+  const [spinError, setSpinError] = useState("");
+  const [spinNow, setSpinNow] = useState(Date.now());
+  const spinClaimKeyRef = useRef<string | null>(null);
+  const spinRecoveryInProgressRef = useRef(false);
+  const clearSpinAnimation = useCallback(() => {
+    setSpinStage("result");
+    const userId = session?.user.id;
+    const completedKey = spinClaimKeyRef.current;
+    if (userId && completedKey) {
+      void clearPendingSpinClaim(SecureStore, userId).then(() => {
+        if (spinClaimKeyRef.current === completedKey) spinClaimKeyRef.current = null;
+      }).catch(() => {
+        // Keeping the key is safe: a later retry returns the same server-authorized claim.
+      });
+    }
+  }, [session]);
+  const [selectedDiscoveryLanguages, setSelectedDiscoveryLanguages] = useState<string[]>([]);
+  const [selectedDiscoveryTopics, setSelectedDiscoveryTopics] = useState<string[]>([]);
+  const [appliedDiscoveryFilters, setAppliedDiscoveryFilters] = useState<RecommendedFilters>({});
+  const [person, setPerson] = useState<UserProfile | null>(null);
+  const [fullName, setFullName] = useState("");
+  const [name, setName] = useState("");
+  const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
+  const [bio, setBio] = useState("");
+  const [languagePreferences, setLanguagePreferences] = useState<LanguagePreferences>(DEFAULT_LANGUAGE_PREFERENCES);
+  const [call, setCall] = useState<CallSession | null>(null);
+  const [callDirection, setCallDirection] = useState<CallHistoryItem["direction"]>("OUTGOING");
+  const [callRecoveryLoading, setCallRecoveryLoading] = useState(false);
+  const [callRecoveryError, setCallRecoveryError] = useState("");
+  const callStartingRef = useRef(false);
+  const userEndedCallIdRef = useRef<string | null>(null);
+  const callRef = useRef<CallSession | null>(null);
+  const [history, setHistory] = useState<CallHistoryItem[]>([]);
+  const [friendsOverview, setFriendsOverview] = useState<FriendsOverview | null>(null);
+  const [conversations, setConversations] = useState<ConversationSummary[]>([]);
+  const [socialLoading, setSocialLoading] = useState(false);
+  const [socialError, setSocialError] = useState("");
+  const [notifications, setNotifications] = useState<NotificationView[]>([]);
+  const [notificationsLoading, setNotificationsLoading] = useState(false);
+  const [notificationsUpdating, setNotificationsUpdating] = useState(false);
+  const [notificationsError, setNotificationsError] = useState("");
+  const [blockedAccounts, setBlockedAccounts] = useState<BlockedAccountView[]>([]);
+  const [blockedAccountsLoading, setBlockedAccountsLoading] = useState(false);
+  const [blockedAccountsError, setBlockedAccountsError] = useState("");
+  const [blockedAccountsUpdatingId, setBlockedAccountsUpdatingId] = useState<string | null>(null);
+  const [activeConversation, setActiveConversation] = useState<ConversationSummary | null>(null);
+  const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
+  const [chatPage, setChatPage] = useState(1);
+  const [chatHasMore, setChatHasMore] = useState(false);
+  const [chatLoading, setChatLoading] = useState(false);
+  const [chatSending, setChatSending] = useState(false);
+  const [chatDraft, setChatDraft] = useState("");
+  const [chatError, setChatError] = useState("");
+  const [liveRooms, setLiveRooms] = useState<LiveRoomSummary[]>([]);
+  const [selectedRoomCategory, setSelectedRoomCategory] = useState<RoomCategory>("CONNECT_ROOMS");
+  const [selectedRoomLanguageFilter, setSelectedRoomLanguageFilter] = useState("all");
+  const [appliedRoomLanguageFilter, setAppliedRoomLanguageFilter] = useState("all");
+  const [activeRoom, setActiveRoom] = useState<LiveRoomDetail | null>(null);
+  const [activeRoomMediaMode, setActiveRoomMediaMode] = useState<CallMode>("AUDIO");
+  const [roomsLoading, setRoomsLoading] = useState(false);
+  const [roomsError, setRoomsError] = useState("");
+  const [roomActionBusy, setRoomActionBusy] = useState(false);
+  const [roomCreateOpen, setRoomCreateOpen] = useState(false);
+  const [roomTitle, setRoomTitle] = useState("");
+  const [roomLanguage, setRoomLanguage] = useState("English");
+  const [reportCategory, setReportCategory] = useState<SafetyReport["category"]>("HARASSMENT");
+  const [reportDetails, setReportDetails] = useState("");
+  const [reportReturn, setReportReturn] = useState<Screen>("discover");
+  const centered = useMemo(() => ({ width: "100%" as const, maxWidth, alignSelf: "center" as const }), [maxWidth]);
+
+  const reconcileCurrentCall = useCallback(async (targetSession: AuthSession, enterCall = false) => {
+    setCallRecoveryLoading(true);
+    try {
+      const current = await getCurrentCall(targetSession);
+      callRef.current = current;
+      setCall(current);
+      setCallRecoveryError("");
+      if (current) {
+        setCallDirection(current.direction ?? "OUTGOING");
+        if (enterCall) setScreen("call");
+      }
+      return current;
+    } catch (e) {
+      setCallRecoveryError(errorText(e));
+      return null;
+    } finally { setCallRecoveryLoading(false); }
+  }, []);
+
+  useEffect(() => {
+    void setAudioModeAsync({ playsInSilentMode: true }).catch(() => undefined);
+    const subscription = AppState.addEventListener("change", state => {
+      const foreground = state === "active";
+      if (appIsForegroundRef.current === foreground) return;
+      appIsForegroundRef.current = foreground;
+      setAppIsForeground(foreground);
+      if (!session) return;
+      if (foreground) {
+        void reconcileCurrentCall(session);
+      } else {
+        const hasActiveCall = callRef.current && ["QUEUED", "RINGING", "ACTIVE"].includes(callRef.current.status);
+        if (!hasActiveCall) void disconnectPresence(session).catch(() => undefined);
+      }
+    });
+    return () => subscription.remove();
+  }, [session, reconcileCurrentCall]);
+  const isIncomingRinging = appIsForeground && callDirection === "INCOMING" && call?.status === "RINGING";
+  useEffect(() => {
+    let mounted = true;
+    if (isIncomingRinging) {
+      try {
+        ringtonePlayer.loop = true;
+        ringtonePlayer.volume = 0.65;
+        void ringtonePlayer.seekTo(0).then(() => { if (mounted) ringtonePlayer.play(); }).catch(() => undefined);
+        Vibration.vibrate([0, 900, 500, 900], true);
+      } catch { /* Audio can be unavailable on this device or build. */ }
+    } else {
+      try { ringtonePlayer.pause(); void ringtonePlayer.seekTo(0).catch(() => undefined); } catch { /* The native player may already be unavailable. */ }
+      Vibration.cancel();
+    }
+    return () => {
+      mounted = false;
+      try { ringtonePlayer.pause(); void ringtonePlayer.seekTo(0).catch(() => undefined); } catch { /* Cleanup should not interrupt app shutdown. */ }
+      Vibration.cancel();
+    };
+  }, [isIncomingRinging, ringtonePlayer]);
+  const stopIncomingRing = () => {
+    try { ringtonePlayer.pause(); void ringtonePlayer.seekTo(0).catch(() => undefined); } catch { /* Native audio can already be torn down. */ }
+    Vibration.cancel();
+  };
+
+  const closeProfileChild = useCallback(() => setScreen("profile"), []);
+  const openWallet = useCallback(() => { setWalletReturnScreen(screen); setScreen("wallet"); }, [screen]);
+  const openSettings = useCallback(() => { setSettingsReturnScreen(screen); setScreen("settings"); }, [screen]);
+  const openProfile = useCallback(() => {
+    setProfileReturnScreen(screen === "profile" ? "home" : screen);
+    setScreen("profile");
+  }, [screen]);
+  const goBackFromProfile = useCallback(() => setScreen(profileReturnScreen), [profileReturnScreen]);
+  const openProfileRoute = useCallback((action: ProfileAction) => {
+    if (action === "demoWallet") setWalletReturnScreen("profile");
+    if (action === "accountSettings") setSettingsReturnScreen("profile");
+    const destination = routeForProfileAction(action) as Screen;
+    setScreen((current) => current === destination ? current : destination);
+  }, []);
+
+  useEffect(() => {
+    if (!session) { setHomeCreators([]); return; }
+    let active = true;
+    void getCreatorDiscovery(session, 8).then(items => {
+      if (active) setHomeCreators(items.slice(0, 3));
+    }).catch(() => {
+      if (active) setHomeCreators([]);
+    });
+    return () => { active = false; };
+  }, [session]);
+
+  const notify = useCallback((text: string, isError = false) => { setMessage(text); setError(isError); }, []);
+
+  useEffect(() => {
+    if (Platform.OS !== "android") return;
+    const profileChildScreens: readonly string[] = PROFILE_CHILD_ROUTES;
+    if (!profileChildScreens.includes(screen) && screen !== "profile" && screen !== "about" && screen !== "auth" && screen !== "spin" && screen !== "room-category" && screen !== "creator-connect") return;
+    const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
+      if (screen === "profile") goBackFromProfile();
+      else if (screen === "spin") setScreen("home");
+      else if (screen === "room-category") setScreen("home");
+      else if (screen === "creator-connect") setScreen("home");
+      else if (screen === "avatar-selection") setScreen("photo");
+      else if (screen === "photo") setScreen(photoReturnScreen);
+      else if (screen === "edit-profile") editProfileBackRef.current();
+      else if (screen === "notifications" || screen === "blocked") setScreen("settings");
+      else if (screen === "settings") setScreen(settingsReturnScreen);
+      else if (screen === "wallet") setScreen(walletReturnScreen);
+      else if (profileChildScreens.includes(screen)) closeProfileChild();
+      else if (screen === "about") goBackFromAbout();
+      else setScreen("welcome");
+      return true;
+    });
+    return () => subscription.remove();
+  }, [screen, goBackFromAbout, closeProfileChild, goBackFromProfile, photoReturnScreen, settingsReturnScreen, walletReturnScreen]);
+
+  const applySavedSession = useCallback(async (saved: AuthSession | null) => {
+    if (!saved) {
+      setSession(null);
+      callRef.current = null; setCall(null); setCallRecoveryError("");
+      setScreen("welcome");
+      return;
+    }
+    setSession(saved); setFullName(saved.user.fullName ?? ""); setName(saved.user.nickname); setAvatarUrl(saved.user.avatarUrl); setBio(saved.user.bio ?? "");
+    void reconcileCurrentCall(saved);
+    const status = await readOnboardingStatus(saved);
+    setScreen(status ? (status.onboardingCompleted ? "home" : "onboarding") : (needsProfileOnboarding(saved.user) ? "onboarding" : "home"));
+  }, [reconcileCurrentCall]);
+
+  const onSplashVisible = useCallback((timestamp: number) => {
+    if (splashShownRef.current) return;
+    splashShownRef.current = true;
+    // The React splash is mounted and its local assets have loaded before this
+    // point, so hiding Expo's native launch screen reveals the branded view.
+    SplashScreen.hide();
+    setSplashVisibleAt(timestamp);
+  }, []);
+
+  useEffect(() => {
+    let mounted = true;
+    const sessionCheck = new AbortController();
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    const boundedStartup = new Promise<never>((_resolve, reject) => {
+      timeout = setTimeout(() => {
+        sessionCheck.abort();
+        reject(new Error("Startup timed out"));
+      }, API_BOOTSTRAP_TIMEOUT_MS);
+    });
+    void Promise.race([
+      Promise.all([
+        loadLanguagePreferences().catch(() => DEFAULT_LANGUAGE_PREFERENCES),
+        restoreSession(sessionCheck.signal),
+      ]),
+      boundedStartup,
+    ]).then(async ([preferences, savedSession]) => {
+      if (!mounted) return;
+      setLanguagePreferences(preferences);
+      await applySavedSession(savedSession);
+      if (!mounted) return;
+      setStartupError(null);
+      setStartupReady(true);
+    }).catch(() => {
+      if (!mounted) return;
+      setStartupError("We couldn’t finish checking your sign-in. You can retry or continue to sign in.");
+      setStartupReady(true);
+    }).finally(() => { if (timeout) clearTimeout(timeout); });
+    return () => { mounted = false; if (timeout) clearTimeout(timeout); sessionCheck.abort(); };
+  }, [applySavedSession]);
+
+  useEffect(() => {
+    if (splashVisibleAt === null) return;
+    return scheduleSplashCompletion(splashVisibleAt, () => setMinimumSplashElapsed(true));
+  }, [splashVisibleAt]);
+
+  const bootComplete = startupReady && minimumSplashElapsed;
+  useEffect(() => {
+    if (!bootComplete || splashVisibleAt === null || navigationLoggedRef.current || !__DEV__) return;
+    navigationLoggedRef.current = true;
+    console.info("[uokay:splash-navigation]", { timestamp: Date.now(), elapsedMs: Date.now() - splashVisibleAt, destination: screen });
+  }, [bootComplete, splashVisibleAt, screen]);
+
+  const retryStartup = useCallback(async () => {
+    if (retryingStartup) return;
+    setRetryingStartup(true);
+    const sessionCheck = new AbortController();
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    const timedOut = new Promise<never>((_resolve, reject) => {
+      timeout = setTimeout(() => { sessionCheck.abort(); reject(new Error("Session check timed out")); }, API_BOOTSTRAP_TIMEOUT_MS);
+    });
+    try {
+      const saved = await Promise.race([restoreSession(sessionCheck.signal), timedOut]);
+      await applySavedSession(saved);
+      setStartupError(null);
+    } catch {
+      setStartupError("We still can’t check your sign-in. Check your connection and try again.");
+    } finally {
+      if (timeout) clearTimeout(timeout);
+      setRetryingStartup(false);
+    }
+  }, [applySavedSession, retryingStartup]);
+
+  const changeUiLanguage = async (uiLanguage: UiLanguage) => {
+    const next = { ...languagePreferences, uiLanguage };
+    setLanguagePreferences(next);
+    try { await saveLanguagePreferences(next); }
+    catch { notify("Language choice could not be saved on this device.", true); }
+  };
+
+  const changeConversationLanguage = async (conversationLanguage: LanguagePreferences["conversationLanguage"]) => {
+    if (!session) return;
+    const next = { ...languagePreferences, conversationLanguage };
+    setBusy(true); setMessage("");
+    try {
+      const user = await updateProfile(session, { languages: mergeConversationLanguage(session.user.languages, conversationLanguage) });
+      setSession({ ...session, user });
+      setLanguagePreferences(next);
+      try {
+        await saveLanguagePreferences(next);
+        notify(`Conversation preference saved: ${conversationLanguage}.`);
+      } catch {
+        notify(`The profile now prefers ${conversationLanguage}, but this device could not save the local language choice.`, true);
+      }
+    } catch (e) { notify(errorText(e), true); }
+    finally { setBusy(false); }
+  };
+
+  const loadProfiles = useCallback(async (filters: RecommendedFilters = {}, quiet = false) => {
+    if (!session || profilesFetchInFlightRef.current) return;
+    profilesFetchInFlightRef.current = true;
+    if (!quiet) { setBusy(true); setProfilesLoading(true); setProfilesError(""); setMessage(""); }
+    try {
+      const page = await getRecommended(session, filters, CONNECT_PAGE_SIZE, 0);
+      const deduped = [...new Map(page.map(profile => [profile.id, profile])).values()];
+      setProfiles(deduped);
+      setOfflineProfiles([]);
+      knownProfilesRef.current = deduped;
+      discoveryOffsetRef.current = page.length;
+      setProfilesHasMore(page.length === CONNECT_PAGE_SIZE && page.length < CONNECT_MAX_RESULTS);
+    } catch (cause) {
+      if (quiet) return;
+      const cached = asOfflineProfiles(knownProfilesRef.current);
+      setProfiles([]);
+      setOfflineProfiles(cached);
+      discoveryOffsetRef.current = 0;
+      setProfilesHasMore(false);
+      setProfilesError(errorText(cause));
+    } finally {
+      profilesFetchInFlightRef.current = false;
+      if (!quiet) { setBusy(false); setProfilesLoading(false); }
+    }
+  }, [session]);
+
+  const loadMoreProfiles = useCallback(async (filters: RecommendedFilters = {}) => {
+    if (!session || !profilesHasMore || discoveryLoadingMoreRef.current || discoveryOffsetRef.current >= CONNECT_MAX_RESULTS) return;
+    discoveryLoadingMoreRef.current = true;
+    setProfilesLoadingMore(true);
+    setProfilesError("");
+    const offset = discoveryOffsetRef.current;
+    try {
+      const page = await getRecommended(session, filters, CONNECT_PAGE_SIZE, offset);
+      discoveryOffsetRef.current = offset + page.length;
+      setProfiles(current => {
+        const byId = new Map(current.map(profile => [profile.id, profile]));
+        for (const profile of page) if (!byId.has(profile.id)) byId.set(profile.id, profile);
+        const next = [...byId.values()];
+        knownProfilesRef.current = next;
+        return next;
+      });
+      setProfilesHasMore(page.length === CONNECT_PAGE_SIZE && discoveryOffsetRef.current < CONNECT_MAX_RESULTS);
+    } catch (cause) {
+      setProfilesError(errorText(cause));
+    } finally {
+      discoveryLoadingMoreRef.current = false;
+      setProfilesLoadingMore(false);
+    }
+  }, [session, profilesHasMore]);
+  const loadDemoBalance = useCallback(async () => {
+    if (!session) return;
+    setBalanceLoading(true); setBalanceError("");
+    try { setDemoBalance((await getDemoWallet(session)).balance); }
+    catch (e) { setBalanceError(errorText(e)); }
+    finally { setBalanceLoading(false); }
+  }, [session]);
+  const loadSpinStatus = useCallback(async () => {
+    if (!session) return;
+    setSpinLoading(true); setSpinError("");
+    try {
+      const status = await getSpinStatus(session);
+      setSpinStatus(status);
+      const pendingKey = await readPendingSpinClaimKey(SecureStore, session.user.id);
+      if (pendingKey && !spinRecoveryInProgressRef.current) {
+        spinRecoveryInProgressRef.current = true;
+        spinClaimKeyRef.current = pendingKey;
+        setSpinStage("wheel");
+        try {
+          const { idempotencyKey, result: recovered } = await executeRecoverableSpinClaim(
+            SecureStore,
+            session.user.id,
+            pendingKey,
+            () => pendingKey,
+            (key) => claimSpinReward(session, key),
+          );
+          spinClaimKeyRef.current = idempotencyKey;
+          setSpinStatus(recovered);
+          setDemoBalance(recovered.balance);
+          setSpinReceipt(recovered.claim);
+          setSpinError("");
+        } finally {
+          spinRecoveryInProgressRef.current = false;
+        }
+      }
+    } catch (e) {
+      if (__DEV__) console.warn("[spin] status request failed", e instanceof ApiRequestError ? { code: e.code, statusCode: e.statusCode } : e instanceof SpinClaimStorageError ? { code: e.code, operation: e.operation } : { errorName: e instanceof Error ? e.name : "UnknownError" });
+      setSpinError(spinErrorMessage(e));
+    }
+    finally { setSpinLoading(false); }
+  }, [session]);
+  const loadSpinHistory = useCallback(async () => {
+    if (!session) return;
+    setSpinHistoryLoading(true); setSpinHistoryError("");
+    try {
+      const result = await getSpinHistory(session, 1);
+      setSpinHistory(result.items);
+      spinHistoryPageRef.current = result.page;
+      setSpinHistoryHasMore(result.page * result.pageSize < result.total);
+    }
+    catch (e) { setSpinHistoryError(spinErrorMessage(e)); }
+    finally { setSpinHistoryLoading(false); }
+  }, [session]);
+  const loadMoreSpinHistory = useCallback(async () => {
+    if (!session || !spinHistoryHasMore || spinHistoryLoadingMoreRef.current) return;
+    spinHistoryLoadingMoreRef.current = true; setSpinHistoryLoadingMore(true);
+    try {
+      const result = await getSpinHistory(session, spinHistoryPageRef.current + 1);
+      setSpinHistory(items => [...items, ...result.items.filter(item => !items.some(existing => existing.id === item.id))]);
+      spinHistoryPageRef.current = result.page;
+      setSpinHistoryHasMore(result.page * result.pageSize < result.total);
+    } catch (e) { setSpinHistoryError(spinErrorMessage(e)); }
+    finally { spinHistoryLoadingMoreRef.current = false; setSpinHistoryLoadingMore(false); }
+  }, [session, spinHistoryHasMore]);
+  const claimSpin = async () => {
+    if (!session || !spinStatus?.eligible || spinSubmitting) return;
+    if (!spinClaimKeyRef.current) spinClaimKeyRef.current = `spin-${session.user.id}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+    setSpinSubmitting(true); setSpinError("");
+    try {
+      const { idempotencyKey, result: claimed } = await executeRecoverableSpinClaim(
+        SecureStore,
+        session.user.id,
+        spinClaimKeyRef.current,
+        () => `spin-${session.user.id}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`,
+        (key) => claimSpinReward(session, key),
+      );
+      spinClaimKeyRef.current = idempotencyKey;
+      setSpinStatus(claimed);
+      setDemoBalance(claimed.balance);
+      setSpinReceipt(claimed.claim);
+    } catch (e) {
+      if (__DEV__) console.warn("[spin] claim request failed", e instanceof ApiRequestError ? { code: e.code, statusCode: e.statusCode } : e instanceof SpinClaimStorageError ? { code: e.code, operation: e.operation } : { errorName: e instanceof Error ? e.name : "UnknownError" });
+      setSpinError(spinErrorMessage(e));
+    }
+    finally { setSpinSubmitting(false); }
+  };
+  const loadHistory = useCallback(async () => {
+    if (!session) return; setBusy(true); setMessage("");
+    try { setHistory(await getCallHistory(session)); } catch (e) { notify(errorText(e), true); } finally { setBusy(false); }
+  }, [session, notify]);
+
+  const refreshRooms = useCallback(async () => {
+    if (!session) return;
+    setRoomsLoading(true); setRoomsError("");
+    try { setLiveRooms(await getLiveRooms(session, appliedRoomLanguageFilter === "all" ? undefined : appliedRoomLanguageFilter, screen === "room-category" ? selectedRoomCategory : undefined)); }
+    catch (e) { setRoomsError(errorText(e)); }
+    finally { setRoomsLoading(false); }
+  }, [session, appliedRoomLanguageFilter, screen, selectedRoomCategory]);
+  const refreshRoom = useCallback(async (roomId: string) => {
+    if (!session) return;
+    try { setActiveRoom(await getLiveRoom(session, roomId)); setRoomsError(""); }
+    catch (e) { setRoomsError(errorText(e)); }
+  }, [session]);
+
+  const refreshSocial = useCallback(async () => {
+    if (!session) return; setSocialLoading(true); setSocialError("");
+    try {
+      const [overview, threads] = await Promise.all([getFriends(session), getConversations(session)]);
+      setFriendsOverview(overview); setConversations(threads);
+    } catch (e) { setSocialError(errorText(e)); }
+    finally { setSocialLoading(false); }
+  }, [session, notify]);
+
+  const refreshNotifications = useCallback(async () => {
+    if (!session) return;
+    setNotificationsLoading(true); setNotificationsError("");
+    try { setNotifications(await getNotifications(session)); }
+    catch (e) { setNotificationsError(errorText(e)); }
+    finally { setNotificationsLoading(false); }
+  }, [session]);
+
+  const refreshBlockedAccounts = useCallback(async () => {
+    if (!session) return;
+    setBlockedAccountsLoading(true); setBlockedAccountsError("");
+    try { setBlockedAccounts(await getBlockedAccounts(session)); }
+    catch (e) { setBlockedAccountsError(errorText(e)); }
+    finally { setBlockedAccountsLoading(false); }
+  }, [session]);
+
+  const unblockAccount = useCallback(async (account: BlockedAccountView) => {
+    if (!session) return;
+    setBlockedAccountsUpdatingId(account.id); setBlockedAccountsError("");
+    try {
+      await unblockUser(session, account.id);
+      setBlockedAccounts((items) => items.filter((item) => item.id !== account.id));
+      notify(`${account.nickname} is unblocked. They can appear in discovery again, and you can contact each other in the future.`);
+    } catch (e) { setBlockedAccountsError(errorText(e)); }
+    finally { setBlockedAccountsUpdatingId(null); }
+  }, [session, notify]);
+
+  const markOneNotificationRead = useCallback(async (notificationId: string) => {
+    if (!session) return;
+    setNotificationsUpdating(true); setNotificationsError("");
+    try {
+      const updated = await markNotificationRead(session, notificationId);
+      setNotifications((items) => items.map((item) => item.id === updated.id ? updated : item));
+    } catch (e) { setNotificationsError(errorText(e)); }
+    finally { setNotificationsUpdating(false); }
+  }, [session]);
+
+  const markAllNotificationsRead = useCallback(async () => {
+    if (!session) return;
+    setNotificationsUpdating(true); setNotificationsError("");
+    try {
+      await markAllNotificationsReadApi(session);
+      setNotifications(await getNotifications(session));
+    } catch (e) { setNotificationsError(errorText(e)); }
+    finally { setNotificationsUpdating(false); }
+  }, [session]);
+
+  const loadChatPage = useCallback(async (conversationId: string, page = 1) => {
+    if (!session) return; setChatLoading(true); setChatError("");
+    try {
+      const result = await getConversationMessages(session, conversationId, page, 30);
+      setChatMessages((current) => page === 1 ? mergeMessages([], result.items) : mergeMessages(result.items, current));
+      setChatPage(result.page);
+      setChatHasMore(result.page * result.pageSize < result.total);
+    } catch (e) { setChatError(errorText(e)); }
+    finally { setChatLoading(false); }
+  }, [session]);
+
+  useEffect(() => {
+    if (screen === "home" || screen === "discover") void loadProfiles(appliedDiscoveryFilters);
+    if (screen === "home") { void loadSpinStatus(); void loadDemoBalance(); void refreshSocial(); }
+    if (screen === "spin") void loadSpinStatus();
+    if (screen === "spin-history") void loadSpinHistory();
+    if (screen === "profile") {
+      void loadDemoBalance();
+      void refreshSocial();
+      if (session) { setHostLoading(true); setHostStatusUnavailable(false); void getCreatorApplication(session).then((application) => { setHostApplication(application); setHostStatusUnavailable(false); }).catch(() => { setHostApplication(null); setHostStatusUnavailable(true); }).finally(() => setHostLoading(false)); }
+    }
+    if (screen === "history") void loadHistory();
+    if (screen === "friends") void refreshSocial();
+    if (screen === "rooms" || screen === "room-category") void refreshRooms();
+    if (screen === "notifications") void refreshNotifications();
+    if (screen === "blocked") void refreshBlockedAccounts();
+  }, [screen, loadProfiles, appliedDiscoveryFilters, loadHistory, refreshSocial, refreshRooms, refreshNotifications, refreshBlockedAccounts, loadDemoBalance, loadSpinStatus, loadSpinHistory, session]);
+  useEffect(() => {
+    if (!session || !appIsForeground || (screen !== "home" && screen !== "discover")) return;
+    void loadProfiles(appliedDiscoveryFilters, true);
+    const timer = setInterval(() => void loadProfiles(appliedDiscoveryFilters, true), 15_000);
+    return () => clearInterval(timer);
+  }, [session, appIsForeground, screen, appliedDiscoveryFilters, loadProfiles]);
+  useEffect(() => {
+    if ((screen !== "home" && screen !== "spin") || spinStatus?.eligible) return;
+    const timer = setInterval(() => setSpinNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [screen, spinStatus?.eligible]);
+  useEffect(() => {
+    if (screen !== "room" || !activeRoom || activeRoom.status !== "LIVE") return;
+    const timer = setInterval(() => void refreshRoom(activeRoom.id), 5000);
+    return () => clearInterval(timer);
+  }, [screen, activeRoom?.id, activeRoom?.status, refreshRoom]);
+  useEffect(() => {
+    if (!session || !call || !["QUEUED", "RINGING", "ACTIVE"].includes(call.status)) return;
+    let mounted = true;
+    let inFlight = false;
+    const pollCallState = async () => {
+      if (inFlight || userEndedCallIdRef.current === call.id) return;
+      inFlight = true;
+      try {
+        const latest = await getCall(session, call.id);
+        if (!mounted || userEndedCallIdRef.current === call.id) return;
+        callRef.current = latest;
+        setCall(latest);
+        const neverConnected = !latest.startedAt && (latest.status === "ENDED" || latest.status === "CANCELLED");
+        if (neverConnected) {
+          const historyItem: CallHistoryItem = { ...latest, createdAt: latest.endedAt ?? new Date().toISOString(), direction: callDirection };
+          setHistory(items => [historyItem, ...items.filter(item => item.id !== historyItem.id)]);
+          callRef.current = null;
+          setCall(null);
+          setScreen("home");
+          notify(`${latest.participant?.nickname ?? "They"} didn’t answer. You’re back on Home.`);
+        }
+      } catch { /* Preserve the call UI through brief network interruptions. */ }
+      finally { inFlight = false; }
+    };
+    const timer = setInterval(() => void pollCallState(), 2000);
+    return () => { mounted = false; clearInterval(timer); };
+  }, [session, call?.id, call?.status, callDirection, notify]);
+  useEffect(() => { callRef.current = call; }, [call]);
+  useEffect(() => {
+    if (!session || !appIsForeground) return;
+    let mounted = true;
+    const synchronizePresence = async () => {
+      try {
+        const profile = await refreshPresence(session);
+        if (!mounted) return;
+        setSession(current => {
+          if (!current || current.user.id !== profile.id) return current;
+          const previous = current.user;
+          if (previous.presence === profile.presence
+            && previous.offlineSinceAt === profile.offlineSinceAt
+            && previous.presencePreference === profile.presencePreference
+            && previous.presencePreferenceStartsAt === profile.presencePreferenceStartsAt
+            && previous.presencePreferenceExpiresAt === profile.presencePreferenceExpiresAt) return current;
+          return { ...current, user: {
+            ...previous,
+            presence: profile.presence,
+            offlineSinceAt: profile.offlineSinceAt,
+            presencePreference: profile.presencePreference,
+            presencePreferenceStartsAt: profile.presencePreferenceStartsAt,
+            presencePreferenceExpiresAt: profile.presencePreferenceExpiresAt,
+          } };
+        });
+      } catch { /* Discovery/profile keep their last good state while offline. */ }
+    };
+    void synchronizePresence();
+    const timer = setInterval(() => void synchronizePresence(), 30_000);
+    return () => { mounted = false; clearInterval(timer); };
+  }, [session, appIsForeground]);
+  useEffect(() => {
+    if (!session || (call && ["QUEUED", "RINGING", "ACTIVE"].includes(call.status))) return;
+    let mounted = true;
+    let inFlight = false;
+    const pollIncoming = async () => {
+      if (!mounted || inFlight || callStartingRef.current) return;
+      inFlight = true;
+      try {
+        const items = await getCallHistory(session);
+        if (!mounted || callStartingRef.current) return;
+        const currentCall = callRef.current;
+        if (currentCall && ["QUEUED", "RINGING", "ACTIVE"].includes(currentCall.status)) return;
+        const ringing = items.find((item) => item.direction === "INCOMING" && item.status === "RINGING");
+        if (!ringing) return;
+        const incoming = await getCall(session, ringing.id);
+        if (!mounted || callStartingRef.current) return;
+        const latestCall = callRef.current;
+        if (latestCall && ["QUEUED", "RINGING", "ACTIVE"].includes(latestCall.status)) return;
+        if (incoming.status !== "RINGING") return;
+        callRef.current = incoming;
+        setCallDirection("INCOMING");
+        setCall(incoming);
+        setScreen("call");
+      } catch {
+        // Incoming-call polling is best-effort; the signed-in screen stays usable offline.
+      } finally {
+        inFlight = false;
+      }
+    };
+    void pollIncoming();
+    const timer = setInterval(() => void pollIncoming(), 5000);
+    return () => { mounted = false; clearInterval(timer); };
+  }, [session, call?.id, call?.status]);
+
+  const otpRequestInFlight = useRef(false);
+  const requestCode = async () => {
+    if (otpRequestInFlight.current) return;
+    const parsed = parseMobileNumber(phone, regionCode);
+    if (!parsed) return notify("Enter a valid mobile number for the selected country.", true);
+    if (!ageOK) return notify("Confirm that you are at least 18 years old.", true);
+    if (!termsOK || !privacyOK) return notify("Agree to the Terms of Use and Privacy Policy to continue.", true);
+    otpRequestInFlight.current = true;
+    setBusy(true); setMessage(""); const next = { countryCode: parsed.countryCode, phoneNumber: parsed.e164 };
+    try {
+      const result = await requestOtp({ countryCode: next.countryCode, phoneNumber: next.phoneNumber });
+      setPending(next); setDevCode(result.developmentCode ?? null); setScreen("verify");
+    } catch (e) { notify(authRequestErrorText(e), true); } finally { otpRequestInFlight.current = false; setBusy(false); }
+  };
+
+  const verifyCode = async () => {
+    if (!pending) return;
+    if (!/^\d{6}$/.test(otp)) return notify("Enter the 6-digit verification code you received.", true);
+    setBusy(true); setMessage("");
+    try {
+      const next = await verifyOtp({ ...pending, code: otp, ageConfirmed: true, termsAccepted: true, privacyAccepted: true }); setSession(next);
+      setSelectedDiscoveryLanguages([]); setSelectedDiscoveryTopics([]);
+      setFullName(next.user.fullName ?? ""); setName(next.user.nickname); setAvatarUrl(next.user.avatarUrl); setBio(next.user.bio ?? "");
+       const status = await readOnboardingStatus(next);
+       const needsOnboarding = status ? !status.onboardingCompleted : needsProfileOnboarding(next.user);
+      setScreen(needsOnboarding ? "onboarding" : "home");
+      notify(needsOnboarding ? "Welcome to UOkay. Finish your profile to get started." : "You're signed in.");
+    } catch (e) { notify(authRequestErrorText(e), true); } finally { setBusy(false); }
+  };
+
+  const chooseProfilePhoto = async () => {
+    try {
+      const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ["images"], allowsEditing: true, aspect: [1, 1], quality: 0.8, exif: false });
+      if (result.canceled || !result.assets[0]) return;
+      const resized = await ImageManipulator.manipulate(result.assets[0].uri).resize({ width: 256 }).renderAsync();
+      const compressed = await resized.saveAsync({ compress: 0.55, format: SaveFormat.JPEG, base64: true });
+      if (!compressed.base64) return notify("That photo could not be prepared. Choose another image.", true);
+      const dataUrl = `data:image/jpeg;base64,${compressed.base64}`;
+      if (dataUrl.length > 80_000) return notify("That photo is still too large. Choose a smaller image.", true);
+      setAvatarUrl(dataUrl);
+    } catch (e) { notify(errorText(e), true); }
+  };
+
+  const saveProfile = async () => {
+    if (!session) return;
+    if (fullName.trim().length < 2 || fullName.trim().length > 120) return notify("Enter your name (2–120 characters).", true);
+    if (name.trim().length < 2 || name.trim().length > 32) return notify("Nickname must be 2–32 characters.", true);
+    if (bio.trim().length > 500) return notify("About me must be 500 characters or fewer.", true);
+    const patch: { fullName?: string; nickname?: string; bio?: string | null } = {};
+    if (fullName.trim() !== (session.user.fullName ?? "")) patch.fullName = fullName.trim();
+    if (name.trim() !== session.user.nickname) patch.nickname = name.trim();
+    if ((bio.trim() || "") !== (session.user.bio ?? "")) patch.bio = bio.trim() || null;
+    if (!Object.keys(patch).length) return;
+    setBusy(true); setMessage("");
+    try {
+      const user = await updateProfile(session, patch);
+      setSession({ ...session, user }); setFullName(user.fullName ?? ""); setName(user.nickname); setBio(user.bio ?? "");
+      setScreen("profile"); notify("Your profile is saved.");
+    } catch (e) { notify(errorText(e), true); } finally { setBusy(false); }
+  };
+
+  const profileEditChanged = Boolean(session && (
+    fullName.trim() !== (session.user.fullName ?? "") ||
+    name.trim() !== session.user.nickname ||
+    (bio.trim() || "") !== (session.user.bio ?? "")
+  ));
+  const closeProfileEdit = () => {
+    if (!profileEditChanged) { setScreen("profile"); return; }
+    Alert.alert("Discard profile changes?", "Your unsaved name and About me changes will be lost.", [
+      { text: "Keep editing", style: "cancel" },
+      { text: "Discard", style: "destructive", onPress: () => { setFullName(session?.user.fullName ?? ""); setName(session?.user.nickname ?? ""); setBio(session?.user.bio ?? ""); setScreen("profile"); } },
+    ]);
+  };
+  editProfileBackRef.current = closeProfileEdit;
+  const openProfilePhoto = (returnTo: Screen) => { setPhotoReturnScreen(returnTo); openProfileRoute("profilePhoto"); };
+
+  const randomCallModes: CallMode[] = [
+    ...(session?.user.audioCallsEnabled ? ["AUDIO" as const] : []),
+    ...(session?.user.videoCallsEnabled ? ["VIDEO" as const] : []),
+  ];
+  const match = async (mode: CallMode) => {
+    if (!session || busy || callStartingRef.current) return; setBusy(true); setMessage(""); callStartingRef.current = true;
+    userEndedCallIdRef.current = null;
+    try {
+      const nextCall = await startMatch(session, { mode, languages: session.user.languages.length ? session.user.languages : ["English", "Hindi"], interests: session.user.interests });
+      callRef.current = nextCall; setCallDirection(nextCall.direction ?? "OUTGOING"); setCall(nextCall); setScreen("call");
+    } catch (e) {
+      if (e instanceof ApiRequestError && e.code === "CALL_ALREADY_ENGAGED") {
+        const current = await reconcileCurrentCall(session, true);
+        if (!current) notify("Your previous call has ended. Try again.", true);
+      } else notify(errorText(e), true);
+    } finally { callStartingRef.current = false; setBusy(false); }
+  };
+
+  const selectRandomCallType = () => {
+    if (busy || callStartingRef.current) return;
+    setRandomSheetOpen(true);
+  };
+
+  const callProfile = async (target: UserProfile, mode: CallMode) => {
+    if (!session) return;
+    setBusy(true); setMessage(""); callStartingRef.current = true;
+    userEndedCallIdRef.current = null;
+    try {
+      const nextCall = await startDirectCall(session, target.id, mode);
+      callRef.current = nextCall; setCallDirection("OUTGOING"); setCall(nextCall); setScreen("call");
+    } catch (e) {
+      if (e instanceof ApiRequestError && e.code === "CALL_ALREADY_ENGAGED") {
+        const current = await reconcileCurrentCall(session, true);
+        if (!current) notify("Your previous call has ended. Try starting this call again.", true);
+      } else notify(errorText(e), true);
+    }
+    finally { callStartingRef.current = false; setBusy(false); }
+  };
+
+  const openCreatorRoom = async (roomId: string, mediaMode: CallMode) => {
+    if (!session) return;
+    setRoomsError(""); setActiveRoom(null); setScreen("room");
+    setActiveRoomMediaMode(mediaMode);
+    try { setActiveRoom(await joinLiveRoom(session, roomId)); }
+    catch (cause) { setRoomsError(errorText(cause)); }
+  };
+
+  const openStartedCreatorLive = (live: CreatorLiveStartResult) => {
+    setActiveRoom(live.room);
+    setActiveRoomMediaMode(live.mediaMode);
+    setRoomsError("");
+    setScreen("room");
+  };
+
+  const stopCall = async () => {
+    if (!session || !call || userEndedCallIdRef.current === call.id) return; userEndedCallIdRef.current = call.id; stopIncomingRing(); setBusy(true);
+    const shouldRateCompletedCall = call.status === "ACTIVE" && Boolean(call.startedAt && call.participant);
+    try {
+      const finished = call.status === "QUEUED" || (call.status === "RINGING" && callDirection === "OUTGOING")
+        ? await cancelCall(session, call.id)
+        : await endCall(session, call.id);
+      callRef.current = finished;
+      setCall(finished);
+      setHistory(items => [{ ...finished, createdAt: finished.endedAt ?? new Date().toISOString(), direction: callDirection }, ...items.filter(item => item.id !== finished.id)]);
+      setScreen(shouldRateCompletedCall && finished.status === "ENDED" ? "call" : "history");
+    }
+    catch (e) { userEndedCallIdRef.current = null; notify(errorText(e), true); } finally { setBusy(false); }
+  };
+
+  const acceptIncomingCall = async () => {
+    if (!session || !call || callDirection !== "INCOMING" || call.status !== "RINGING") return;
+    stopIncomingRing(); setBusy(true); setMessage("");
+    try {
+      const accepted = await acceptCall(session, call.id);
+      callRef.current = accepted; setCall(accepted); setScreen("call");
+      notify("Call accepted. Connecting your audio session…");
+    } catch (e) { notify(errorText(e), true); }
+    finally { setBusy(false); }
+  };
+
+  const startReport = (subject: UserProfile | null) => {
+    if (!subject) return notify("There isn't another participant to report in this session.");
+    setPerson(subject); setReportReturn(screen); setReportCategory("HARASSMENT"); setReportDetails(""); setScreen("report");
+  };
+  const sendReport = async () => {
+    if (!session || !person) return; setBusy(true); setMessage("");
+    try { await submitReport(session, { subjectUserId: person.id, category: reportCategory, ...(reportDetails.trim() ? { details: reportDetails.trim() } : {}) }); setScreen(reportReturn); notify("Thanks. Your report was submitted."); }
+    catch (e) { notify(errorText(e), true); } finally { setBusy(false); }
+  };
+  const block = (target: UserProfile) => Alert.alert(translateMessage("Block this person?", languagePreferences.uiLanguage), translateMessage("They won't appear in discovery or matching. Existing chats and calls with this person will be closed.", languagePreferences.uiLanguage), [
+    { text: translateMessage("Cancel", languagePreferences.uiLanguage), style: "cancel" },
+    { text: translateMessage("Block", languagePreferences.uiLanguage), style: "destructive", onPress: () => { if (!session) return; setBusy(true); blockUser(session, target.id).then(() => { setProfiles(rows => rows.filter(row => row.id !== target.id)); setScreen(screen === "chat" ? "friends" : "discover"); void refreshSocial(); notify(`${target.nickname} has been blocked.`); }).catch(e => notify(errorText(e), true)).finally(() => setBusy(false)); } },
+  ]);
+
+  const sendFriendRequest = async (target: UserProfile) => {
+    if (!session || target.id === session.user.id) return;
+    if (friendsOverview?.friends.some(friend => friend.id === target.id)) return notify("You're already friends.");
+    if (friendsOverview?.outgoing.some(request => request.user.id === target.id)) return notify("A friend request is already pending.");
+    setBusy(true); setMessage("");
+    try {
+      const created = await createFriendRequest(session, { userId: target.id });
+      setFriendsOverview(current => current ? { ...current, outgoing: [created, ...current.outgoing] } : current);
+      notify("Friend request sent.");
+    } catch (e) { notify(errorText(e), true); }
+    finally { setBusy(false); }
+  };
+
+  const handleFriendRequest = async (request: FriendRequestView, action: "accept" | "decline" | "cancel") => {
+    if (!session) return; setBusy(true); setMessage("");
+    try {
+      if (action === "accept") await acceptFriendRequest(session, request.id);
+      else await removeFriendRequest(session, request.id);
+      await refreshSocial();
+      notify(action === "accept" ? `You and ${request.user.nickname} are now friends.` : action === "decline" ? "Friend request declined." : "Friend request cancelled.");
+    } catch (e) { notify(errorText(e), true); }
+    finally { setBusy(false); }
+  };
+
+  const openConversationWith = async (participant: UserProfile, existing?: ConversationSummary) => {
+    if (!session || !friendsOverview?.friends.some(friend => friend.id === participant.id)) {
+      notify("You can message someone after they accept your friend request.", true); return;
+    }
+    setBusy(true); setChatError("");
+    try {
+      const conversation = existing ?? conversations.find(thread => thread.participant.id === participant.id) ?? await createConversation(session, { participantId: participant.id });
+      setActiveConversation(conversation); setChatMessages([]); setChatPage(1); setChatHasMore(false); setChatDraft(""); setScreen("chat");
+      if (!conversations.some(thread => thread.id === conversation.id)) setConversations(rows => [conversation, ...rows]);
+      await loadChatPage(conversation.id, 1);
+    } catch (e) { notify(errorText(e), true); }
+    finally { setBusy(false); }
+  };
+
+  const sendChatMessage = async () => {
+    const body = chatDraft.trim();
+    if (!session || !activeConversation || !body || chatSending) return;
+    if (!friendsOverview?.friends.some(friend => friend.id === activeConversation.participant.id)) {
+      setChatError("This conversation is available only while you are friends."); return;
+    }
+    setChatSending(true); setChatError("");
+    try {
+      const saved = await sendConversationMessage(session, activeConversation.id, { body });
+      setChatMessages(current => mergeMessages(current, [saved]));
+      setChatDraft("");
+      setConversations(rows => rows.map(thread => thread.id === activeConversation.id ? { ...thread, lastMessage: saved, updatedAt: saved.createdAt } : thread).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)));
+    } catch (e) { setChatError(errorText(e)); }
+    finally { setChatSending(false); }
+  };
+
+  const createRoom = async () => {
+    if (!session) return;
+    const title = roomTitle.trim(); const language = roomLanguage.trim();
+    if (title.length < 3 || title.length > 60) { setRoomsError("Room title must be 3–60 characters."); return; }
+    if (!language || language.length > 40) { setRoomsError("Enter a language (up to 40 characters)."); return; }
+    setRoomActionBusy(true); setRoomsError("");
+    try {
+      const created = await createLiveRoom(session, { title, language });
+      setActiveRoom(created); setRoomTitle(""); setScreen("room"); void refreshRooms();
+    } catch (e) { setRoomsError(errorText(e)); }
+    finally { setRoomActionBusy(false); }
+  };
+  const joinRoom = async () => {
+    if (!session || !activeRoom) return;
+    setRoomActionBusy(true); setRoomsError("");
+    try { setActiveRoom(await joinLiveRoom(session, activeRoom.id)); void refreshRooms(); }
+    catch (e) { setRoomsError(errorText(e)); }
+    finally { setRoomActionBusy(false); }
+  };
+  const leaveRoom = async () => {
+    if (!session || !activeRoom) return;
+    setRoomActionBusy(true); setRoomsError("");
+    try { await leaveLiveRoom(session, activeRoom.id); setActiveRoom(null); setScreen("rooms"); void refreshRooms(); }
+    catch (e) { setRoomsError(errorText(e)); }
+    finally { setRoomActionBusy(false); }
+  };
+  const promoteRoomListener = async (userId: string) => {
+    if (!session || !activeRoom) return;
+    setRoomActionBusy(true); setRoomsError("");
+    try { setActiveRoom(await promoteLiveRoomSpeaker(session, activeRoom.id, userId)); }
+    catch (e) { setRoomsError(errorText(e)); }
+    finally { setRoomActionBusy(false); }
+  };
+  const endRoom = async () => {
+    if (!session || !activeRoom) return;
+    setRoomActionBusy(true); setRoomsError("");
+    try { setActiveRoom(await endLiveRoom(session, activeRoom.id)); void refreshRooms(); }
+    catch (e) { setRoomsError(errorText(e)); }
+    finally { setRoomActionBusy(false); }
+  };
+  const openRoom = async (room: LiveRoomSummary) => {
+    if (!session) return;
+    setRoomsError(""); setActiveRoom(null); setActiveRoomMediaMode(room.mediaMode ?? "AUDIO"); setScreen("room");
+    try { setActiveRoom(await getLiveRoom(session, room.id)); }
+    catch (e) { setRoomsError(errorText(e)); }
+  };
+
+  const logout = async () => { setBusy(true); await clearSession(); setSession(null); setCall(null); setScreen("welcome"); notify("You're signed out."); setBusy(false); };
+
+  const welcome = <WelcomeScreen onGetStarted={() => { setMessage(""); setScreen("auth"); }} onAbout={() => setScreen("about")} onLegal={setLegalDocument} startupError={startupError} retryingStartup={retryingStartup} onRetryStartup={() => { void retryStartup(); }} />;
+
+  const about = <AboutUOkay onBack={goBackFromAbout} />;
+
+  const auth = <LoginScreen
+    regionCode={regionCode}
+    onSelectCountry={country => setRegionCode(country.regionCode)}
+    phone={phone}
+    onPhoneChange={value => { setPhone(value); if (error) setMessage(""); }}
+    ageConfirmed={ageOK}
+    onAgeConfirmedChange={setAgeOK}
+    termsAccepted={termsOK}
+    onTermsAcceptedChange={setTermsOK}
+    privacyAccepted={privacyOK}
+    onPrivacyAcceptedChange={setPrivacyOK}
+    onBack={() => setScreen("welcome")}
+    onOpenLegal={setLegalDocument}
+    onRequestOtp={() => { void requestCode(); }}
+    loading={busy}
+    requestError={error ? message : ""}
+  />;
+
+  const verify = <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}><ScrollView contentContainerStyle={[s.form, wide && { maxWidth: 550, alignSelf: "center" }]} keyboardShouldPersistTaps="handled">
+    <Pressable accessibilityRole="button" accessibilityLabel="Change number" onPress={() => { setOtp(""); setScreen("auth"); }} style={s.back}><Ionicons name="chevron-back" size={24} color={colors.textPrimary} /></Pressable><Brand /><Text style={s.eyebrow}>PHONE VERIFICATION</Text><Text style={s.title}>Enter the OTP received</Text><Text style={s.body}>Enter the 6-digit code sent to {pending?.phoneNumber}.</Text>
+    <Card><Field label="6-digit verification code" value={otp} onChangeText={value => setOtp(value.replace(/\D/g, "").slice(0, 6))} placeholder="Enter 6-digit code" keyboardType="numeric" />{devCode ? <Notice text={`Development code: ${devCode} · Local testing only. SMS delivery is simulated.`} /> : <Notice text="SMS delivery is a local simulation. The development code is configured by the API." />}{message ? <Notice text={message} error={error} /> : null}<Button label="Verify and continue" icon="checkmark" onPress={() => void verifyCode()} loading={busy} /></Card>
+  </ScrollView></KeyboardAvoidingView>;
+
+  const onboarding = session ? <OnboardingFlow
+    session={session}
+    initialProfile={session.user}
+    onBack={() => void logout()}
+    onChoosePhoto={() => void chooseProfilePhoto()}
+    photoUri={avatarUrl}
+    onComplete={(user) => {
+      setSession({ ...session, user });
+      setFullName(user.fullName ?? ""); setName(user.nickname); setAvatarUrl(user.avatarUrl); setBio(user.bio ?? "");
+      setScreen("home");
+      notify("Your profile is ready. Welcome to UOkay!");
+    }}
+  /> : welcome;
+
+  const homeProfiles = [...new Map([...profiles, ...offlineProfiles].map(profile => [profile.id, profile])).values()]
+    .sort((left, right) => presencePriority[left.presence] - presencePriority[right.presence]);
+  const homeCarouselWidth = Math.max(0, Math.min(width, maxWidth) - 36);
+  const homeCardWidth = Math.min(homeCarouselWidth || 160, Math.max(160, Math.min(180, homeCarouselWidth * 0.47)));
+  const homeSnapInterval = homeCardWidth + 12;
+  const homeSidePadding = Math.max(0, (homeCarouselWidth - homeCardWidth) / 2);
+  const compactHomeHeader = width < 520;
+  const homeHeaderSideWidth = Math.max(42, homeHeaderActionsWidth);
+  const homeHeaderLogoWidth = Math.max(28, Math.min(112, homeHeaderWidth - (homeHeaderSideWidth * 2) - 16));
+  const homePageDotStart = Math.max(0, Math.min(homeActiveIndex - 2, homeProfiles.length - 5));
+  const homeVisibleDots = homeProfiles.slice(homePageDotStart, homePageDotStart + 5);
+  const homeAvailableCount = homeProfiles.filter(profile => profile.presence === "AVAILABLE").length;
+  useEffect(() => {
+    if (homeProfiles.length === 0) {
+      if (homeActiveIndex !== 0) setHomeActiveIndex(0);
+      homeScrollX.setValue(0);
+      return;
+    }
+    const boundedIndex = Math.min(homeActiveIndex, homeProfiles.length - 1);
+    if (boundedIndex !== homeActiveIndex) {
+      setHomeActiveIndex(boundedIndex);
+      homeCarouselRef.current?.scrollToOffset({ offset: boundedIndex * homeSnapInterval, animated: false });
+    }
+  }, [homeProfiles.length, homeActiveIndex, homeSnapInterval, homeScrollX]);
+  const preferredLanguage = session?.user.languages[0]?.trim();
+  const homeLanguageContext = preferredLanguage && homeProfiles.length > 0 && homeProfiles.every(profile => profile.languages.some(language => language.toLocaleLowerCase() === preferredLanguage.toLocaleLowerCase()))
+    ? `People who speak ${preferredLanguage}`
+    : homeAvailableCount > 0 ? "People available now" : homeProfiles.length > 0 ? "Discover people" : "Discover people who share your interests";
+  const spinBannerSubtitle = spinLoading && !spinStatus ? "Checking reward availability…" : spinError && !spinStatus ? "Rewards temporarily unavailable" : spinStatus?.eligible ? "Your free spin is ready" : spinStatus?.nextSpinAt ? `Next spin in ${spinCountdown(spinStatus.nextSpinAt, spinNow)}` : spinStatus ? "No spin available right now" : "Open rewards and check availability";
+  const spinBannerActionLabel = spinStatus?.eligible ? "Spin Now" : "View";
+  const roomCategories: { id: RoomCategory; title: string; tint: string; artwork: number; icon: keyof typeof Ionicons.glyphMap }[] = [
+    { id: "CONNECT_ROOMS", title: "Connect Rooms", tint: roomCategorySurfaces.connect, artwork: require("./assets/rooms/connect-rooms.jpg"), icon: "people" },
+    { id: "MAKING_FRIENDS", title: "Making Friends", tint: roomCategorySurfaces.friends, artwork: require("./assets/rooms/making-friends.jpg"), icon: "heart" },
+    { id: "CELEBRITY_LIVE", title: "Celebrity Connect", tint: roomCategorySurfaces.celebrity, artwork: require("./assets/rooms/celebrity-connect.jpg"), icon: "trophy" },
+    { id: "RADIO", title: "Live Audio", tint: colors.blueSurface, artwork: require("./assets/rooms/live-radio.jpg"), icon: "radio" },
+  ];
+  const returnableCall = call && ["QUEUED", "RINGING", "ACTIVE"].includes(call.status);
+  const home = <ScrollView contentContainerStyle={[s.homePage, centered]} showsVerticalScrollIndicator={false}>
+    <View style={s.homeTopbar} onLayout={event => setHomeHeaderWidth(current => current === Math.round(event.nativeEvent.layout.width) ? current : Math.round(event.nativeEvent.layout.width))}>
+      <View style={[homeHeaderStyles.sideSlot, { width: homeHeaderSideWidth }]}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Open profile" onPress={openProfile} style={s.homeIdentity}><View style={homeHeaderStyles.avatarRim}><Avatar profile={session?.user} size={48} onlineDotSize={14} /></View></Pressable>
+      </View>
+      <View pointerEvents="none" style={homeHeaderStyles.logoSlot}><UOkayLogo width={homeHeaderLogoWidth} height={46} /></View>
+      <View style={[homeHeaderStyles.sideSlot, homeHeaderStyles.rightSlot, { width: homeHeaderSideWidth }]}>
+        <View style={[homeHeaderStyles.actions, compactHomeHeader && homeHeaderStyles.compactActions]} onLayout={event => setHomeHeaderActionsWidth(current => current === Math.round(event.nativeEvent.layout.width) ? current : Math.round(event.nativeEvent.layout.width))}>
+          <View style={[homeHeaderStyles.coinsPill, compactHomeHeader && homeHeaderStyles.compactCoinsPill]}>
+            {balanceError || demoBalance === null ? <Pressable accessibilityRole="button" accessibilityLabel="Retry UCoin balance" accessibilityHint={balanceError || undefined} accessibilityState={{ disabled: balanceLoading }} disabled={balanceLoading} onPress={() => void loadDemoBalance()} style={[homeHeaderStyles.balanceValue, compactHomeHeader && homeHeaderStyles.compactBalanceValue]}><Ionicons name={balanceLoading ? "time-outline" : balanceError ? "refresh-outline" : "ellipse"} size={compactHomeHeader ? 14 : 15} color={balanceError ? colors.error : balanceLoading ? colors.textMuted : colors.coins} />{!compactHomeHeader ? <Text style={s.balanceAmount}>{balanceLoading ? "Loading" : "Retry"}</Text> : null}</Pressable> : <View accessibilityLabel={`UCoin balance: ${demoBalance.toLocaleString()}`} accessibilityRole="text" style={[homeHeaderStyles.balanceValue, compactHomeHeader && homeHeaderStyles.compactBalanceValue]}><UCoinIcon size={compactHomeHeader ? 14 : 16} /><Text numberOfLines={1} style={[s.balanceAmount, compactHomeHeader && homeHeaderStyles.compactBalanceAmount]}>{compactHomeHeader ? formatCompactUCoins(demoBalance) : demoBalance.toLocaleString()}</Text></View>}
+          <Pressable accessibilityRole="button" accessibilityLabel="Open UCoin options" hitSlop={compactHomeHeader ? 10 : 0} onPress={openWallet} style={[homeHeaderStyles.addCoinsButton, compactHomeHeader && homeHeaderStyles.compactAddCoinsButton]}><Ionicons name="add" size={compactHomeHeader ? 19 : 20} color={colors.white} /></Pressable>
+          </View>
+          <Pressable accessibilityRole="button" accessibilityLabel="Settings" hitSlop={compactHomeHeader ? 6 : 0} onPress={openSettings} style={[homeHeaderStyles.settings, compactHomeHeader && homeHeaderStyles.compactSettings]}><Ionicons name="settings-outline" size={compactHomeHeader ? 21 : 22} color={colors.textPrimary} /></Pressable>
+        </View>
+      </View>
+    </View>
+    <Pressable accessibilityRole="button" accessibilityLabel="Open Spin and Win" onPress={() => { setSpinStage("intro"); setScreen("spin"); }} style={s.spinBanner}><MiniSpinWheel /><View style={s.spinBannerCopy}><Text style={s.spinBannerTitle}>Spin &amp; Win</Text><Text numberOfLines={1} style={s.small}>{spinBannerSubtitle}</Text></View>{width >= 350 ? <MiniRewardArt compact={width < 390} /> : null}<View style={[s.spinBannerActionButton, homeSpinStyles.actionButton]}><Text style={s.spinBannerAction}>{spinBannerActionLabel}</Text></View></Pressable>
+    {returnableCall ? <Pressable accessibilityRole="button" onPress={() => { if (session) void reconcileCurrentCall(session, true); }} style={homeCallStyles.returnCall}><Ionicons name="call-outline" size={17} color={colors.white} /><Text style={homeCallStyles.returnCallText}>{callRecoveryLoading ? "Checking your call…" : "Return to Call"}</Text><Ionicons name="chevron-forward" size={17} color={colors.white} /></Pressable> : callRecoveryError ? <Pressable accessibilityRole="button" onPress={() => { if (session) void reconcileCurrentCall(session); }} style={homeCallStyles.callRecovery}><Ionicons name="refresh-outline" size={16} color={colors.secondary} /><Text style={s.small}>Could not verify your call. Tap to retry.</Text></Pressable> : null}
+    <View style={s.sectionHeading}><View><Text style={s.sectionTitle}>UOkay Connect</Text><Text style={s.small}>{homeLanguageContext}</Text></View><Pressable accessibilityRole="button" disabled={busy} onPress={selectRandomCallType} style={[s.randomButton, busy && s.disabled]}><Ionicons name="shuffle-outline" size={15} color={colors.primary} /><Text style={s.randomButtonLabel}>Random</Text></Pressable></View>
+    {profilesLoading && homeProfiles.length === 0 ? <Loading label="Finding people to connect with…" /> : null}
+    {!profilesLoading && homeProfiles.length === 0 ? <View style={s.homeEmpty}><Ionicons name={profilesError ? "cloud-offline-outline" : "people-outline"} size={22} color={colors.primary} /><View style={{ flex: 1, minWidth: 0 }}><Text style={s.profileName}>{profilesError ? "Discovery unavailable" : "No profiles to show yet"}</Text><Text style={s.small}>{profilesError ? profilesError : "Try again later or explore more people."}</Text></View><Pressable accessibilityRole="button" accessibilityLabel="Retry discovery" onPress={() => void loadProfiles(appliedDiscoveryFilters)} style={s.homeEmptyAction}><Ionicons name="refresh-outline" size={16} color={colors.primary} /></Pressable><Pressable accessibilityRole="button" accessibilityLabel="Open Connect" onPress={() => setScreen("discover")} style={s.homeEmptyAction}><Ionicons name="chevron-forward" size={18} color={colors.primary} /></Pressable></View> : null}
+    {homeProfiles.length > 0 ? <Animated.FlatList
+      ref={homeCarouselRef}
+      horizontal
+      data={homeProfiles}
+      keyExtractor={profile => profile.id}
+      renderItem={({ item: profile, index }) => <HomeProfileCard profile={profile} index={index} scrollX={homeScrollX} snapInterval={homeSnapInterval} width={homeCardWidth} busy={busy} onOpen={() => { setPerson(profile); setScreen("person"); }} onCall={mode => void callProfile(profile, mode)} />}
+      ItemSeparatorComponent={() => <View style={{ width: 12 }} />}
+      contentContainerStyle={[homeCarouselStyles.content, { paddingHorizontal: homeSidePadding }]}
+      getItemLayout={(_, index) => ({ length: homeSnapInterval, offset: homeSnapInterval * index, index })}
+      onScroll={Animated.event([{ nativeEvent: { contentOffset: { x: homeScrollX } } }], { useNativeDriver: false })}
+      onMomentumScrollEnd={event => setHomeActiveIndex(Math.max(0, Math.min(homeProfiles.length - 1, Math.round(event.nativeEvent.contentOffset.x / homeSnapInterval))))}
+      scrollEventThrottle={16}
+      snapToInterval={homeSnapInterval}
+      snapToAlignment="start"
+      decelerationRate="fast"
+      initialNumToRender={4}
+      maxToRenderPerBatch={6}
+      windowSize={5}
+      showsHorizontalScrollIndicator={false}
+      style={homeCarouselStyles.list}
+    /> : null}
+    {homeProfiles.length > 1 ? <View accessibilityLabel={`Profile ${homeActiveIndex + 1} of ${homeProfiles.length}`} style={homeCarouselStyles.dots}>{homeVisibleDots.map((profile, index) => { const absoluteIndex = homePageDotStart + index; const active = absoluteIndex === homeActiveIndex; return <Pressable key={profile.id} accessibilityRole="button" accessibilityLabel={`Show profile ${absoluteIndex + 1}`} onPress={() => homeCarouselRef.current?.scrollToOffset({ offset: absoluteIndex * homeSnapInterval, animated: true })} style={[homeCarouselStyles.dot, active && homeCarouselStyles.activeDot]} />; })}</View> : null}
+    <View style={s.sectionHeading}><Text style={s.sectionTitle}>Explore Rooms</Text></View>
+    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={homeRoomStyles.carousel}>
+      {roomCategories.map(category => <Pressable key={category.id} accessibilityRole="button" accessibilityLabel={`Open ${category.title}`} onPress={() => {
+        if (category.id === "MAKING_FRIENDS") { setScreen("discover"); return; }
+        if (category.id === "RADIO") { setScreen("rooms"); return; }
+        if (category.id === "CELEBRITY_LIVE") { setScreen("creator-connect"); return; }
+        setLiveRooms([]); setRoomsError(""); setSelectedRoomCategory(category.id); setScreen("room-category");
+      }} style={homeRoomStyles.card}><Image source={category.artwork} resizeMode="cover" style={homeRoomStyles.artwork} /><View style={[homeRoomStyles.titlePanel, { backgroundColor: category.tint }]}><Text numberOfLines={2} style={homeRoomStyles.title}>{category.title}</Text></View></Pressable>)}
+    </ScrollView>
+    {homeCreators.length ? <>
+      <View style={s.sectionHeading}><Text style={s.sectionTitle}>Celebrity Connect</Text></View>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={homeCreatorStyles.carousel}>
+        {homeCreators.map(creator => {
+          const status = creator.presence === "AVAILABLE" ? "Online" : creator.presence === "BUSY" ? "Busy" : creator.presence === "DO_NOT_DISTURB" ? "Do not disturb" : creator.presence === "AWAY" ? "Away" : creator.presence === "OFFLINE" ? "Offline" : "Status unavailable";
+          return <Pressable key={creator.id} accessibilityRole="button" accessibilityLabel={`Open approved creator ${creator.displayName}, ${status}`} onPress={() => setScreen("creator-connect")} style={homeCreatorStyles.card}>
+            <View style={homeCreatorStyles.creatorIdentity}><Avatar profile={creator} size={46} /><View style={homeCreatorStyles.creatorCopy}><Text numberOfLines={1} style={homeCreatorStyles.creatorName}>{creator.displayName}</Text><Text style={creator.presence === "AVAILABLE" ? homeCreatorStyles.creatorOnline : homeCreatorStyles.creatorStatus}>{status}</Text></View></View>
+            {creator.languages.length ? <Text numberOfLines={1} style={homeCreatorStyles.sampleTag}>{creator.languages.slice(0, 2).join(" · ")}</Text> : null}
+            <Text style={homeCreatorStyles.creatorAction}>View creator</Text>
+          </Pressable>;
+        })}
+      </ScrollView>
+    </> : null}
+  </ScrollView>;
+
+  const discoverSource = [...new Map([...profiles, ...offlineProfiles].map(profile => [profile.id, profile])).values()];
+  const discoverableProfiles = discoverSource.filter(profile => {
+    const query = connectSearch.trim().toLocaleLowerCase();
+    const textMatches = !query || [profile.nickname, ...profile.languages, ...profile.interests].some(value => value.toLocaleLowerCase().includes(query));
+    if (!textMatches) return false;
+    if (connectModeFilter === "ONLINE") return profile.presence === "AVAILABLE";
+    if (connectModeFilter === "AUDIO") return profile.presence === "AVAILABLE" && profile.audioCallsEnabled;
+    if (connectModeFilter === "VIDEO") return profile.presence === "AVAILABLE" && profile.videoCallsEnabled;
+    return true;
+  });
+  const connectHeader = <View style={s.connectListHeader}>
+    <View style={referenceScreenStyles.connectTopbar}><Pressable accessibilityRole="button" accessibilityLabel="Back to Home" onPress={() => setScreen("home")} style={referenceScreenStyles.connectTopAction}><Ionicons name="chevron-back" size={23} color={colors.primaryButton} /></Pressable><View style={referenceScreenStyles.connectTopLogo}><UOkayLogo width={94} height={42} /></View><Pressable accessibilityRole="button" accessibilityLabel="Search people" onPress={() => setConnectSearchOpen(value => !value)} style={referenceScreenStyles.connectTopAction}><Ionicons name="search-outline" size={19} color={colors.primaryButton} /></Pressable><Pressable accessibilityRole="button" accessibilityLabel="Filter language and interests" onPress={() => setConnectFiltersVisible(value => !value)} style={referenceScreenStyles.connectTopAction}><Ionicons name="options-outline" size={19} color={colors.primaryButton} /></Pressable></View>
+    <View style={s.connectHeader}><View style={{ flex: 1 }}><Text style={s.sectionTitle}>UOkay Connect</Text><Text style={s.small}>Discover people to talk, make friends &amp; more</Text></View></View>
+    {connectSearchOpen ? <TextInput accessibilityLabel="Search people, languages, or interests" value={connectSearch} onChangeText={setConnectSearch} placeholder="Search people or languages" placeholderTextColor={colors.textMuted} style={s.connectSearchInput} /> : null}
+    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.discoveryModeFilters}>{(["ALL", "ONLINE", "AUDIO", "VIDEO"] as const).map(filter => <Pressable key={filter} accessibilityRole="radio" accessibilityState={{ checked: connectModeFilter === filter }} onPress={() => setConnectModeFilter(filter)} style={[s.discoveryFilterChip, connectModeFilter === filter && s.discoveryFilterSelected]}><Text style={[s.discoveryFilterText, connectModeFilter === filter && s.discoveryFilterTextSelected]}>{filter === "ALL" ? "All" : filter === "ONLINE" ? "Online" : filter === "AUDIO" ? "Audio" : "Video"}</Text></Pressable>)}</ScrollView>
+    {message ? <Notice text={message} error={error} /> : null}
+    {connectFiltersVisible ? <Card style={s.filterCard}>
+      <View style={s.rowBetween}><View><Text style={s.sectionTitle}>Your preferences</Text><Text style={s.small}>Language and topic preferences stay applied to discovery.</Text></View><Ionicons name="options-outline" size={20} color={colors.primary} /></View>
+      <View style={{ gap: 8 }}><Text style={s.fieldLabel}>Languages</Text><View style={s.chips}>{CONVERSATION_LANGUAGE_OPTIONS.map(language => { const checked = selectedDiscoveryLanguages.includes(language); return <Pressable key={language} accessibilityRole="checkbox" accessibilityLabel={language} accessibilityState={{ checked }} onPress={() => setSelectedDiscoveryLanguages(current => toggleFilterValue(current, language))} style={[s.reasonChip, checked && s.reasonSelected]}><Text style={s.reasonText}>{language}</Text></Pressable>; })}</View></View>
+      <View style={{ gap: 8 }}><Text style={s.fieldLabel}>Topics</Text>{session?.user.interests.length ? <View style={s.chips}>{[...new Set(session.user.interests.map(topic => topic.trim()).filter(Boolean))].map(topic => { const checked = selectedDiscoveryTopics.includes(topic); return <Pressable key={topic} accessibilityRole="checkbox" accessibilityLabel={topic} accessibilityState={{ checked }} onPress={() => setSelectedDiscoveryTopics(current => toggleFilterValue(current, topic))} style={[s.reasonChip, checked && s.reasonSelected]}><Text style={s.reasonText}>{topic}</Text></Pressable>; })}</View> : <Text style={s.small}>Add interests to your profile to filter by topics.</Text>}</View>
+      <View style={s.filterActions}><Pressable accessibilityRole="button" disabled={busy || (!selectedDiscoveryLanguages.length && !selectedDiscoveryTopics.length && !appliedDiscoveryFilters.languages?.length && !appliedDiscoveryFilters.topics?.length)} onPress={() => { setSelectedDiscoveryLanguages([]); setSelectedDiscoveryTopics([]); setAppliedDiscoveryFilters({}); }}><Text style={[s.reasonText, (!selectedDiscoveryLanguages.length && !selectedDiscoveryTopics.length && !appliedDiscoveryFilters.languages?.length && !appliedDiscoveryFilters.topics?.length) && { opacity: 0.5 }]}>Clear</Text></Pressable><Button label="Apply filters" icon="checkmark" onPress={() => setAppliedDiscoveryFilters({ languages: selectedDiscoveryLanguages, topics: selectedDiscoveryTopics })} loading={busy} /></View>
+    </Card> : null}
+    <View style={s.sectionHeading}><View><Text style={s.sectionTitle}>{connectModeFilter === "ALL" ? "People to discover" : connectModeFilter === "ONLINE" ? "People available now" : `${connectModeFilter === "AUDIO" ? "Audio" : "Video"} available`}</Text><Text style={s.small}>{discoverableProfiles.length} shown · supported call types only</Text></View><Pressable accessibilityRole="button" accessibilityLabel="Refresh recommendations" onPress={() => void loadProfiles(appliedDiscoveryFilters)} style={s.iconButton}><Ionicons name="refresh-outline" size={19} color={colors.primary} /></Pressable></View>
+  </View>;
+  const connectEmpty = profilesLoading && discoverSource.length === 0
+    ? <Loading label="Finding recommendations…" />
+    : profilesHasMore
+      ? <View style={s.connectEmpty}><Text style={s.bodyCentered}>No profiles match this search on the loaded page.</Text><Button label="Load more people" icon="chevron-down" variant="outline" onPress={() => void loadMoreProfiles(appliedDiscoveryFilters)} loading={profilesLoadingMore} /></View>
+      : <Empty icon={profilesError ? "cloud-offline-outline" : "people-outline"} title={profilesError ? "Discovery unavailable" : "No recommendations yet"} body={profilesError || "Try again later or adjust your search and filters."} action="Refresh" onPress={() => void loadProfiles(appliedDiscoveryFilters)} />;
+  const discover = <FlatList
+    data={discoverableProfiles}
+    keyExtractor={profile => profile.id}
+    numColumns={2}
+    columnWrapperStyle={s.connectGridRow}
+    style={[s.connectFlatList, centered]}
+    contentContainerStyle={s.connectListContent}
+    ListHeaderComponent={connectHeader}
+    ListEmptyComponent={connectEmpty ?? undefined}
+    ItemSeparatorComponent={() => <View style={{ height: 10 }} />}
+    ListFooterComponent={profilesLoadingMore ? <ActivityIndicator color={colors.primary} style={{ marginVertical: 16 }} /> : profilesError && discoverSource.length ? <View style={s.connectFooterError}><Notice text={profilesError} error /><Button label="Retry loading people" icon="refresh-outline" variant="outline" onPress={() => void loadMoreProfiles(appliedDiscoveryFilters)} /></View> : profilesHasMore && discoverableProfiles.length ? <Text style={s.smallCentered}>Scroll to load more people</Text> : undefined}
+    refreshing={profilesLoading}
+    onRefresh={() => void loadProfiles(appliedDiscoveryFilters)}
+    onEndReached={() => void loadMoreProfiles(appliedDiscoveryFilters)}
+    onEndReachedThreshold={0.4}
+    initialNumToRender={6}
+    maxToRenderPerBatch={8}
+    windowSize={7}
+    removeClippedSubviews={Platform.OS === "android"}
+    showsVerticalScrollIndicator={false}
+    renderItem={({ item: profile }) => {
+      const modes = availableCallModes(profile);
+      const statusStyle = { color: presenceColor(profile.presence), fontSize: 11, fontWeight: "700" as const };
+      return <View style={s.connectGridCard}>
+        <Pressable accessibilityRole="button" accessibilityLabel={`View ${profile.nickname}'s profile`} onPress={() => { setPerson(profile); setScreen("person"); }} style={s.connectGridProfile}>
+          <View style={s.connectCardPortrait}><ProfileAvatar imageUri={profile.avatarUrl} fallbackImageUri={profile.defaultAvatar?.assetKey} displayName={profile.nickname} gender={profile.gender} variant="portrait" width={Math.max(118, Math.floor((Math.min(width, maxWidth) - 44) / 2) - 20)} height={136} borderRadius={14} /><View style={s.connectStatusPill}><View style={[s.connectStatusDot, { backgroundColor: profile.presence === "AVAILABLE" ? colors.success : profile.presence === "BUSY" ? colors.warning : colors.textMuted }]} /><Text numberOfLines={1} style={[s.connectStatusText, statusStyle]}>{profilePresenceCopy(profile)}</Text></View></View>
+          <Text numberOfLines={1} style={s.connectCardName}>{profile.age === null ? profile.nickname : `${profile.nickname}, ${profile.age}`}</Text>
+          <View style={s.connectLanguageRow}><Ionicons name="globe-outline" size={13} color={colors.textMuted} /><Text numberOfLines={2} style={s.connectLanguageLabel}>{profile.languages.slice(0, 3).join(" · ") || "Language not listed"}</Text></View>
+          <View accessibilityLabel={profile.locationName?.trim() ? `Location: ${profile.locationName.trim()}` : "Location not shared"} style={s.connectLanguageRow}><Ionicons name="location-outline" size={13} color={colors.textMuted} /><Text numberOfLines={1} style={[s.connectLanguageLabel, { color: profile.locationName?.trim() ? colors.textSecondary : colors.textMuted }]}>{profile.locationName?.trim() || "Location not shared"}</Text></View>
+        </Pressable>
+        {modes.length ? <View style={s.connectActions}>{modes.map(mode => <Pressable key={mode} accessibilityRole="button" accessibilityLabel={`${mode === "AUDIO" ? "Start audio call" : "Start video call"} with ${profile.nickname}`} disabled={busy} onPress={() => void callProfile(profile, mode)} style={[mode === "AUDIO" ? s.connectModeAudio : s.connectModeVideo, { minHeight: 42, paddingHorizontal: 6 }, busy && s.disabled]}><Ionicons name={mode === "AUDIO" ? "call-outline" : "videocam-outline"} size={15} color={colors.white} /><Text style={s.connectModeText}>{mode === "AUDIO" ? "Audio" : "Video"}</Text></Pressable>)}</View>
+          : <Pressable accessibilityRole="button" onPress={() => { setPerson(profile); setScreen("person"); }} style={s.connectViewProfile}><Ionicons name="person-outline" size={15} color={colors.primaryButton} /><Text style={s.connectViewProfileText}>View Profile</Text></Pressable>}
+      </View>;
+    }}
+  />;
+
+  const sortedHistory = [...history].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const historyPage = <ScrollView contentContainerStyle={[s.historyPage, centered]} showsVerticalScrollIndicator={false}>
+    <View style={s.historyHeader}><Text style={s.historyTitle}>Recents</Text><Pressable accessibilityRole="button" disabled={busy} onPress={selectRandomCallType} style={[s.randomButton, busy && s.disabled]}><Ionicons name="shuffle-outline" size={15} color={colors.primary} /><Text style={s.randomButtonLabel}>Random</Text></Pressable></View>
+    {message ? <Notice text={message} error={error} /> : null}
+    {busy && history.length === 0 ? <Loading label="Loading recent calls…" /> : null}
+    {!busy && history.length === 0 ? <Empty icon="time-outline" title="No calls yet" body="Your conversations will appear here after you connect." action="Start a conversation" onPress={() => setScreen("home")} /> : null}
+    {sortedHistory.map((item, index) => {
+      const date = new Date(item.createdAt);
+      const group = Number.isNaN(date.getTime()) ? "Earlier" : relativeCallDate(date);
+      const previous = index ? new Date(sortedHistory[index - 1].createdAt) : null;
+      const previousGroup = previous && !Number.isNaN(previous.getTime()) ? relativeCallDate(previous) : "Earlier";
+      const participant = item.participant;
+      const alreadyFriend = Boolean(participant && friendsOverview?.friends.some(friend => friend.id === participant.id));
+      const requestPending = Boolean(participant && friendsOverview?.outgoing.some(request => request.user.id === participant.id));
+      return <React.Fragment key={item.id}>{group !== previousGroup ? <View style={s.recentDateSeparator}><View style={s.recentDateRule} /><Text style={s.historyDate}>{group}</Text><View style={s.recentDateRule} /></View> : null}<RecentCallRow call={item} onAddFriend={participant ? () => void sendFriendRequest(participant) : undefined} onViewProfile={participant ? () => { setPerson(participant); setScreen("person"); } : undefined} alreadyFriend={alreadyFriend} requestPending={requestPending} busy={busy} onCall={participant ? mode => void callProfile(participant, mode) : undefined} /></React.Fragment>;
+    })}
+  </ScrollView>;
+
+  const spinPage = <SpinWinScreen
+    status={spinStatus}
+    receipt={spinReceipt}
+    stage={spinStage}
+    loading={spinLoading}
+    submitting={spinSubmitting}
+    error={spinError}
+    now={spinNow}
+    onStage={setSpinStage}
+    onSpin={() => void claimSpin()}
+    onAnimationComplete={clearSpinAnimation}
+    onBack={() => setScreen("home")}
+    onHistory={() => setScreen("spin-history")}
+    onRules={() => setScreen("spin-rules")}
+    onRetry={() => void loadSpinStatus()}
+  />;
+
+  const spinHistoryPage = <SpinHistoryScreen items={spinHistory} loading={spinHistoryLoading} balance={spinStatus?.balance} hasMore={spinHistoryHasMore} loadingMore={spinHistoryLoadingMore} onLoadMore={() => void loadMoreSpinHistory()} error={spinHistoryError} onRefresh={() => void loadSpinHistory()} onRetry={() => void loadSpinHistory()} onBack={() => setScreen("spin")} onRules={() => setScreen("spin-rules")} />;
+  const spinRulesPage = <SpinRulesScreen status={spinStatus} onBack={() => setScreen("spin")} />;
+
+  const acceptedIds = new Set((friendsOverview?.friends ?? []).map(friend => friend.id));
+  const acceptedConversations = conversations.filter(thread => acceptedIds.has(thread.participant.id));
+  const friendsPage = <ScrollView contentContainerStyle={[s.page, centered]} keyboardShouldPersistTaps="handled">
+    <View style={s.rowBetween}><View style={{ flex: 1 }}><Text style={s.eyebrow}>YOUR PEOPLE</Text><Text style={s.title}>Friends</Text></View><Pressable accessibilityRole="button" accessibilityLabel="Refresh friends and chats" onPress={() => void refreshSocial()} style={s.iconButton}><Ionicons name="refresh-outline" size={20} color={colors.primaryButton} /></Pressable></View>
+    <Text style={s.body}>Text chats are available after both people accept a friend request.</Text>
+    <Card><View style={s.rowBetween}><View style={{ flex: 1 }}><Text style={s.eyebrow}>MEET TOGETHER</Text><Text style={s.sectionTitle}>Friend-making rooms</Text><Text style={s.small}>Browse local group conversations and join as a listener. Audio and video are not connected in this build.</Text></View><Ionicons name="people-circle-outline" size={28} color={colors.primaryButton} /></View><Button label="Browse group rooms" icon="chatbubbles-outline" variant="outline" onPress={() => setScreen("rooms")} /></Card>
+    {socialError ? <Notice text={socialError} error /> : null}
+    {socialLoading && !friendsOverview ? <Loading label="Loading friends and conversations…" /> : null}
+    {!socialLoading && socialError && !friendsOverview ? <Button label="Try again" icon="refresh-outline" variant="outline" onPress={() => void refreshSocial()} /> : null}
+    {friendsOverview ? <>
+      <View style={s.rowBetween}><Text style={s.sectionTitle}>Friend requests</Text><Text style={s.small}>{friendsOverview.incoming.length} incoming · {friendsOverview.outgoing.length} sent</Text></View>
+      {friendsOverview.incoming.length === 0 && friendsOverview.outgoing.length === 0 ? <Text style={s.small}>No pending requests.</Text> : null}
+      {friendsOverview.incoming.map(request => <Card key={`incoming-${request.id}`} style={s.socialCard}><Avatar profile={request.user} size={46} /><View style={{ flex: 1 }}><Text style={s.profileName}>{request.user.nickname}</Text><Text style={s.small}>Wants to connect</Text></View><Button label="Accept" onPress={() => void handleFriendRequest(request, "accept")} loading={busy} /><Button label="Decline" variant="outline" onPress={() => void handleFriendRequest(request, "decline")} loading={busy} /></Card>)}
+      {friendsOverview.outgoing.map(request => <Card key={`outgoing-${request.id}`} style={s.socialCard}><Avatar profile={request.user} size={46} /><View style={{ flex: 1 }}><Text style={s.profileName}>{request.user.nickname}</Text><Text style={s.small}>Request pending</Text></View><Button label="Cancel" variant="outline" onPress={() => void handleFriendRequest(request, "cancel")} loading={busy} /></Card>)}
+      <Text style={s.sectionTitle}>Your friends</Text>
+      {friendsOverview.friends.length === 0 ? <Card><Text style={s.body}>No friends yet. Visit Connect and send someone a request.</Text><Button label="Find people" icon="compass-outline" variant="outline" onPress={() => setScreen("discover")} /></Card> : null}
+      {friendsOverview.friends.map(friend => <Card key={friend.id} style={s.socialCard}><Avatar profile={friend} size={50} /><View style={{ flex: 1 }}><Text style={s.profileName}>{friend.nickname}</Text><Text style={s.small}>{profilePresenceCopy(friend)}</Text></View><Button label="Open chat" icon="chatbubble-ellipses-outline" onPress={() => void openConversationWith(friend)} loading={busy} /></Card>)}
+      <Text style={s.sectionTitle}>Recent chats</Text>
+      {acceptedConversations.length === 0 ? <Text style={s.small}>Your text conversations will appear here.</Text> : null}
+      {acceptedConversations.map(thread => <Pressable key={thread.id} accessibilityRole="button" accessibilityLabel={`Open chat with ${thread.participant.nickname}`} onPress={() => void openConversationWith(thread.participant, thread)} style={s.profileCard}><Avatar profile={thread.participant} size={48} /><View style={{ flex: 1, gap: 4 }}><Text style={s.profileName}>{thread.participant.nickname}</Text><Text numberOfLines={1} style={s.small}>{thread.lastMessage?.body ?? "No messages yet"}</Text></View><Ionicons name="chevron-forward" size={19} color={colors.textMuted} /></Pressable>)}
+    </> : null}
+  </ScrollView>;
+
+  const liveGroupRooms = liveRooms.filter(room => room.status === "LIVE");
+  const chooseRoomLanguage = (language: string) => {
+    setSelectedRoomLanguageFilter(language); setAppliedRoomLanguageFilter(language);
+    if (!session) return;
+    setRoomsLoading(true); setRoomsError("");
+    void getLiveRooms(session, language === "all" ? undefined : language).then(setLiveRooms).catch(cause => setRoomsError(errorText(cause))).finally(() => setRoomsLoading(false));
+  };
+  const roomsPage = <ScrollView contentContainerStyle={[referenceScreenStyles.groupPage, centered]} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+    <View style={referenceScreenStyles.connectTopbar}><Pressable accessibilityRole="button" accessibilityLabel="Back to Home" onPress={() => setScreen("home")} style={referenceScreenStyles.connectTopAction}><Ionicons name="chevron-back" size={23} color={colors.primaryButton} /></Pressable><View style={referenceScreenStyles.connectTopLogo}><UOkayLogo width={94} height={42} /></View><Pressable accessibilityRole="button" accessibilityLabel="Create a live room" onPress={() => setRoomCreateOpen(value => !value)} style={referenceScreenStyles.groupAddButton}><Ionicons name={roomCreateOpen ? "close" : "add"} size={22} color={colors.white} /></Pressable></View>
+    <View style={referenceScreenStyles.groupHero}><View style={referenceScreenStyles.groupHeroCopy}><Text style={referenceScreenStyles.groupHeroTitle}>Live Audio Rooms</Text><Text style={referenceScreenStyles.groupHeroSubtitle}>Join interesting rooms and talk live</Text></View><View style={referenceScreenStyles.groupHeroMic}><Ionicons name="headset" size={25} color={colors.white} /><Ionicons name="radio" size={18} color={colors.white} /></View></View>
+    <View style={referenceScreenStyles.groupSectionTitle}><View><Text style={s.sectionTitle}>Group Rooms</Text><Text style={s.small}>{liveGroupRooms.length} live now · actual room activity</Text></View><Pressable accessibilityRole="button" accessibilityLabel="Refresh live rooms" onPress={() => void refreshRooms()} style={s.iconButton}><Ionicons name="refresh-outline" size={19} color={colors.primaryButton} /></Pressable></View>
+    <Text style={s.small}>Join local groups, listen in, and meet people through shared conversations.</Text>
+    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={referenceScreenStyles.groupFilters}>{["all", ...CONVERSATION_LANGUAGE_OPTIONS].map(language => { const selected = selectedRoomLanguageFilter === language; const label = language === "all" ? "All" : language; return <Pressable key={language} accessibilityRole="radio" accessibilityLabel={language === "all" ? "All languages" : language} accessibilityState={{ checked: selected }} onPress={() => chooseRoomLanguage(language)} style={[s.discoveryFilterChip, selected && s.discoveryFilterSelected]}><Text style={[s.discoveryFilterText, selected && s.discoveryFilterTextSelected]}>{label}</Text></Pressable>; })}</ScrollView>
+    {roomCreateOpen ? <Card style={referenceScreenStyles.groupCreateCard}><View style={s.rowBetween}><Text style={s.sectionTitle}>Start a room</Text><Pressable accessibilityRole="button" accessibilityLabel="Close create room" onPress={() => setRoomCreateOpen(false)}><Ionicons name="close" size={20} color={colors.textMuted} /></Pressable></View><Text style={s.small}>Your room uses the current local media configuration.</Text><Field label="Room title" value={roomTitle} onChangeText={setRoomTitle} placeholder="What would you like to talk about?" autoCapitalize="sentences" /><Field label="Language" value={roomLanguage} onChangeText={setRoomLanguage} placeholder="English" autoCapitalize="words" /><Button label="Create room" icon="add-circle-outline" loading={roomActionBusy} onPress={() => void createRoom()} /></Card> : null}
+    {roomsError ? <Notice text={roomsError} error /> : null}
+    {roomsLoading && liveGroupRooms.length === 0 ? <Loading label="Finding live rooms…" /> : null}
+    {roomsError && liveGroupRooms.length === 0 && !roomsLoading ? <Empty icon="cloud-offline-outline" title="Rooms unavailable" body={roomsError} action="Try again" onPress={() => void refreshRooms()} /> : null}
+    {!roomsLoading && !roomsError && liveGroupRooms.length === 0 ? <View style={referenceScreenStyles.groupEmpty}><View style={referenceScreenStyles.groupEmptyIcon}><Ionicons name="musical-notes-outline" size={26} color={colors.primaryButton} /></View><Text style={s.sectionTitle}>No live rooms right now</Text><Text style={s.bodyCentered}>Rooms appear here when someone starts hosting. You can start one with the plus button.</Text><Button label="Create a room" icon="add" onPress={() => setRoomCreateOpen(true)} /></View> : null}
+    {liveGroupRooms.map((room, index) => {
+      const people = [...new Map([room.host, ...room.speakers.map(speaker => speaker.user)].map(person => [person.id, person])).values()].slice(0, 4);
+      return <Pressable key={room.id} accessibilityRole="button" accessibilityLabel={`Open room ${room.title}, hosted by ${room.host.nickname}, ${room.speakers.length} speakers and ${room.listenerCount} listeners`} onPress={() => void openRoom(room)} style={referenceScreenStyles.groupRoomCard}>
+        <View style={[referenceScreenStyles.groupRoomArtwork, { backgroundColor: index % 2 === 0 ? colors.pinkSurface : colors.blueSurface }]}><View style={referenceScreenStyles.groupRoomArtworkIcon}><Ionicons name={index % 2 === 0 ? "mic" : "heart"} size={25} color={colors.primaryButton} /></View></View>
+        <View style={referenceScreenStyles.groupRoomContent}><View style={referenceScreenStyles.groupRoomHead}><View style={{ flex: 1 }}><Text numberOfLines={1} style={s.profileName}>{room.title}</Text><Text style={referenceScreenStyles.groupRoomLanguage}>{room.language}</Text></View><Text style={referenceScreenStyles.groupLiveBadge}>LIVE</Text></View>
+          <Text style={referenceScreenStyles.groupRoomMeta}>{room.listenerCount} listening · {room.speakers.length} speakers · hosted by {room.host.nickname}</Text>
+          <View style={referenceScreenStyles.groupRoomFooter}><View style={referenceScreenStyles.groupRoomAvatars}>{people.map(person => <ProfileAvatar key={person.id} imageUri={person.avatarUrl} fallbackImageUri={person.defaultAvatar?.assetKey} displayName={person.nickname} gender={person.gender} size={27} />)}</View><Text style={referenceScreenStyles.groupProvider}>{room.provider === "LIVEKIT_LOCAL" ? "Live audio" : "Local simulation"}</Text><View style={referenceScreenStyles.groupJoin}><Text style={referenceScreenStyles.groupJoinText}>Join Room</Text></View></View>
+        </View>
+      </Pressable>;
+    })}
+  </ScrollView>;
+
+  const selectedCategory = roomCategories.find(item => item.id === selectedRoomCategory) ?? roomCategories[0];
+  const roomCategoryPage = <ScrollView contentContainerStyle={[s.page, centered]} showsVerticalScrollIndicator={false}>
+    <Pressable accessibilityRole="button" accessibilityLabel="Back to Home" onPress={() => setScreen("home")} style={s.back}><Ionicons name="chevron-back" size={24} color={colors.textPrimary} /></Pressable>
+    <Text style={s.eyebrow}>EXPLORE ROOMS</Text><Text style={s.title}>{selectedCategory.title}</Text>
+    <Text style={s.small}>Live rooms in this category. Counts and listings come from the room service.</Text>
+    {roomsLoading && liveRooms.length === 0 ? <Loading label="Loading rooms…" /> : null}
+    {roomsError && liveRooms.length === 0 ? <Empty icon="cloud-offline-outline" title="Rooms unavailable" body={roomsError} action="Retry" onPress={() => void refreshRooms()} /> : null}
+    {!roomsLoading && !roomsError && liveRooms.length === 0 ? <Empty icon="chatbubbles-outline" title="No live rooms here yet" body="Check back later for a room in this category." action="Refresh" onPress={() => void refreshRooms()} /> : null}
+    {liveRooms.filter(room => room.status === "LIVE").map(room => <Pressable key={room.id} accessibilityRole="button" onPress={() => void openRoom(room)} style={s.profileCard}><View style={s.roomIcon}><Ionicons name={selectedCategory.icon} size={22} color={colors.primaryButton} /></View><View style={{ flex: 1, gap: 4 }}><Text numberOfLines={1} style={s.profileName}>{room.title}</Text><Text style={s.small}>{room.language} · {room.listenerCount} listening · {room.provider === "LIVEKIT_LOCAL" ? "Live audio" : "LOCAL SIMULATION"}</Text><Text style={s.small}>Hosted by {room.host.nickname}</Text></View><Text style={s.roomLive}>LIVE</Text></Pressable>)}
+  </ScrollView>;
+
+  const roomPage = <ScrollView contentContainerStyle={[s.page, centered]}>
+    <Pressable accessibilityRole="button" accessibilityLabel="Back to rooms" onPress={() => { setScreen("rooms"); setRoomsError(""); }} style={s.back}><Ionicons name="chevron-back" size={24} color={colors.textPrimary} /></Pressable>
+    {roomsError ? <Notice text={roomsError} error /> : null}
+    {!activeRoom ? roomsError ? <Empty icon="alert-circle-outline" title="Room unavailable" body={roomsError} action="Back to rooms" onPress={() => { setRoomsError(""); setScreen("rooms"); }} /> : <Loading label="Loading room details…" /> : <>
+      <View style={s.rowBetween}><View style={{ flex: 1 }}><Text style={s.eyebrow}>{activeRoom.provider === "LIVEKIT_LOCAL" ? activeRoom.category === "CELEBRITY_LIVE" ? `LIVE ${activeRoomMediaMode}` : "LIVE AUDIO" : "LOCAL SIMULATION"}</Text><Text style={s.title}>{activeRoom.title}</Text></View><Text style={s.roomLive}>{activeRoom.status === "LIVE" ? "LIVE" : "ENDED"}</Text></View>
+      <Text style={s.small}>{activeRoom.language}</Text>
+      {(() => {
+        const me = activeRoom.participants.find(participant => participant.user.id === session?.user.id);
+        const isHost = activeRoom.host.id === session?.user.id;
+        const canPromote = activeRoom.category !== "CELEBRITY_LIVE" && isHost && activeRoom.status === "LIVE" && activeRoom.speakers.length < 6;
+        return <>
+          <Card><View style={s.rowBetween}><Text style={s.sectionTitle}>{activeRoom.category === "CELEBRITY_LIVE" ? "Live viewers" : "People in this room"}</Text><Text accessibilityLabel={activeRoom.category === "CELEBRITY_LIVE" ? `${activeRoom.viewerCount ?? activeRoom.listenerCount} live viewers` : `${activeRoom.speakers.length} speakers, ${activeRoom.listenerCount} listeners`} style={s.small}>{activeRoom.category === "CELEBRITY_LIVE" ? `${activeRoom.viewerCount ?? activeRoom.listenerCount} watching` : `${activeRoom.speakers.length} speakers · ${activeRoom.listenerCount} listeners`}</Text></View>{activeRoom.category !== "CELEBRITY_LIVE" ? <Text style={s.small}>Roles: host, speaker, listener. Up to six speakers including the host.</Text> : <Text style={s.small}>Viewer count comes from connected local LiveKit participants.</Text>}
+            {activeRoom.category === "CELEBRITY_LIVE" ? null : activeRoom.participants.length === 0 ? <Text style={s.small}>No participants are currently listed.</Text> : activeRoom.participants.map(participant => <View key={participant.user.id} style={s.roomPerson}>
+              <Avatar profile={participant.user} size={44} /><View style={{ flex: 1 }}><Text style={s.profileName}>{participant.user.nickname}{participant.user.id === session?.user.id ? " (you)" : ""}</Text><Text style={s.small}>{participant.role.toLowerCase()}</Text></View><Text accessibilityLabel={`${participant.role.toLowerCase()} role`} style={s.roleBadge}>{participant.role}</Text>
+              {canPromote && participant.role === "LISTENER" ? <Button label="Invite to speak" icon="mic-outline" variant="outline" loading={roomActionBusy} onPress={() => void promoteRoomListener(participant.user.id)} /> : null}
+            </View>)}
+            {isHost && activeRoom.status === "LIVE" && activeRoom.speakers.length >= 6 ? <Text style={s.small}>Speaker capacity reached (6 of 6).</Text> : null}
+          </Card>
+          <Card><Text style={s.sectionTitle}>Your role</Text><Text style={s.body}>{isHost ? "Host" : me?.role?.toLowerCase() ?? "Not in this room"}</Text>
+          {activeRoom.status !== "LIVE" ? <Notice text="This room has ended. You can return to the rooms list." /> : !me ? <Button label={activeRoom.category === "CELEBRITY_LIVE" ? "Join live broadcast" : "Join as listener"} icon="enter-outline" loading={roomActionBusy} onPress={() => void joinRoom()} /> : isHost ? <Button label="End room" icon="stop-circle-outline" variant="danger" loading={roomActionBusy} onPress={() => void endRoom()} /> : <Button label="Leave room" icon="exit-outline" variant="outline" loading={roomActionBusy} onPress={() => void leaveRoom()} />}
+          </Card>
+          {activeRoom.provider === "LIVEKIT_LOCAL" && activeRoom.status === "LIVE" && me && session ? <LiveMediaRoom session={session} roomId={activeRoom.id} initialMode={activeRoomMediaMode} /> : activeRoom.provider === "LIVEKIT_LOCAL" && activeRoom.status === "LIVE" && !me ? <Notice text="Join as a listener to connect to this live room." /> : activeRoom.provider === "LOCAL_SIMULATION" && activeRoom.status === "LIVE" ? <Notice text="LOCAL SIMULATION · LiveKit is not configured for this room. No audio or video is transmitted." /> : activeRoom.status !== "LIVE" ? <Notice text="This room has ended. Live audio and video are disconnected." /> : null}
+        </>;
+      })()}
+      {session && activeRoom.category !== "CELEBRITY_LIVE" ? <RoomTriviaGame session={session} roomId={activeRoom.id} isHost={activeRoom.host.id === session.user.id} isMember={activeRoom.participants.some(participant => participant.user.id === session.user.id)} roomLive={activeRoom.status === "LIVE"} /> : null}
+      {session && activeRoom.category !== "CELEBRITY_LIVE" ? <RoomSpeakerRequests session={session} roomId={activeRoom.id} isHost={activeRoom.host.id === session.user.id} isListener={activeRoom.participants.some(participant => participant.user.id === session.user.id && participant.role === "LISTENER")} roomLive={activeRoom.status === "LIVE"} speakerCount={activeRoom.speakers.length} onRoomChange={() => void refreshRoom(activeRoom.id)} /> : null}
+      {session ? <RoomChat session={session} roomId={activeRoom.id} isMember={activeRoom.participants.some(participant => participant.user.id === session.user.id)} roomLive={activeRoom.status === "LIVE"} onReport={startReport} /> : null}
+      {session && activeRoom.category !== "CELEBRITY_LIVE" ? <RoomGifts session={session} roomId={activeRoom.id} participants={activeRoom.participants} isMember={activeRoom.participants.some(participant => participant.user.id === session.user.id)} roomLive={activeRoom.status === "LIVE"} /> : null}
+      <Button label="Refresh room" icon="refresh-outline" variant="outline" loading={roomsLoading} onPress={() => void refreshRoom(activeRoom.id)} />
+    </>}
+  </ScrollView>;
+
+  const chatScreen = <KeyboardAvoidingView style={s.chatRoot} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+    <View style={[s.chatHeader, { maxWidth }]}><Pressable accessibilityRole="button" accessibilityLabel="Back to Friends" onPress={() => setScreen("friends")} style={s.back}><Ionicons name="chevron-back" size={24} color={colors.textPrimary} /></Pressable><Avatar profile={activeConversation?.participant} size={42} /><View style={{ flex: 1 }}><Text style={s.profileName}>{activeConversation?.participant.nickname ?? "Friend"}</Text><Text style={s.small}>Private text chat</Text></View><Pressable accessibilityRole="button" accessibilityLabel="Report friend" onPress={() => startReport(activeConversation?.participant ?? null)} style={s.iconButton}><Ionicons name="flag-outline" size={19} color={colors.primaryButton} /></Pressable><Pressable accessibilityRole="button" accessibilityLabel="Block friend" disabled={!activeConversation} onPress={() => activeConversation && block(activeConversation.participant)} style={s.iconButton}><Ionicons name="ban-outline" size={19} color={colors.error} /></Pressable></View>
+    {chatError ? <View style={[s.chatError, { maxWidth }]}><Notice text={chatError} error /></View> : null}
+    <ScrollView style={s.chatScroll} contentContainerStyle={[s.chatMessages, { maxWidth }]} keyboardShouldPersistTaps="handled">
+      {chatHasMore ? <Button label="Load earlier messages" variant="outline" loading={chatLoading} onPress={() => activeConversation && void loadChatPage(activeConversation.id, chatPage + 1)} /> : null}
+      {chatLoading && chatMessages.length === 0 ? <Loading label="Loading messages…" /> : null}
+      {!chatLoading && chatMessages.length === 0 && !chatError ? <Card><Text style={s.sectionTitle}>No messages yet</Text><Text style={s.body}>Say hello when you’re ready.</Text></Card> : null}
+      {chatMessages.map(item => { const mine = item.senderId === session?.user.id; return <View key={item.id} accessibilityLabel={`${mine ? "You" : activeConversation?.participant.nickname ?? "Friend"}: ${item.body}`} style={[s.messageRow, mine && s.messageRowMine]}><View style={[s.messageBubble, mine ? s.messageMine : s.messageTheirs]}><Text style={[s.messageText, mine && s.messageTextMine]}>{item.body}</Text><Text style={[s.messageTime, mine && s.messageTimeMine]}>{new Date(item.createdAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</Text></View></View>; })}
+      {chatLoading && chatMessages.length > 0 ? <Loading label="Loading messages…" /> : null}
+    </ScrollView>
+    <View style={[s.chatComposer, { maxWidth }]}><TextInput accessibilityLabel="Message" accessibilityHint="Messages are sent to your accepted friend." multiline maxLength={2000} placeholder="Write a message…" placeholderTextColor={colors.textMuted} value={chatDraft} onChangeText={setChatDraft} style={s.chatInput} onSubmitEditing={() => void sendChatMessage()} returnKeyType="send" blurOnSubmit={false} /><Button label="Send" icon="send" disabled={!chatDraft.trim() || chatSending} loading={chatSending} onPress={() => void sendChatMessage()} /></View>
+  </KeyboardAvoidingView>;
+
+  const profileEdit = <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+    <ScrollView contentContainerStyle={[profileStyles.page, centered]} keyboardShouldPersistTaps="handled">
+      <View style={profileStyles.navigation}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Back to profile" onPress={closeProfileEdit} style={profileStyles.back}><Ionicons name="chevron-back" size={24} color={colors.textPrimary} /></Pressable>
+        <Text style={profileStyles.navigationTitle}>Edit profile</Text>
+        <View style={profileStyles.navigationSpacer} />
+      </View>
+      <View style={s.profileHead}><Avatar profile={session?.user} size={72} /><View style={profileStyles.identity}><Text style={profileStyles.name}>{session?.user.nickname}</Text><Text style={profileStyles.copy}>Your public profile details.</Text></View></View>
+      <Card style={profileStyles.detailsCard}>
+        <ProfilePhotoButton uri={avatarUrl} onPress={() => openProfilePhoto("edit-profile")} />
+        <Field label="Your name · private" value={fullName} onChangeText={setFullName} placeholder="First and last name" autoCapitalize="words" />
+        <Field label="Nickname · public" value={name} onChangeText={setName} placeholder="What should people call you?" autoCapitalize="words" />
+        <Field label="About me" value={bio} onChangeText={setBio} placeholder="Share a line about yourself" multiline />
+        <Text style={[s.small, { textAlign: "right" }]}>{bio.length}/500</Text>
+        {message ? <Notice text={message} error={error} /> : null}
+        <Button label="Save changes" icon="checkmark" onPress={() => void saveProfile()} loading={busy} disabled={!profileEditChanged || fullName.trim().length < 2 || fullName.trim().length > 120 || name.trim().length < 2 || name.trim().length > 32 || bio.trim().length > 500} />
+      </Card>
+      <Notice text="Your full name, phone number, and date of birth are private." />
+    </ScrollView>
+  </KeyboardAvoidingView>;
+
+  const savePresence = async (patch: Pick<ProfileUpdate, "presencePreference" | "presencePreferenceStartsAt" | "presencePreferenceExpiresAt">) => {
+    if (!session) return;
+    setPresenceSaving(true);
+    setPresenceError("");
+    try {
+      const user = await updateProfile(session, patch);
+      setSession(current => current ? { ...current, user } : current);
+      setPresenceSheetOpen(false);
+      notify("Presence updated.");
+    } catch (cause) {
+      setPresenceError(errorText(cause));
+    } finally {
+      setPresenceSaving(false);
+    }
+  };
+  const currentPresence = session?.user.presence ?? "UNKNOWN";
+  const currentPresenceColor = presenceColor(currentPresence);
+  const futureAwayStart = session?.user.presencePreference === "AWAY" && session.user.presencePreferenceStartsAt && new Date(session.user.presencePreferenceStartsAt).getTime() > Date.now();
+  const presenceSummary = futureAwayStart
+    ? `Away starts ${formatPresenceSchedule(session?.user.presencePreferenceStartsAt) ?? "later"}`
+    : currentPresence === "AVAILABLE" ? "You can receive enabled calls" : currentPresence === "BUSY" ? "Calls are paused while you’re in a call" : currentPresence === "DO_NOT_DISTURB" ? "Incoming calls are turned off" : currentPresence === "AWAY" ? `Away until ${formatPresenceSchedule(session?.user.presencePreferenceExpiresAt) ?? "your schedule ends"}` : currentPresence === "OFFLINE" ? "You won’t appear online or receive calls" : "Presence is unavailable";
+
+  const profile = <ScrollView contentContainerStyle={[profileStyles.page, centered]} showsVerticalScrollIndicator={false}>
+    <View style={profileStyles.navigation}>
+      <Pressable accessibilityRole="button" accessibilityLabel="Go back" onPress={goBackFromProfile} style={profileStyles.backButton}><Ionicons name="chevron-back" size={24} color={colors.textPrimary} /></Pressable>
+      <View style={profileStyles.logo}><UOkayLogo width={92} height={46} /></View>
+      <Pressable accessibilityRole="button" accessibilityLabel="Edit profile" onPress={() => openProfileRoute("editProfile")} style={profileStyles.settingsButton}><Ionicons name="create-outline" size={20} color={colors.primaryButton} /></Pressable>
+    </View>
+    <Pressable accessibilityRole="button" accessibilityLabel="Change profile photo" onPress={() => openProfilePhoto("profile")} style={referenceScreenStyles.profileHero}>
+      <View style={referenceScreenStyles.profileHeroAura} />
+      <View style={referenceScreenStyles.profilePhotoRing}><Avatar profile={session?.user} size={90} /></View>
+      <View style={profileStyles.identity}><Text numberOfLines={1} style={profileStyles.name}>{session?.user.nickname}</Text><Text style={profileStyles.copy}>Your UOkay profile</Text><View style={referenceScreenStyles.profileOnlineChip}><View style={[referenceScreenStyles.profileOnlineDot, { backgroundColor: currentPresenceColor }]} /><Text style={[profileStyles.onlineStatus, { color: currentPresenceColor }]}>{presenceLabel(currentPresence)}</Text></View></View>
+      <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
+    </Pressable>
+    <View style={referenceScreenStyles.profileStatsRow}>
+      <Pressable accessibilityRole="button" accessibilityLabel="Open UCoin balance" onPress={() => openProfileRoute("demoWallet")} style={referenceScreenStyles.profileMetric}><View style={referenceScreenStyles.profileMetricIcon}><Ionicons name="wallet-outline" size={17} color={colors.primaryButton} /></View><Text style={referenceScreenStyles.profileMetricValue}>{demoBalance === null ? balanceLoading ? "…" : "—" : demoBalance.toLocaleString()}</Text><Text style={referenceScreenStyles.profileMetricLabel}>UCoins</Text></Pressable>
+      <Pressable accessibilityRole="button" accessibilityLabel="Open friends" onPress={() => setScreen("friends")} style={referenceScreenStyles.profileMetric}><View style={referenceScreenStyles.profileMetricIcon}><Ionicons name="people-outline" size={17} color={colors.primaryButton} /></View><Text style={referenceScreenStyles.profileMetricValue}>{friendsOverview ? friendsOverview.friends.length : socialLoading ? "…" : "—"}</Text><Text style={referenceScreenStyles.profileMetricLabel}>Friends</Text></Pressable>
+      <Pressable accessibilityRole="button" accessibilityLabel="Edit language preferences" onPress={() => openProfileRoute("languages")} style={referenceScreenStyles.profileMetric}><View style={referenceScreenStyles.profileMetricIcon}><Ionicons name="globe-outline" size={17} color={colors.primaryButton} /></View><Text style={referenceScreenStyles.profileMetricValue}>{session?.user.languages.length ?? 0}</Text><Text style={referenceScreenStyles.profileMetricLabel}>Languages</Text></Pressable>
+    </View>
+    <Pressable accessibilityRole="button" accessibilityLabel={`Manage presence. Current status ${presenceLabel(currentPresence)}`} onPress={() => { setPresenceError(""); setPresenceSheetOpen(true); }} style={profileStyles.presenceCard}>
+      <View style={[profileStyles.presenceIcon, { backgroundColor: `${currentPresenceColor}1A` }]}><View style={[profileStyles.presenceDot, { backgroundColor: currentPresenceColor }]} /></View>
+      <View style={profileStyles.presenceCopy}><Text style={profileStyles.sectionTitle}>Presence</Text><Text numberOfLines={2} style={profileStyles.sectionCopy}>{presenceSummary}</Text></View>
+      <View style={[profileStyles.presenceManage, { borderColor: `${currentPresenceColor}55` }]}><Text style={[profileStyles.presenceManageText, { color: currentPresenceColor }]}>{presenceSaving ? "Saving…" : "Manage"}</Text><Ionicons name="chevron-forward" size={15} color={currentPresenceColor} /></View>
+    </Pressable>
+    <Card style={profileStyles.detailsCard}>
+      <View style={profileStyles.sectionHeader}><Text style={profileStyles.sectionTitle}>Account</Text></View>
+      <ProfileNavigationRow icon="person-outline" label="My Profile" summary="Photo, name and about me" onPress={() => openProfileRoute("editProfile")} />
+      <ProfileNavigationRow icon="mic-outline" label="Creator & Host" summary={hostLoading ? "Loading status…" : hostStatusUnavailable ? "Status unavailable" : hostApplication?.status ?? "Not applied"} onPress={() => openProfileRoute("creatorHost")} />
+      <ProfileNavigationRow icon="person-circle-outline" label="Gender" summary={session?.user.gender ? session.user.gender[0] + session.user.gender.slice(1).toLowerCase() : "Choose your gender"} onPress={() => openProfileRoute("gender")} />
+      <ProfileNavigationRow icon="compass-outline" label="Show me" summary={session?.user.discoveryPreference ?? "Choose who you’d like to meet"} onPress={() => openProfileRoute("showMe")} />
+      <ProfileNavigationRow icon="heart-outline" label="My Interests" summary={shortSummary(session?.user.interests ?? [])} onPress={() => openProfileRoute("interests")} />
+      <ProfileNavigationRow icon="globe-outline" label="Language Preference" summary={shortSummary(session?.user.languages ?? [])} onPress={() => openProfileRoute("languages")} />
+      <ProfileNavigationRow icon="call-outline" label="Call Preferences" summary={session?.user.audioCallsEnabled && session.user.videoCallsEnabled ? "Audio & Video" : session?.user.audioCallsEnabled ? "Audio Only" : session?.user.videoCallsEnabled ? "Video Only" : "Calls Off"} onPress={() => openProfileRoute("callAvailability")} />
+      <ProfileNavigationRow icon="heart-circle-outline" label="Matrimony" disabled />
+      <ProfileNavigationRow icon="settings-outline" label="Settings" onPress={() => openProfileRoute("accountSettings")} />
+      <ProfileNavigationRow icon="help-circle-outline" label="Help & Support" onPress={() => setScreen("about")} />
+      <ProfileNavigationRow icon="shield-checkmark-outline" label="Privacy & Safety" onPress={() => openProfileRoute("privacySafety")} />
+    </Card>
+    <Notice text="Your full name, phone number, and date of birth are private." />
+    {session ? <PresenceSettingsSheet visible={presenceSheetOpen} profile={session.user} saving={presenceSaving} error={presenceError} onClose={() => setPresenceSheetOpen(false)} onSave={savePresence} /> : null}
+  </ScrollView>;
+
+  const profilePhoto = session ? <ProfilePhotoManager
+    imageUri={avatarUrl}
+    fallbackImageUri={session.user.defaultAvatar?.assetKey}
+    displayName={session.user.nickname}
+    gender={session.user.gender}
+    saving={busy}
+    onClose={() => setScreen(photoReturnScreen)}
+    onChooseAvatar={() => openProfileRoute("chooseAvatar")}
+    onSavePhoto={async (imageDataUrl) => {
+      const user = await updateProfile(session, { avatarUrl: imageDataUrl });
+      setSession({ ...session, user });
+      setAvatarUrl(user.avatarUrl);
+    }}
+  /> : welcome;
+  const avatarSelectionPage = session ? <AvatarSelectionScreen
+    session={session}
+    profile={session.user as AuthenticatedUserProfile}
+    onClose={() => setScreen("photo")}
+    onUploadPhoto={() => setScreen("photo")}
+    onSaved={(updated) => {
+      setSession((current) => current ? { ...current, user: updated } : current);
+      setAvatarUrl(updated.avatarUrl); setScreen("profile");
+    }}
+  /> : welcome;
+
+  const profileSettingsView: Partial<Record<Screen, ProfileSettingsView>> = {
+    "gender-settings": "gender",
+    "discovery-settings": "discovery",
+    "language-settings": "languages",
+    "interest-settings": "interests",
+    "call-settings": "calls",
+  };
+  const profileSettingsPage = session && profileSettingsView[screen] ? <ProfileSettingsScreens
+    session={session}
+    currentProfile={session.user as AuthenticatedUserProfile}
+    initialScreen={profileSettingsView[screen] as Exclude<ProfileSettingsView, "menu">}
+    onClose={closeProfileChild}
+    onBack={closeProfileChild}
+    onSaved={(updated) => {
+      setSession((current) => current ? { ...current, user: updated } : current);
+      setFullName(updated.fullName ?? ""); setName(updated.nickname); setAvatarUrl(updated.avatarUrl); setBio(updated.bio ?? "");
+      setScreen("profile"); setMessage("");
+    }}
+  /> : welcome;
+  const walletPage = session ? <ScrollView contentContainerStyle={[s.page, centered]}><View style={profileStyles.navigation}><Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => setScreen(walletReturnScreen)} style={profileStyles.back}><Ionicons name="chevron-back" size={23} color={colors.textPrimary} /></Pressable><Text style={profileStyles.navigationTitle}>Demo Wallet</Text><View style={profileStyles.navigationSpacer} /></View><WalletPanel session={session} /></ScrollView> : welcome;
+  const hostPage = session ? <ScrollView contentContainerStyle={[s.page, centered]}><View style={profileStyles.navigation}><Pressable accessibilityRole="button" accessibilityLabel="Back to profile" onPress={closeProfileChild} style={profileStyles.back}><Ionicons name="chevron-back" size={23} color={colors.textPrimary} /></Pressable><Text style={profileStyles.navigationTitle}>Creator & Host</Text><View style={profileStyles.navigationSpacer} /></View><CreatorApplicationPanel session={session} onLiveStarted={openStartedCreatorLive} /></ScrollView> : welcome;
+
+  const personPage = <ScrollView contentContainerStyle={[s.page, centered]}><Pressable accessibilityRole="button" accessibilityLabel="Back to Connect" onPress={() => setScreen("discover")} style={s.back}><Ionicons name="chevron-back" size={24} color={colors.textPrimary} /></Pressable>{person ? <><View style={s.personHead}><Avatar profile={person} size={106} /><Text style={s.heading}>{person.nickname}</Text><Text style={person.presence === "AVAILABLE" ? s.online : person.presence === "BUSY" ? { color: colors.warning, fontSize: 12, fontWeight: "700" } : s.offline}>{profilePresenceCopy(person)}</Text></View><Card><Text style={s.eyebrow}>ABOUT</Text><Text style={s.body}>{person.bio || "Open to a friendly conversation."}</Text><View style={s.chips}>{[...person.languages, ...person.interests].map((x, i) => <Text key={`${x}${i}`} style={[s.chip, i >= person.languages.length && s.chipViolet]}>{x}</Text>)}</View></Card>{availableCallModes(person).length ? <View style={s.connectActions}>{availableCallModes(person).map(mode => <Pressable key={mode} accessibilityRole="button" disabled={busy} onPress={() => void callProfile(person, mode)} style={[mode === "AUDIO" ? s.connectModeAudio : s.connectModeVideo, busy && s.disabled]}><Ionicons name={mode === "AUDIO" ? "call-outline" : "videocam-outline"} size={17} color={colors.white} /><Text style={s.connectModeText}>{mode === "AUDIO" ? "Join Audio Call" : "Join Video Call"}</Text></Pressable>)}</View> : null}{friendsOverview?.friends.some(friend => friend.id === person.id) ? <Notice text="You're friends. Open Friends to start a private text conversation." /> : friendsOverview?.outgoing.some(request => request.user.id === person.id) ? <Notice text="Your friend request is pending." /> : <Button label="Add friend" icon="person-add-outline" variant="outline" onPress={() => void sendFriendRequest(person)} loading={busy} />}{person.presence === "BUSY" ? <Notice text="This person is busy and is not taking new calls." /> : null}<Button label="Report this person" icon="flag-outline" variant="outline" onPress={() => startReport(person)} /><Button label="Block this person" icon="ban-outline" variant="danger" onPress={() => block(person)} /></> : <Empty icon="person-outline" title="Profile unavailable" body="This suggestion is no longer available." action="Back to Connect" onPress={() => setScreen("discover")} />}</ScrollView>;
+
+  const incomingRinging = Boolean(call && callDirection === "INCOMING" && call.status === "RINGING");
+  const callPage = call?.status === "ENDED" && call.startedAt && call.participant && session
+    ? <CallFeedbackScreen session={session} call={call} onDone={() => setScreen("history")} onReport={() => startReport(call.participant)} onBlock={() => call.participant && block(call.participant)} />
+    : <ScrollView contentContainerStyle={[callStyles.page, centered]} showsVerticalScrollIndicator={false}>
+      {call ? <>
+        <View style={callStyles.header}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={call.status === "ACTIVE" ? "Return to Home" : incomingRinging ? "Decline incoming call" : "Cancel call request"}
+            onPress={() => call.status === "ACTIVE" ? setScreen("home") : void stopCall()}
+            style={callStyles.backButton}
+          ><Ionicons name={call.status === "ACTIVE" ? "chevron-back" : "close"} size={21} color={colors.textPrimary} /></Pressable>
+          <Text style={callStyles.headerTitle}>{call.status === "ACTIVE" ? "Connected" : incomingRinging ? "Incoming call" : "Calling"}</Text>
+          <View style={callStyles.secureTag}><Ionicons name="lock-closed" size={12} color={colors.textSecondary} /><Text style={callStyles.secureTagText}>PRIVATE</Text></View>
+        </View>
+        <View style={callStyles.stageBadge}>
+          <View style={[callStyles.stageDot, call.status === "ACTIVE" && callStyles.stageDotActive]} />
+          <Ionicons name={call.mode === "AUDIO" ? "call" : "videocam"} size={14} color={call.mode === "VIDEO" ? colors.secondary : colors.primaryButton} />
+          <Text style={callStyles.stageBadgeText}>{call.mode === "AUDIO" ? "AUDIO CALL" : "VIDEO CALL"}</Text>
+          <Text style={callStyles.stageDivider}>·</Text>
+          <Text style={callStyles.stageBadgeText}>{call.status === "ACTIVE" ? "CONNECTED" : incomingRinging ? "INCOMING" : "OUTGOING"}</Text>
+        </View>
+        <View style={callStyles.hero}>
+          <View style={callStyles.heroHaloOuter} />
+          <View style={callStyles.heroHaloInner} />
+          <View style={callStyles.avatarFrame}><Avatar profile={call.participant} size={118} /></View>
+          <View style={[callStyles.modeBadge, call.mode === "VIDEO" && callStyles.modeBadgeVideo]}>
+            <Ionicons name={call.mode === "AUDIO" ? "call" : "videocam"} size={18} color={colors.white} />
+          </View>
+        </View>
+        <View style={callStyles.identity}>
+          <Text numberOfLines={1} style={callStyles.name}>{incomingRinging ? `${call.participant?.nickname ?? "A UOkay member"} is calling` : call.participant?.nickname ?? "Finding someone to talk to"}</Text>
+          <Text style={callStyles.statusTitle}>{call.status === "QUEUED" ? "Connecting you…" : call.status === "RINGING" ? incomingRinging ? "Ready when you are" : "Ringing…" : "You’re connected"}</Text>
+          <Text style={callStyles.statusCopy}>{incomingRinging ? "Accept to start your private conversation." : call.status === "QUEUED" ? "We’re finding someone available for a conversation." : call.status === "RINGING" ? `Waiting for ${call.participant?.nickname ?? "them"} to answer.` : "Your call is private and only shared with the other participant."}</Text>
+        </View>
+        {call.status === "ACTIVE" && call.provider === "LIVEKIT_LOCAL" && session ? <View style={callStyles.media}><LiveMediaCall session={session} callId={call.id} mode={call.mode} /></View> : call.status === "ACTIVE" ? <Notice text="This call is using local signaling only. Start the local media service to enable audio and video." /> : null}
+        {incomingRinging ? <View style={callStyles.actions}>
+          <Pressable accessibilityRole="button" disabled={busy} onPress={() => void acceptIncomingCall()} style={[callStyles.primaryAction, call.mode === "VIDEO" && callStyles.primaryVideo, busy && s.disabled]}>
+            <Ionicons name={call.mode === "VIDEO" ? "videocam" : "call"} size={19} color={colors.white} /><Text style={callStyles.primaryActionText}>{call.mode === "VIDEO" ? "Accept video" : "Accept audio"}</Text>
+          </Pressable>
+          <Pressable accessibilityRole="button" disabled={busy} onPress={() => void stopCall()} style={[callStyles.secondaryAction, busy && s.disabled]}>
+            <Ionicons name="close" size={18} color={colors.error} /><Text style={callStyles.secondaryActionText}>Decline</Text>
+          </Pressable>
+        </View> : call.status === "ACTIVE" ? <View style={callStyles.actions}>
+          <Pressable accessibilityRole="button" disabled={busy} onPress={() => void stopCall()} style={[callStyles.endAction, busy && s.disabled]}>
+            <Ionicons name="call" size={18} color={colors.white} /><Text style={callStyles.primaryActionText}>End conversation</Text>
+          </Pressable>
+          <Button label="Report this person" icon="flag-outline" variant="outline" onPress={() => startReport(call.participant)} />
+        </View> : <Pressable accessibilityRole="button" accessibilityLabel="Cancel call request" disabled={busy} onPress={() => void stopCall()} style={[callStyles.cancelAction, busy && s.disabled]}>
+          <Ionicons name="close-circle-outline" size={19} color={colors.error} /><Text style={callStyles.cancelActionText}>{busy ? "Cancelling…" : "Cancel call"}</Text>
+        </Pressable>}
+        <Text style={callStyles.footerNote}>You can leave the call at any time.</Text>
+      </> : <Empty icon="call-outline" title="No active call" body="Start a call from Home or Connect." action="Go home" onPress={() => setScreen("home")} />}
+    </ScrollView>;
+
+  const reportPage = <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}><ScrollView contentContainerStyle={[s.page, centered]} keyboardShouldPersistTaps="handled"><Pressable accessibilityRole="button" onPress={() => setScreen(reportReturn)} style={s.back}><Ionicons name="chevron-back" size={24} color={colors.textPrimary} /></Pressable><Text style={s.eyebrow}>COMMUNITY SAFETY</Text><Text style={s.title}>Report a concern.</Text><Text style={s.body}>Choose the closest reason. Details are optional.</Text><Card><Text style={s.fieldLabel}>Reason</Text><View style={s.chips}>{(["HARASSMENT", "INAPPROPRIATE_CONTENT", "UNDERAGE", "SPAM", "OTHER"] as const).map(item => <Pressable accessibilityRole="radio" accessibilityState={{ checked: reportCategory === item }} key={item} onPress={() => setReportCategory(item)} style={[s.reasonChip, reportCategory === item && s.reasonSelected]}><Text style={s.reasonText}>{item.replaceAll("_", " ")}</Text></Pressable>)}</View><Field label="Details (optional)" value={reportDetails} onChangeText={setReportDetails} placeholder="What happened?" multiline />{message ? <Notice text={message} error={error} /> : null}<Button label="Submit report" icon="flag-outline" variant="danger" onPress={() => void sendReport()} loading={busy} /></Card></ScrollView></KeyboardAvoidingView>;
+
+  const settingsLabels = getSettingsCopy(languagePreferences.uiLanguage);
+  const settings = <ScrollView contentContainerStyle={[s.page, centered]}>
+    <View style={profileStyles.navigation}><Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => setScreen(settingsReturnScreen)} style={profileStyles.back}><Ionicons name="chevron-back" size={24} color={colors.textPrimary} /></Pressable><Text style={profileStyles.navigationTitle}>{settingsLabels.settings}</Text><View style={profileStyles.navigationSpacer} /></View>
+    <Text style={s.eyebrow}>{settingsLabels.yourAccount}</Text>
+    <Card><Text style={s.fieldLabel}>{settingsLabels.uiLanguage}</Text><View style={s.chips}>{UI_LANGUAGE_OPTIONS.map(option => <Pressable key={option.value} accessibilityRole="radio" accessibilityState={{ checked: languagePreferences.uiLanguage === option.value }} onPress={() => void changeUiLanguage(option.value)} style={[s.reasonChip, languagePreferences.uiLanguage === option.value && s.reasonSelected]}><Text style={s.reasonText}>{option.label}</Text></Pressable>)}</View><Text style={[s.small, { marginBottom: 14, marginTop: 8 }]}>{settingsLabels.languageScope}</Text><Text style={s.fieldLabel}>{settingsLabels.conversationLanguage}</Text><View style={[s.chips, { marginBottom: 12 }]}>{CONVERSATION_LANGUAGE_OPTIONS.map(option => <Pressable key={option} accessibilityRole="radio" accessibilityState={{ checked: languagePreferences.conversationLanguage === option }} disabled={busy || !session} onPress={() => void changeConversationLanguage(option)} style={[s.reasonChip, languagePreferences.conversationLanguage === option && s.reasonSelected, busy && { opacity: 0.6 }]}><Text style={s.reasonText}>{option}</Text></Pressable>)}</View>
+      <Pressable accessibilityRole="button" onPress={() => setScreen("privacy")} style={s.settingRow}><Ionicons name="shield-checkmark-outline" size={19} color={colors.primaryButton} /><Text style={{ flex: 1, color: colors.textPrimary, fontWeight: "600" }}>Privacy & Safety</Text><Ionicons name="chevron-forward" size={16} color={colors.textMuted} /></Pressable>
+      <Pressable accessibilityRole="button" onPress={() => setScreen("notifications")} style={s.settingRow}><Ionicons name="notifications-outline" size={19} color={colors.primaryButton} /><Text style={{ flex: 1, color: colors.textPrimary, fontWeight: "600" }}>{settingsLabels.notifications}</Text><Ionicons name="chevron-forward" size={16} color={colors.textMuted} /></Pressable>
+      <Pressable accessibilityRole="button" onPress={() => setScreen("blocked")} style={s.settingRow}><Ionicons name="ban-outline" size={19} color={colors.primaryButton} /><Text style={{ flex: 1, color: colors.textPrimary, fontWeight: "600" }}>{settingsLabels.blockedAccounts}</Text><Ionicons name="chevron-forward" size={16} color={colors.textMuted} /></Pressable>
+    </Card>
+    {message ? <Notice text={message} error={error} /> : null}
+    <Button label="Sign out" icon="log-out-outline" variant="outline" onPress={() => void logout()} loading={busy} />
+    <Text style={s.smallCentered}>UOkay 0.1 · Local development · Adults 18+</Text>
+  </ScrollView>;
+  const privacyPage = session ? <ScrollView contentContainerStyle={[s.page, centered]}>
+    <View style={profileStyles.navigation}><Pressable accessibilityRole="button" accessibilityLabel="Back to profile" onPress={closeProfileChild} style={profileStyles.back}><Ionicons name="chevron-back" size={24} color={colors.textPrimary} /></Pressable><Text style={profileStyles.navigationTitle}>Privacy & Safety</Text><View style={profileStyles.navigationSpacer} /></View>
+    <Text style={s.body}>Manage your private account data and safety tools.</Text>
+    <AccountPrivacy session={session} onDeleted={async () => { await clearSession(); setSession(null); setCall(null); setScreen("welcome"); setMessage("Your account and local data were deleted."); setError(false); }} />
+    <ProfileNavigationRow icon="ban-outline" label="Blocked accounts" onPress={() => setScreen("blocked")} />
+  </ScrollView> : welcome;
+
+  const notificationsPage = <ScrollView contentContainerStyle={[s.page, centered]}><Pressable accessibilityRole="button" onPress={() => setScreen("settings")} style={s.back}><Ionicons name="chevron-back" size={24} color={colors.textPrimary} /></Pressable><Text style={s.eyebrow}>YOUR ACCOUNT</Text><Text style={s.title}>Updates</Text><NotificationsInbox notifications={notifications} loading={notificationsLoading} updating={notificationsUpdating} error={notificationsError} onRefresh={() => void refreshNotifications()} onMarkRead={(id) => void markOneNotificationRead(id)} onMarkAllRead={() => void markAllNotificationsRead()} /><Notice text="In-app friend updates only. Push notifications are not configured in this local build." /></ScrollView>;
+
+  const blockedAccountsPage = <ScrollView contentContainerStyle={[s.page, centered]}><Pressable accessibilityRole="button" accessibilityLabel="Back to Settings" onPress={() => setScreen("settings")} style={s.back}><Ionicons name="chevron-back" size={24} color={colors.textPrimary} /></Pressable><Text style={s.eyebrow}>PRIVACY & SAFETY</Text><Text style={s.title}>Blocked accounts</Text>{message ? <Notice text={message} error={error} /> : null}<BlockedAccounts accounts={blockedAccounts} loading={blockedAccountsLoading} error={blockedAccountsError} unblockingId={blockedAccountsUpdatingId} onRefresh={() => void refreshBlockedAccounts()} onUnblock={(account) => void unblockAccount(account)} /></ScrollView>;
+
+  const page = ({ welcome, about, auth, verify, onboarding, home, discover, "creator-connect": session ? <CelebrityConnectScreen session={session} onBack={() => setScreen("home")} onJoinRoom={(roomId, mediaMode) => void openCreatorRoom(roomId, mediaMode)} onCall={(creator: CreatorDiscoveryProfile, mode) => void callProfile(creator, mode)} /> : welcome, friends: friendsPage, rooms: roomsPage, "room-category": roomCategoryPage, room: roomPage, games: <ConversationGames onBack={() => setScreen("home")} />, chat: chatScreen, history: historyPage, spin: spinPage, "spin-history": spinHistoryPage, "spin-rules": spinRulesPage, profile, "edit-profile": profileEdit, photo: profilePhoto, "gender-settings": profileSettingsPage, "discovery-settings": profileSettingsPage, "language-settings": profileSettingsPage, "interest-settings": profileSettingsPage, "call-settings": profileSettingsPage, "avatar-selection": avatarSelectionPage, wallet: walletPage, host: hostPage, privacy: privacyPage, person: personPage, call: callPage, report: reportPage, settings, notifications: notificationsPage, blocked: blockedAccountsPage } as const)[screen];
+  const activeTabKey: Tab = screen === "creator-connect" || screen === "profile" ? "friends" : screen as Tab;
+  const showTabBar = tabs.some(tab => tab.key === screen) || screen === "creator-connect" || screen === "profile";
+  const tabBar = session && showTabBar ? <View style={[s.tabs, wide && s.rail]}>{wide ? <View style={{ paddingHorizontal: 12, paddingBottom: 22 }}><Brand /></View> : null}{tabs.map(tab => <Pressable key={tab.key} accessibilityRole="tab" accessibilityState={{ selected: activeTabKey === tab.key }} onPress={() => { setScreen(tab.key); setMessage(""); }} style={[s.tab, wide && s.tabWide, activeTabKey === tab.key && s.tabActive]}><Ionicons name={tab.icon} size={21} color={activeTabKey === tab.key ? colors.primaryButton : colors.textMuted} /><Text style={[s.tabLabel, activeTabKey === tab.key && s.tabLabelActive]}>{tab.label}</Text></Pressable>)}</View> : null;
+
+  return <LanguageProvider language={languagePreferences.uiLanguage}><SafeAreaProvider>{!bootComplete ? <SplashScreenView onVisible={onSplashVisible} /> : <SafeAreaView
+    style={[s.root, screen === "welcome" && s.welcomeRoot, screen === "auth" && s.authRoot, screen === "about" && s.aboutRoot]}
+    onTouchStart={(event) => { const { pageX, pageY } = event.nativeEvent; profileSwipeStartRef.current = { x: pageX, y: pageY }; }}
+    onTouchEnd={(event) => {
+      const start = profileSwipeStartRef.current; profileSwipeStartRef.current = null;
+      const { pageX, pageY } = event.nativeEvent;
+      if (!start || (screen !== "profile" && !PROFILE_CHILD_ROUTES.includes(screen as typeof PROFILE_CHILD_ROUTES[number])) || start.x > 24 || pageX - start.x < 90 || Math.abs(pageY - start.y) > 60) return;
+      if (screen === "profile") goBackFromProfile();
+      else if (screen === "avatar-selection") setScreen("photo");
+      else if (screen === "photo") setScreen(photoReturnScreen);
+      else if (screen === "edit-profile") editProfileBackRef.current();
+      else if (screen === "notifications" || screen === "blocked") setScreen("settings");
+      else if (screen === "settings") setScreen(settingsReturnScreen);
+      else if (screen === "wallet") setScreen(walletReturnScreen);
+      else closeProfileChild();
+    }}
+  ><StatusBar style="dark" />{session && wide && tabBar ? <View style={s.wideShell}>{tabBar}<View style={s.wideContent}>{page}</View></View> : <View style={{ flex: 1 }}>{page}{!wide && tabBar}</View>}<LegalDocumentSheet visible={legalDocument !== null} document={legalDocument ?? "terms"} onClose={() => setLegalDocument(null)} /><Modal visible={randomSheetOpen} transparent animationType="slide" onRequestClose={() => setRandomSheetOpen(false)}><View style={s.sheetOverlay}><Pressable accessibilityRole="button" accessibilityLabel="Close call type selector" onPress={() => setRandomSheetOpen(false)} style={StyleSheet.absoluteFill} /><View accessibilityViewIsModal style={s.callTypeSheet}><View style={s.sheetHandle} /><Text style={s.sheetTitle}>Select call type</Text><Text style={s.sheetCopy}>Choose an enabled call type. Matching checks the other person’s availability.</Text>{randomCallModes.map(mode => <Pressable key={mode} accessibilityRole="button" onPress={() => { setRandomSheetOpen(false); void match(mode); }} style={[s.sheetCallAction, mode === "AUDIO" ? s.sheetAudio : s.sheetVideo]}><Ionicons name={mode === "AUDIO" ? "call-outline" : "videocam-outline"} size={20} color={colors.white} /><Text style={s.sheetActionText}>Join {mode === "AUDIO" ? "Audio" : "Video"} Call</Text></Pressable>)}{randomCallModes.length === 0 ? <View style={s.sheetUnavailable}><Text style={s.sheetCopy}>Calls are off in your preferences.</Text><Pressable accessibilityRole="button" onPress={() => { setRandomSheetOpen(false); openProfileRoute("callAvailability"); }} style={s.sheetCancel}><Text style={s.sheetCancelText}>Open Call Settings</Text></Pressable></View> : null}<Pressable accessibilityRole="button" onPress={() => setRandomSheetOpen(false)} style={s.sheetCancel}><Text style={s.sheetCancelText}>Cancel</Text></Pressable></View></View></Modal></SafeAreaView>}</SafeAreaProvider></LanguageProvider>;
+}
+
+function Loading({ label }: { label: string }) { return <View style={s.loading}><ActivityIndicator color={colors.primaryButton} /><Text style={s.small}>{label}</Text></View>; }
+function Empty({ icon, title, body, action, onPress }: { icon: keyof typeof Ionicons.glyphMap; title: string; body: string; action: string; onPress: () => void }) { return <Card><Ionicons name={icon} size={25} color={colors.primaryButton} /><Text style={s.sectionTitle}>{title}</Text><Text style={s.body}>{body}</Text><Button label={action} variant="outline" onPress={onPress} /></Card>; }
+function RecentCallRow({ call, onAddFriend, onViewProfile, alreadyFriend, requestPending, busy, onCall }: { call: CallHistoryItem; onAddFriend?: () => void; onViewProfile?: () => void; alreadyFriend: boolean; requestPending: boolean; busy: boolean; onCall?: (mode: CallMode) => void }) {
+  const participant = call.participant;
+  const modes = participant ? availableCallModes(participant) : [];
+  const date = new Date(call.createdAt);
+  const time = Number.isNaN(date.getTime()) ? "Time unavailable" : date.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  const languages = participant?.languages.slice(0, 2).join(" · ") || "Language not listed";
+  return <View style={s.recentCallRow}>
+    <Pressable accessibilityRole="button" accessibilityLabel={participant ? `View ${participant.nickname}'s profile` : "Call participant unavailable"} disabled={!onViewProfile} onPress={onViewProfile} style={s.recentCallProfile}>
+      <Avatar profile={participant} size={52} />
+      <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
+        <Text numberOfLines={1} style={s.recentCallName}>{participant?.nickname ?? "UOkay member"}</Text>
+        <View style={s.recentCallMeta}><Text numberOfLines={1} style={s.recentCallLanguage}>{languages}</Text><Ionicons name={call.mode === "AUDIO" ? "call" : "videocam"} size={14} color={colors.textMuted} /><Text numberOfLines={1} style={s.recentCallTime}>{time}</Text></View>
+      </View>
+    </Pressable>
+    {participant && !alreadyFriend && !requestPending ? <Pressable accessibilityRole="button" accessibilityLabel={`Add ${participant.nickname} as a friend`} disabled={busy} onPress={onAddFriend} style={[s.addFriendAction, busy && s.disabled]}><Ionicons name="add-circle" size={22} color={colors.primary} /></Pressable> : <View style={s.recentFriendState}><Text style={s.recentFriendStateText}>{alreadyFriend ? "Friends" : "Sent"}</Text></View>}
+    {modes.length ? <View style={s.recentOnlineActions}>{modes.map(mode => <Pressable key={mode} accessibilityRole="button" accessibilityLabel={`${mode === "AUDIO" ? "Start audio call" : "Start video call"} with ${participant?.nickname ?? "participant"}`} disabled={busy || !onCall} onPress={() => onCall?.(mode)} style={[s.recentModeAction, busy && s.disabled]}><Ionicons name={mode === "AUDIO" ? "call" : "videocam"} size={13} color={colors.primary} /><Text style={s.recentModeLabel}>{mode === "AUDIO" ? "Audio" : "Video"}</Text></Pressable>)}</View> : <Text style={[s.offlineBadge, participant?.presence === "BUSY" && { color: colors.warning }]}>{participant ? profilePresenceCopy(participant) : "Offline"}</Text>}
+  </View>;
+}
+
+const presenceStyles = StyleSheet.create({ busyDot: { backgroundColor: colors.warning } });
+
+const homeHeaderStyles = StyleSheet.create({
+  sideSlot: { alignItems: "flex-start", justifyContent: "center", minWidth: 0 },
+  rightSlot: { alignItems: "flex-end" },
+  logoSlot: { flex: 1, minWidth: 0, alignItems: "center", justifyContent: "center" },
+  avatarRim: { width: 54, height: 54, alignItems: "center", justifyContent: "center", borderRadius: 27, padding: 2, backgroundColor: colors.pinkSurface },
+  actions: { flexDirection: "row", alignItems: "center", gap: 16 },
+  compactActions: { gap: 14 },
+  coinsPill: { minHeight: 36, flexDirection: "row", alignItems: "center", gap: 3, paddingLeft: 7, paddingRight: 4, borderRadius: 19, backgroundColor: colors.pinkSurface },
+  compactCoinsPill: { minHeight: 36, gap: 4, paddingLeft: 5, paddingRight: 4, backgroundColor: colors.pinkSurface },
+  balanceValue: { minHeight: 34, flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 2 },
+  compactBalanceValue: { minHeight: 34, gap: 3, paddingHorizontal: 0 },
+  compactBalanceAmount: { fontSize: 11 },
+  addCoinsButton: { width: 26, height: 26, alignItems: "center", justifyContent: "center", borderRadius: 13, backgroundColor: colors.primary },
+  compactAddCoinsButton: { width: 26, height: 26, borderRadius: 13 },
+  settings: { width: 46, height: 46, alignItems: "center", justifyContent: "center", borderRadius: 23, borderWidth: 1, borderColor: colors.pinkSurface, backgroundColor: colors.white },
+  compactSettings: { width: 38, height: 38, borderRadius: 19, borderWidth: 1 },
+});
+
+const homeCarouselStyles = StyleSheet.create({
+  list: { width: "100%", flexGrow: 0, flexShrink: 0, alignSelf: "stretch" },
+  content: { alignItems: "center", paddingVertical: 4 },
+  dots: { minHeight: 14, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 7 },
+  dot: { width: 6, height: 6, borderRadius: 4, backgroundColor: colors.textMuted },
+  activeDot: { width: 17, height: 7, borderRadius: 4, backgroundColor: colors.primary },
+});
+
+const homeSpinStyles = StyleSheet.create({
+  actionButton: { backgroundColor: colors.primary },
+  rewardArt: { width: 74, height: 64, alignItems: "center", justifyContent: "center" },
+  compactRewardArt: { width: 48, height: 46 },
+});
+
+const homeRoomStyles = StyleSheet.create({
+  carousel: { alignItems: "flex-start", gap: 10, paddingVertical: 2, paddingRight: 4 },
+  card: { width: 120, height: 164, overflow: "hidden", borderRadius: 18, backgroundColor: colors.white, borderWidth: 1, borderColor: colors.border },
+  artwork: { width: "100%", height: 105 },
+  titlePanel: { flex: 1, alignItems: "center", justifyContent: "center", paddingHorizontal: 6, paddingVertical: 5 },
+  title: { width: "100%", color: colors.textPrimary, fontSize: 14, lineHeight: 17, fontWeight: "800", textAlign: "center" },
+});
+
+const homeCreatorStyles = StyleSheet.create({
+  carousel: { alignItems: "flex-start", gap: 11, paddingTop: 2, paddingBottom: 3, paddingRight: 3 },
+  card: { width: 190, minHeight: 76, flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 8, padding: 9, borderRadius: 16, backgroundColor: colors.white, borderWidth: 1, borderColor: colors.border, elevation: 2 },
+  creatorIdentity: { width: "100%", flexDirection: "row", alignItems: "center", gap: 8 },
+  creatorCopy: { flex: 1, minWidth: 0, gap: 2 },
+  creatorName: { color: colors.textPrimary, fontSize: 13, fontWeight: "800" },
+  creatorOnline: { color: colors.success, fontSize: 10, fontWeight: "700" },
+  creatorStatus: { color: colors.textMuted, fontSize: 10, fontWeight: "700" },
+  sampleTag: { color: colors.textMuted, fontSize: 10, fontWeight: "600" },
+  creatorAction: { marginLeft: "auto", color: colors.primary, fontSize: 11, fontWeight: "800" },
+});
+
+const homeCallStyles = StyleSheet.create({
+  returnCall: { minHeight: 42, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8, paddingHorizontal: 13, borderRadius: 14, backgroundColor: colors.primaryButton },
+  returnCallText: { flex: 1, color: colors.white, fontSize: 13, fontWeight: "800" },
+  callRecovery: { minHeight: 38, flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 11, borderRadius: 12, backgroundColor: colors.blueSurface },
+});
+
+const homeCardStyles = StyleSheet.create({
+  card: { overflow: "hidden", borderRadius: 20, borderWidth: 1.5, borderColor: colors.border, backgroundColor: colors.white, shadowColor: colors.primary, shadowOffset: { width: 0, height: 5 }, shadowRadius: 15, elevation: 4 },
+  portrait: { width: "100%", height: 100, overflow: "hidden", alignItems: "center", justifyContent: "center", backgroundColor: colors.pinkSurface, borderTopLeftRadius: 18, borderTopRightRadius: 18 },
+  portraitImage: { position: "absolute", left: 0, top: 0 },
+  statusPill: { position: "absolute", right: 8, top: 8, minHeight: 24, flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 8, borderRadius: 12 },
+  statusOnline: { backgroundColor: colors.successSurface },
+  statusBusy: { backgroundColor: colors.busySurface },
+  statusOffline: { backgroundColor: colors.offlineSurface },
+  statusDot: { width: 7, height: 7, borderRadius: 4 },
+  statusDotOnline: { backgroundColor: colors.success },
+  statusDotBusy: { backgroundColor: colors.warning },
+  statusDotOffline: { backgroundColor: colors.offlineStatus },
+  statusText: { color: colors.textPrimary, fontSize: 9, fontWeight: "800" },
+  details: { gap: 4, paddingHorizontal: 10, paddingTop: 6, paddingBottom: 8 },
+  identity: { minWidth: 0, gap: 3 },
+  name: { color: colors.textPrimary, fontSize: 15, lineHeight: 20, fontWeight: "800" },
+  metaRow: { minWidth: 0, flexDirection: "row", alignItems: "center", gap: 4 },
+  languages: { flex: 1, minWidth: 0, color: colors.textSecondary, fontSize: 12, lineHeight: 17 },
+  locationUnavailable: { color: colors.textMuted },
+  actions: { minHeight: 44, flexDirection: "row", alignItems: "stretch", gap: 6 },
+  callButton: { flex: 1, minWidth: 0, minHeight: 44, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 4, paddingHorizontal: 5, borderRadius: 12 },
+  singleAction: { width: "100%" },
+  audioButton: { backgroundColor: colors.primary },
+  videoButton: { backgroundColor: colors.secondary },
+  callLabel: { color: colors.white, fontSize: 12, fontWeight: "800" },
+  viewProfile: { flex: 1, minHeight: 44, flexDirection: "row", alignItems: "center", justifyContent: "center", borderRadius: 12, backgroundColor: colors.offlineSurface },
+  viewProfileText: { color: colors.textSecondary, fontSize: 12, fontWeight: "800" },
+  disabled: { opacity: 0.65 },
+});
+
+const referenceScreenStyles = StyleSheet.create({
+  connectTopbar: { width: "100%", minHeight: 48, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 },
+  connectTopAction: { width: 38, height: 38, alignItems: "center", justifyContent: "center", borderRadius: 13, backgroundColor: colors.white, borderWidth: 1, borderColor: colors.border },
+  connectTopLogo: { flex: 1, alignItems: "center", justifyContent: "center" },
+  groupPage: { flexGrow: 1, paddingHorizontal: 16, paddingTop: 8, paddingBottom: 24, gap: 12 },
+  groupAddButton: { width: 38, height: 38, alignItems: "center", justifyContent: "center", borderRadius: 14, backgroundColor: colors.primaryButton },
+  groupHero: { minHeight: 98, flexDirection: "row", alignItems: "center", gap: 14, padding: 16, borderRadius: 20, backgroundColor: colors.accent },
+  groupHeroCopy: { flex: 1, gap: 5 },
+  groupHeroTitle: { color: colors.white, fontSize: 18, lineHeight: 23, fontWeight: "900" },
+  groupHeroSubtitle: { color: colors.white, fontSize: 11, lineHeight: 15, opacity: 0.92 },
+  groupHeroMic: { width: 55, height: 55, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 1, borderRadius: 17, backgroundColor: colors.primaryButton },
+  groupSectionTitle: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8, marginTop: 3 },
+  groupFilters: { flexDirection: "row", gap: 7, paddingRight: 10 },
+  groupCreateCard: { gap: 10 },
+  groupEmpty: { alignItems: "center", gap: 9, padding: 23, borderRadius: 19, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white },
+  groupEmptyIcon: { width: 56, height: 56, alignItems: "center", justifyContent: "center", borderRadius: 18, backgroundColor: colors.pinkSurface },
+  groupRoomCard: { minHeight: 124, flexDirection: "row", overflow: "hidden", borderRadius: 18, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white, elevation: 2 },
+  groupRoomArtwork: { width: 88, alignItems: "center", justifyContent: "center" },
+  groupRoomArtworkIcon: { width: 48, height: 48, alignItems: "center", justifyContent: "center", borderRadius: 17, backgroundColor: colors.white },
+  groupRoomContent: { flex: 1, minWidth: 0, justifyContent: "space-between", gap: 6, padding: 11 },
+  groupRoomHead: { flexDirection: "row", alignItems: "flex-start", gap: 8 },
+  groupRoomLanguage: { color: colors.textMuted, fontSize: 10, marginTop: 2 },
+  groupLiveBadge: { overflow: "hidden", color: colors.success, backgroundColor: colors.successSurface, paddingHorizontal: 8, paddingVertical: 4, borderRadius: 20, fontSize: 9, fontWeight: "900" },
+  groupRoomMeta: { color: colors.textSecondary, fontSize: 10, lineHeight: 14 },
+  groupRoomFooter: { minHeight: 30, flexDirection: "row", alignItems: "center", gap: 6 },
+  groupRoomAvatars: { flexDirection: "row", alignItems: "center", gap: 3 },
+  groupProvider: { flex: 1, color: colors.textMuted, fontSize: 9 },
+  groupJoin: { minHeight: 30, justifyContent: "center", paddingHorizontal: 9, borderRadius: 11, backgroundColor: colors.primaryButton },
+  groupJoinText: { color: colors.white, fontSize: 10, fontWeight: "800" },
+  profileHero: { minHeight: 126, flexDirection: "row", alignItems: "center", gap: 13, overflow: "hidden", padding: 14, borderRadius: 22, backgroundColor: colors.pinkSurface },
+  profileHeroAura: { position: "absolute", right: -32, top: -60, width: 185, height: 185, borderRadius: 100, backgroundColor: colors.white, opacity: 0.45 },
+  profilePhotoRing: { width: 98, height: 98, alignItems: "center", justifyContent: "center", borderRadius: 50, backgroundColor: colors.white, borderWidth: 2, borderColor: colors.primary },
+  profileOnlineChip: { alignSelf: "flex-start", flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 9, paddingVertical: 5, borderRadius: 20, backgroundColor: colors.white },
+  profileOnlineDot: { width: 7, height: 7, borderRadius: 4 },
+  profileStatsRow: { flexDirection: "row", gap: 8 },
+  profileMetric: { flex: 1, minWidth: 0, minHeight: 91, alignItems: "center", justifyContent: "center", gap: 3, paddingHorizontal: 5, paddingVertical: 9, borderRadius: 16, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white },
+  profileMetricIcon: { width: 28, height: 28, alignItems: "center", justifyContent: "center", borderRadius: 10, backgroundColor: colors.pinkSurface },
+  profileMetricValue: { color: colors.textPrimary, fontSize: 14, fontWeight: "900" },
+  profileMetricLabel: { color: colors.textSecondary, fontSize: 10, fontWeight: "700" },
+});
+
+const callStyles = StyleSheet.create({
+  page: { flexGrow: 1, width: "100%", alignItems: "center", paddingHorizontal: 22, paddingTop: 12, paddingBottom: 30, gap: 18, backgroundColor: colors.background },
+  header: { width: "100%", maxWidth: 520, minHeight: 48, flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  backButton: { width: 42, height: 42, alignItems: "center", justifyContent: "center", borderRadius: 21, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white },
+  headerTitle: { color: colors.textPrimary, fontSize: 15, fontWeight: "800" },
+  secureTag: { flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 9, paddingVertical: 7, borderRadius: 20, backgroundColor: colors.white, borderWidth: 1, borderColor: colors.border },
+  secureTagText: { color: colors.textSecondary, fontSize: 8, fontWeight: "900", letterSpacing: 0.65 },
+  stageBadge: { flexDirection: "row", alignItems: "center", gap: 7, paddingHorizontal: 14, paddingVertical: 9, borderRadius: 24, borderWidth: 1, borderColor: "#F6D5E7", backgroundColor: colors.pinkSurface },
+  stageDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: colors.primary },
+  stageDotActive: { backgroundColor: colors.success },
+  stageBadgeText: { color: colors.primaryButton, fontSize: 9, fontWeight: "900", letterSpacing: 0.65 },
+  stageDivider: { color: colors.textMuted, fontSize: 13 },
+  hero: { width: 276, height: 276, alignItems: "center", justifyContent: "center", marginTop: 3 },
+  heroHaloOuter: { position: "absolute", width: 276, height: 276, borderRadius: 138, backgroundColor: colors.pinkSurface },
+  heroHaloInner: { position: "absolute", width: 222, height: 222, borderRadius: 111, borderWidth: 1, borderColor: "#F4C9DE", backgroundColor: "#FFF7FB" },
+  avatarFrame: { width: 138, height: 138, alignItems: "center", justifyContent: "center", borderRadius: 70, borderWidth: 5, borderColor: colors.white, backgroundColor: colors.white, shadowColor: colors.primaryButton, shadowOpacity: 0.12, shadowRadius: 18, shadowOffset: { width: 0, height: 7 }, elevation: 4 },
+  modeBadge: { position: "absolute", right: 57, top: 54, width: 43, height: 43, alignItems: "center", justifyContent: "center", borderRadius: 22, borderWidth: 3, borderColor: colors.white, backgroundColor: colors.primaryButton },
+  modeBadgeVideo: { backgroundColor: colors.secondary },
+  identity: { width: "100%", maxWidth: 480, alignItems: "center", gap: 7 },
+  name: { maxWidth: "100%", color: colors.textPrimary, fontSize: 27, fontWeight: "800", letterSpacing: -0.5, textAlign: "center" },
+  statusTitle: { color: colors.primaryButton, fontSize: 17, fontWeight: "800", textAlign: "center" },
+  statusCopy: { maxWidth: 340, color: colors.textSecondary, fontSize: 13, lineHeight: 19, textAlign: "center" },
+  media: { width: "100%", maxWidth: 520, padding: 15, borderRadius: 22, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white },
+  actions: { width: "100%", maxWidth: 460, gap: 10, marginTop: 3 },
+  primaryAction: { width: "100%", minHeight: 54, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 9, borderRadius: 17, backgroundColor: colors.primaryButton, shadowColor: colors.primaryButton, shadowOpacity: 0.16, shadowRadius: 12, shadowOffset: { width: 0, height: 5 }, elevation: 3 },
+  primaryVideo: { backgroundColor: colors.secondary, shadowColor: colors.secondary },
+  primaryActionText: { color: colors.white, fontSize: 15, fontWeight: "800" },
+  secondaryAction: { width: "100%", minHeight: 50, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, borderRadius: 16, borderWidth: 1, borderColor: colors.errorBorder, backgroundColor: colors.white },
+  secondaryActionText: { color: colors.error, fontSize: 14, fontWeight: "800" },
+  cancelAction: { width: "100%", maxWidth: 460, minHeight: 52, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, marginTop: 4, borderRadius: 16, borderWidth: 1, borderColor: colors.errorBorder, backgroundColor: "#FFF7F7" },
+  cancelActionText: { color: colors.error, fontSize: 14, fontWeight: "800" },
+  endAction: { width: "100%", minHeight: 54, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 9, borderRadius: 17, backgroundColor: colors.error },
+  footerNote: { color: colors.textMuted, fontSize: 11, textAlign: "center" },
+});
+
+const s = StyleSheet.create({
+  sheetUnavailable: { alignItems: "center", gap: 6, paddingVertical: 4 },
+  sheetOverlay: { flex: 1, justifyContent: "flex-end", backgroundColor: colors.scrim }, callTypeSheet: { width: "100%", alignItems: "center", gap: 12, paddingHorizontal: 22, paddingTop: 12, paddingBottom: 30, borderTopLeftRadius: 25, borderTopRightRadius: 25, backgroundColor: colors.white }, sheetHandle: { width: 40, height: 4, borderRadius: 3, backgroundColor: colors.border, marginBottom: 4 }, sheetTitle: { color: colors.textPrimary, fontSize: 20, fontWeight: "800" }, sheetCopy: { color: colors.textSecondary, fontSize: 13, textAlign: "center", marginBottom: 4 }, sheetCallAction: { width: "100%", minHeight: 52, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 10, borderRadius: 16 }, sheetAudio: { backgroundColor: colors.primaryButton }, sheetVideo: { backgroundColor: colors.secondary }, sheetActionText: { color: colors.white, fontSize: 14, fontWeight: "800" }, sheetCancel: { minHeight: 44, alignItems: "center", justifyContent: "center", paddingHorizontal: 22 }, sheetCancelText: { color: colors.textSecondary, fontSize: 14, fontWeight: "700" },
+  root: { flex: 1, backgroundColor: colors.surface }, aboutRoot: { backgroundColor: colors.background }, welcomeRoot: { backgroundColor: colors.background }, authRoot: { backgroundColor: colors.background }, wideShell: { flex: 1, flexDirection: "row" }, wideContent: { flex: 1, alignItems: "center" },
+  brand: { minWidth: 62, height: 48, flexDirection: "row", alignItems: "center" },
+  welcomeScroll: { flexGrow: 1, backgroundColor: colors.background, paddingHorizontal: 18, paddingTop: 12, paddingBottom: 22 }, eyebrow: { color: colors.primary, fontSize: 10, fontWeight: "800", letterSpacing: 1.25, marginBottom: 8 }, heading: { color: colors.textPrimary, fontSize: 23, fontWeight: "700" }, body: { color: colors.textMuted, fontSize: 14, lineHeight: 21 }, small: { color: colors.textMuted, fontSize: 12, lineHeight: 17 }, privacyText: { color: colors.textMuted, fontSize: 12, fontWeight: "600" },
+  onboardingForm: { paddingTop: 20, paddingBottom: 36, gap: 14 }, onboardingCard: { gap: 16 }, onboardingLogout: { alignSelf: "center", paddingHorizontal: 16, paddingVertical: 10 }, profilePhotoPicker: { minHeight: 68, flexDirection: "row", alignItems: "center", gap: 12, borderWidth: 1, borderColor: colors.border, borderRadius: 16, backgroundColor: colors.white, padding: 9 }, profilePhotoPreview: { width: 52, height: 52, alignItems: "center", justifyContent: "center", overflow: "hidden", borderRadius: 26, backgroundColor: colors.pinkSurface }, profilePhotoImage: { width: 52, height: 52, borderRadius: 26 }, profilePhotoTitle: { color: colors.textPrimary, fontSize: 13, fontWeight: "800" },
+  homePage: { paddingHorizontal: 18, paddingTop: 12, paddingBottom: 24, gap: 13 }, homeTopbar: { position: "relative", width: "100%", flexDirection: "row", alignItems: "center", gap: 7 }, homeIdentity: { width: 54, alignItems: "flex-start" }, homeLogoWrap: { position: "absolute", left: 0, right: 0, alignItems: "center", justifyContent: "center" }, balancePill: { minHeight: 40, flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 7, borderRadius: 13, backgroundColor: colors.white }, balanceAmount: { color: colors.textPrimary, fontSize: 12, fontWeight: "800" }, balanceCaption: { color: colors.textMuted, fontSize: 7, fontWeight: "800", letterSpacing: 0.35 }, spinBanner: { width: "100%", minHeight: 82, flexDirection: "row", alignItems: "center", gap: 9, paddingHorizontal: 12, paddingVertical: 10, borderRadius: 18, backgroundColor: colors.pinkSurface }, spinBannerWheel: { width: 58, height: 58, alignItems: "center", justifyContent: "center", borderRadius: 29, backgroundColor: colors.white }, spinBannerCopy: { flex: 1, minWidth: 0, gap: 3 }, spinBannerTitle: { color: colors.textPrimary, fontSize: 16, fontWeight: "800" }, spinBannerActionButton: { minHeight: 44, alignItems: "center", justifyContent: "center", paddingHorizontal: 14, borderRadius: 14, backgroundColor: colors.primaryButton }, spinBannerAction: { color: colors.white, fontSize: 12, fontWeight: "900" },
+  homeHero: { width: "100%", overflow: "hidden", borderRadius: 26, backgroundColor: colors.pinkSurface, borderWidth: 1, borderColor: colors.border, padding: 20, gap: 9 }, heroBubble: { position: "absolute", right: -40, top: 28, width: 175, height: 175, borderRadius: 90, backgroundColor: colors.pinkSurface }, homeHeroEyebrow: { color: colors.primaryPressed, fontSize: 9, fontWeight: "800", letterSpacing: 1.1 }, homeHeroTitle: { color: colors.textPrimary, fontSize: 26, lineHeight: 31, fontWeight: "800", letterSpacing: -0.45 }, homeHeroBody: { color: colors.textSecondary, fontSize: 13, lineHeight: 18 }, modeButtons: { flexDirection: "column", gap: 8, marginTop: 7 }, modeButton: { width: "100%", minHeight: 56, flexDirection: "row", justifyContent: "flex-start", alignItems: "center", gap: 11, borderRadius: 16, paddingHorizontal: 12, paddingVertical: 9 }, modeAudio: { backgroundColor: colors.white, borderWidth: 1, borderColor: colors.border }, modeVideo: { backgroundColor: colors.white, borderWidth: 1, borderColor: colors.inputBorder }, modeIconBubble: { width: 34, height: 34, borderRadius: 12, alignItems: "center", justifyContent: "center", backgroundColor: colors.pinkSurface }, modeButtonText: { color: colors.textPrimary, fontSize: 12, fontWeight: "800" }, modeButtonHint: { color: colors.textSecondary, fontSize: 9, lineHeight: 13 },
+  sectionHeading: { width: "100%", flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12 }, textAction: { minHeight: 40, flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 8 }, textActionLabel: { color: colors.primary, fontSize: 12, fontWeight: "800" }, randomButton: { minHeight: 38, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, paddingHorizontal: 11, borderRadius: 13, borderWidth: 1, borderColor: colors.primary, backgroundColor: colors.white }, randomButtonLabel: { color: colors.primary, fontSize: 12, fontWeight: "800" }, homeEmpty: { minHeight: 62, width: "100%", flexDirection: "row", alignItems: "center", gap: 9, padding: 10, borderRadius: 15, backgroundColor: colors.white, borderWidth: 1, borderColor: colors.border }, homeEmptyAction: { width: 34, height: 34, alignItems: "center", justifyContent: "center", borderRadius: 11, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.background }, homeCarousel: { flexGrow: 0, flexShrink: 0, alignSelf: "stretch" }, peopleCarousel: { alignItems: "flex-start", gap: 11, paddingVertical: 2, paddingRight: 4 }, personTile: { alignSelf: "flex-start", justifyContent: "flex-start", backgroundColor: colors.white, borderRadius: 18, borderWidth: 1, borderColor: colors.border, padding: 10, gap: 7 }, personTileProfile: { flexDirection: "row", alignItems: "center", gap: 8 }, homeAvatarWrap: { position: "relative", padding: 2, borderRadius: 28, backgroundColor: colors.pinkSurface }, homeStatusDot: { position: "absolute", right: 0, bottom: 1, width: 11, height: 11, borderWidth: 2, borderColor: colors.white, borderRadius: 6 }, homeStatusDotOnline: { backgroundColor: colors.success }, homeStatusDotOffline: { backgroundColor: colors.textMuted }, personTileMeta: { flex: 1, minWidth: 0, gap: 3 }, availabilityLine: { flexDirection: "row", alignItems: "center", gap: 5 }, availabilityDot: { width: 6, height: 6, borderRadius: 3 }, personLanguage: { color: colors.textSecondary, fontSize: 10, lineHeight: 14 }, offline: { color: colors.textSecondary, fontSize: 10, fontWeight: "700" }, homeCallActions: { width: "100%", flexDirection: "row", gap: 6, alignItems: "center" }, homeCallButton: { flex: 1, minWidth: 0, minHeight: 44, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 4, borderRadius: 12, paddingHorizontal: 5 }, homeCallDisabled: { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border }, homeCallButtonText: { color: colors.white, fontSize: 10, fontWeight: "800" }, joinButton: { minHeight: 43, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 7, borderRadius: 15, paddingHorizontal: 12 }, joinAudio: { backgroundColor: colors.primaryButton }, joinVideo: { backgroundColor: colors.secondary }, joinQuiet: { backgroundColor: colors.white }, joinButtonText: { color: colors.white, fontSize: 13, fontWeight: "800" }, joinQuietText: { color: colors.primaryPressed }, liveRoomCard: { minHeight: 108, justifyContent: "center", gap: 7, padding: 13, borderRadius: 18, backgroundColor: colors.white, borderWidth: 1, borderColor: colors.border }, liveRoomTitleRow: { flexDirection: "row", alignItems: "center", gap: 6 },
+  roomTypesCarousel: { alignItems: "flex-start", gap: 10, paddingVertical: 2 }, roomTypeCard: { width: 108, height: 116, alignItems: "flex-start", justifyContent: "space-between", padding: 10, borderRadius: 16, borderWidth: 1, borderColor: colors.border }, roomTypeConnect: { backgroundColor: colors.pinkSurface, borderColor: colors.border }, roomTypeMaking: { backgroundColor: colors.blueSurface, borderColor: colors.blueSurface }, roomDecorOne: { position: "absolute", width: 125, height: 125, borderRadius: 70, right: -32, top: -37, backgroundColor: colors.pinkSurface }, roomDecorTwo: { position: "absolute", width: 125, height: 125, borderRadius: 70, right: -36, top: -34, backgroundColor: colors.blueSurface }, roomTypeIcon: { width: 40, height: 40, alignItems: "center", justifyContent: "center", borderRadius: 13, backgroundColor: colors.white }, roomTypeTitle: { maxWidth: 165, color: colors.textPrimary, fontSize: 15, fontWeight: "800" }, roomTypeCopy: { color: colors.textSecondary, fontSize: 10, lineHeight: 14 }, roomTypeCount: { color: colors.primary, fontSize: 10, fontWeight: "800" }, liveRoomStrip: { width: "100%", gap: 10, padding: 15, borderRadius: 20, backgroundColor: colors.white, borderWidth: 1, borderColor: colors.border }, liveIndicator: { flexDirection: "row", alignItems: "center", gap: 5 }, liveDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: colors.success }, liveIndicatorText: { color: colors.success, fontSize: 9, fontWeight: "900", letterSpacing: 0.6 }, liveRoomRow: { minHeight: 58, flexDirection: "row", alignItems: "center", gap: 10, borderTopWidth: 1, borderColor: colors.border, paddingTop: 9 }, icebreakerCard: { width: "100%", minHeight: 76, flexDirection: "row", alignItems: "center", gap: 12, padding: 13, borderRadius: 18, backgroundColor: colors.white, borderWidth: 1, borderColor: colors.border },
+  connectFlatList: { flex: 1 }, connectListContent: { flexGrow: 1, paddingHorizontal: 17, paddingTop: 4, paddingBottom: 28 }, connectListHeader: { width: "100%", gap: 12, paddingBottom: 13 }, connectGridRow: { gap: 10 }, connectGridCard: { flex: 1, minWidth: 0, minHeight: 235, alignItems: "stretch", gap: 9, padding: 9, borderRadius: 18, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white, elevation: 2 }, connectGridProfile: { alignItems: "stretch", gap: 7 }, connectCardPortrait: { position: "relative", width: "100%", height: 136, alignItems: "center", justifyContent: "center", overflow: "hidden", borderRadius: 14, backgroundColor: colors.pinkSurface }, connectStatusPill: { position: "absolute", top: 7, right: 7, maxWidth: "88%", flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 8, paddingVertical: 5, borderRadius: 20, backgroundColor: colors.white }, connectStatusDot: { width: 7, height: 7, borderRadius: 4 }, connectStatusText: { color: colors.textPrimary, fontSize: 10, fontWeight: "800" }, connectCardName: { maxWidth: "100%", color: colors.textPrimary, fontSize: 15, fontWeight: "800" }, connectLanguageRow: { minHeight: 24, flexDirection: "row", alignItems: "center", gap: 5 }, connectLanguageLabel: { flex: 1, color: colors.textSecondary, fontSize: 11, lineHeight: 15 }, connectViewProfile: { minHeight: 42, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 5, borderRadius: 12, backgroundColor: colors.offlineSurface }, connectViewProfileText: { color: colors.textPrimary, fontSize: 11, fontWeight: "800" }, discoveryModeFilters: { flexDirection: "row", gap: 8, paddingRight: 12 }, discoveryFilterChip: { minHeight: 36, alignItems: "center", justifyContent: "center", paddingHorizontal: 14, borderRadius: 20, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white }, discoveryFilterSelected: { borderColor: colors.primary, backgroundColor: colors.primary }, discoveryFilterText: { color: colors.textSecondary, fontSize: 12, fontWeight: "700" }, discoveryFilterTextSelected: { color: colors.white }, connectEmpty: { width: "100%", alignItems: "center", gap: 12, paddingHorizontal: 20, paddingVertical: 24 }, connectFooterError: { width: "100%", gap: 8, paddingVertical: 12 }, connectPage: { flexGrow: 1, paddingHorizontal: 17, paddingTop: 12, paddingBottom: 28, gap: 13 }, connectHeader: { width: "100%", flexDirection: "row", alignItems: "center", gap: 8 }, connectSearchInput: { width: "100%", minHeight: 46, borderRadius: 13, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white, color: colors.textPrimary, paddingHorizontal: 12, fontSize: 15 }, connectHero: { overflow: "hidden", borderRadius: 26, backgroundColor: colors.blueSurface, borderWidth: 1, borderColor: colors.blueSurface, padding: 20, gap: 9 }, connectHeroBubble: { position: "absolute", top: -34, right: -18, width: 160, height: 160, borderRadius: 90, backgroundColor: colors.blueSurface }, connectEyebrow: { color: colors.primaryPressed, fontSize: 9, fontWeight: "800", letterSpacing: 1.05 }, connectTitle: { color: colors.textPrimary, fontSize: 28, lineHeight: 34, fontWeight: "800", letterSpacing: -0.5 }, connectHeroBody: { maxWidth: 350, color: colors.textSecondary, fontSize: 13, lineHeight: 19 }, connectActions: { flexDirection: "row", gap: 7, alignItems: "center" }, connectModeAudio: { flex: 1, minHeight: 46, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 7, borderRadius: 14, backgroundColor: colors.primaryButton, paddingHorizontal: 8 }, connectModeVideo: { flex: 1, minHeight: 46, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 7, borderRadius: 14, backgroundColor: colors.secondary, paddingHorizontal: 8 }, connectModeText: { color: colors.white, fontSize: 11, fontWeight: "800" }, connectSimulation: { color: colors.textSecondary, fontSize: 9, marginTop: 1 }, filterCard: { gap: 16 }, filterActions: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", borderTopWidth: 1, borderColor: colors.border, paddingTop: 11 }, connectListRow: { width: "100%", minHeight: 84, flexDirection: "row", alignItems: "center", gap: 9, borderRadius: 17, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white, padding: 10 }, connectListProfile: { flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 9 }, offlineBadge: { overflow: "hidden", color: colors.textSecondary, backgroundColor: colors.background, borderRadius: 30, paddingHorizontal: 10, paddingVertical: 6, fontSize: 10, fontWeight: "700" },
+  connectPeopleGrid: { width: "100%", flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", rowGap: 11 }, connectPersonCard: { width: "31.5%", minWidth: 112, maxWidth: 190, alignItems: "center", justifyContent: "space-between", gap: 8, borderRadius: 19, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white, padding: 12 }, connectPersonOffset: { marginTop: 9 }, connectPersonProfile: { width: "100%", alignItems: "center", gap: 5 }, connectAvatarWrap: { position: "relative", padding: 3, borderRadius: 45, borderWidth: 1, borderColor: colors.blueSurface }, statusDot: { position: "absolute", right: 2, bottom: 3, width: 11, height: 11, borderWidth: 2, borderColor: colors.white, borderRadius: 6 }, statusDotOnline: { backgroundColor: colors.success }, statusDotOffline: { backgroundColor: colors.textSecondary }, connectPersonName: { maxWidth: "100%", color: colors.textPrimary, fontSize: 12, fontWeight: "800" }, connectPersonLanguage: { maxWidth: "100%", color: colors.textSecondary, fontSize: 9, textAlign: "center" }, connectJoin: { minHeight: 34, alignSelf: "stretch", alignItems: "center", justifyContent: "center", borderRadius: 11, backgroundColor: colors.primary }, connectJoinOutline: { backgroundColor: colors.pinkSurface, borderWidth: 1, borderColor: colors.primary }, connectJoinLabel: { color: colors.white, fontSize: 11, fontWeight: "800" }, connectJoinLabelOutline: { color: colors.primaryPressed },
+  form: { padding: 22, paddingTop: 14, paddingBottom: 35, gap: 14, width: "100%" }, back: { width: 40, height: 40, alignItems: "flex-start", justifyContent: "center", marginLeft: -5, marginBottom: 2 }, title: { color: colors.textPrimary, fontSize: 29, lineHeight: 35, fontWeight: "700", letterSpacing: -0.65 }, card: { backgroundColor: colors.white, borderRadius: radius.card, borderWidth: 1, borderColor: colors.border, padding: 17, gap: 14 }, field: { flex: 1, gap: 7 }, fieldLabel: { color: colors.textSecondary, fontSize: 13, fontWeight: "700" }, input: { minHeight: 50, borderRadius: 12, borderWidth: 1, borderColor: colors.border, color: colors.textPrimary, backgroundColor: colors.white, paddingHorizontal: 13, paddingVertical: 11, fontSize: 16 }, multiline: { minHeight: 88, textAlignVertical: "top" }, legalLink: { color: colors.primaryPressed, fontWeight: "700", textDecorationLine: "underline" },
+  checkRow: { minHeight: 42, flexDirection: "row", alignItems: "center", gap: 10 }, checkbox: { width: 22, height: 22, borderWidth: 1.5, borderColor: colors.textMuted, borderRadius: 7, alignItems: "center", justifyContent: "center" }, checkboxOn: { borderColor: colors.primaryButton, backgroundColor: colors.primaryButton }, checkText: { flex: 1, color: colors.textSecondary, fontSize: 13, lineHeight: 18 },
+  button: { minHeight: 51, borderRadius: 15, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 9, paddingHorizontal: 17, paddingVertical: 12 }, button_primary: { backgroundColor: colors.primaryButton }, buttonPrimaryPressed: { backgroundColor: colors.primaryPressed }, buttonPrimaryDisabled: { backgroundColor: colors.primaryDisabled }, button_dark: { backgroundColor: colors.textPrimary }, button_outline: { backgroundColor: colors.white, borderWidth: 1, borderColor: colors.border }, button_danger: { backgroundColor: colors.errorSurface, borderWidth: 1, borderColor: colors.errorBorder }, buttonText: { fontSize: 14, fontWeight: "700" }, buttonText_primary: { color: colors.white }, buttonText_dark: { color: colors.white }, buttonText_outline: { color: colors.primaryButton }, buttonText_danger: { color: colors.error }, pressed: { opacity: 0.78, transform: [{ scale: 0.99 }] }, disabled: { opacity: 0.5 },
+  notice: { flexDirection: "row", alignItems: "flex-start", gap: 8, padding: 11, borderRadius: 13, backgroundColor: colors.pinkSurface, borderWidth: 1, borderColor: colors.border }, noticeError: { backgroundColor: colors.errorSurface, borderColor: colors.errorBorder }, noticeText: { flex: 1, color: colors.textSecondary, fontSize: 12, lineHeight: 17 },
+  page: { paddingHorizontal: 21, paddingTop: 22, paddingBottom: 35, gap: 17 }, homeHead: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12 }, iconButton: { width: 44, height: 44, borderRadius: 14, backgroundColor: colors.white, borderColor: colors.border, borderWidth: 1, alignItems: "center", justifyContent: "center" }, featureIcon: { width: 42, height: 42, borderRadius: 14, backgroundColor: colors.blueSurface, alignItems: "center", justifyContent: "center" }, featureTag: { color: colors.primaryButton, fontSize: 10, fontWeight: "800", letterSpacing: 1.25 }, featureTitle: { color: colors.textPrimary, fontSize: 20, fontWeight: "700", lineHeight: 25 }, audioCard: { backgroundColor: colors.pinkSurface, borderColor: colors.primary, padding: 19 }, videoCard: { backgroundColor: colors.blueSurface, borderColor: colors.secondary, padding: 19 }, rowBetween: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12 }, sectionTitle: { color: colors.textPrimary, fontSize: 16, fontWeight: "700" },
+  tabs: { minHeight: 76, backgroundColor: colors.white, borderTopWidth: 1, borderColor: colors.border, flexDirection: "row", alignItems: "center", justifyContent: "space-around", gap: 3, paddingHorizontal: 5, paddingBottom: Platform.OS === "ios" ? 5 : 1 }, rail: { width: 225, flexDirection: "column", alignItems: "stretch", justifyContent: "flex-start", borderTopWidth: 0, borderRightWidth: 1, paddingHorizontal: 13, paddingTop: 20 }, tab: { flex: 1, minWidth: 0, minHeight: 48, borderRadius: 13, alignItems: "center", justifyContent: "center", gap: 2, paddingHorizontal: 2 }, tabWide: { flex: 0, flexDirection: "row", justifyContent: "flex-start", gap: 13, paddingHorizontal: 13, marginBottom: 4 }, tabActive: { backgroundColor: colors.pinkSurface, borderRadius: 13 }, tabLabel: { color: colors.textMuted, fontSize: 9, fontWeight: "600" }, tabLabelActive: { color: colors.primaryButton, fontWeight: "800" },
+  loading: { alignItems: "center", paddingVertical: 30, gap: 10 }, profileCard: { flexDirection: "row", alignItems: "center", gap: 12, borderRadius: radius.card, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white, padding: 14 }, profileName: { color: colors.textPrimary, fontSize: 14, fontWeight: "700" }, online: { color: colors.success, fontSize: 10, fontWeight: "700" }, avatar: { backgroundColor: colors.pinkSurface, alignItems: "center", justifyContent: "center", borderWidth: 2, borderColor: colors.white }, onlineDot: { position: "absolute", right: 1, bottom: 3, width: 12, height: 12, borderRadius: 7, backgroundColor: colors.success, borderWidth: 2, borderColor: colors.white }, chips: { flexDirection: "row", flexWrap: "wrap", gap: 6 }, chip: { overflow: "hidden", borderRadius: 50, backgroundColor: colors.pinkSurface, paddingHorizontal: 8, paddingVertical: 4, color: colors.primaryButton, fontSize: 10, fontWeight: "700" }, chipViolet: { backgroundColor: colors.pinkSurface, color: colors.accent },
+  profileHead: { flexDirection: "row", alignItems: "center", gap: 14 }, personHead: { alignItems: "center", gap: 5, paddingVertical: 12 }, socialCard: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 10 }, roomIcon: { width: 44, height: 44, borderRadius: 14, alignItems: "center", justifyContent: "center", backgroundColor: colors.pinkSurface }, roomLive: { color: colors.success, backgroundColor: colors.successSurface, paddingHorizontal: 9, paddingVertical: 5, borderRadius: 30, fontSize: 10, fontWeight: "800", overflow: "hidden" }, roomPerson: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 10, borderTopWidth: 1, borderColor: colors.border, paddingTop: 12 }, roleBadge: { color: colors.primaryButton, backgroundColor: colors.pinkSurface, paddingHorizontal: 9, paddingVertical: 5, borderRadius: 30, fontSize: 10, fontWeight: "800", overflow: "hidden" }, reasonChip: { borderRadius: 40, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.background, paddingHorizontal: 11, paddingVertical: 9 }, reasonSelected: { borderColor: colors.primary, backgroundColor: colors.pinkSurface }, reasonText: { color: colors.textSecondary, fontSize: 11, fontWeight: "700" }, historyPage: { flexGrow: 1, width: "100%", paddingHorizontal: 20, paddingTop: 16, paddingBottom: 32, gap: 5 }, historyHeader: { width: "100%", flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 13 }, historyTitle: { color: colors.textPrimary, fontSize: 28, fontWeight: "800" }, historyDate: { color: colors.textSecondary, fontSize: 12, fontWeight: "800", overflow: "hidden", borderRadius: 20, backgroundColor: colors.background, paddingHorizontal: 11, paddingVertical: 5 }, recentDateSeparator: { width: "100%", flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 0, marginTop: 10, marginBottom: 4 }, recentDateRule: { flex: 1, height: 1, backgroundColor: colors.border }, recentCallRow: { width: "100%", minHeight: 84, flexDirection: "row", alignItems: "center", gap: 8, borderBottomWidth: 1, borderColor: colors.border, paddingVertical: 11 }, recentCallName: { color: colors.textPrimary, fontSize: 15, fontWeight: "600" }, recentCallMeta: { flexDirection: "row", alignItems: "center", gap: 5 }, recentCallLanguage: { maxWidth: 70, color: colors.textMuted, fontSize: 11 }, recentCallTime: { flexShrink: 1, color: colors.textMuted, fontSize: 11 }, recentFriendState: { minWidth: 47, alignItems: "center", justifyContent: "center" }, recentFriendStateText: { color: colors.textMuted, fontSize: 9, fontWeight: "700" }, recentOnlineActions: { flexDirection: "row", alignItems: "center", gap: 4 }, recentModeAction: { minWidth: 57, height: 34, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 3, paddingHorizontal: 5, borderRadius: 18, borderWidth: 1, borderColor: colors.primary, backgroundColor: colors.white }, recentModeLabel: { color: colors.primary, fontSize: 8, fontWeight: "800" }, recentCallCard: { width: "100%", gap: 10, padding: 12 }, recentCallMain: { flexDirection: "row", alignItems: "center", gap: 9 }, recentCallProfile: { flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 10 }, addFriendAction: { minHeight: 34, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 2, paddingHorizontal: 7, borderRadius: 12, borderWidth: 1, borderColor: colors.primary, backgroundColor: colors.white }, addFriendText: { color: colors.primary, fontSize: 10, fontWeight: "700" }, recentCallActions: { flexDirection: "row", alignItems: "center", gap: 7, borderTopWidth: 1, borderColor: colors.border, paddingTop: 8 }, recentAudioAction: { minHeight: 34, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 4, paddingHorizontal: 10, borderRadius: 11, borderWidth: 1, borderColor: colors.primary, backgroundColor: colors.white }, recentVideoAction: { minHeight: 34, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 4, paddingHorizontal: 10, borderRadius: 11, borderWidth: 1, borderColor: colors.secondary, backgroundColor: colors.white }, recentActionText: { color: colors.primary, fontSize: 11, fontWeight: "700" }, friendStateText: { color: colors.textMuted, fontSize: 10, fontWeight: "700" }, recentDirection: { marginLeft: "auto", color: colors.textMuted, fontSize: 10, fontWeight: "600" }, spinPage: { flexGrow: 1, alignItems: "center", paddingHorizontal: 22, paddingTop: 12, paddingBottom: 36, gap: 18 }, spinHeader: { width: "100%", flexDirection: "row", alignItems: "center", justifyContent: "space-between" }, spinPageTitle: { color: colors.textPrimary, fontSize: 20, fontWeight: "800" }, spinWheel: { width: 214, height: 214, alignItems: "center", justifyContent: "center", marginTop: 12, borderRadius: 108, borderWidth: 8, borderColor: colors.blueSurface, backgroundColor: colors.pinkSurface }, spinWheelRing: { width: 170, height: 170, alignItems: "center", justifyContent: "center", borderRadius: 86, borderWidth: 2, borderColor: colors.primary, backgroundColor: colors.white }, spinWheelCenter: { width: 128, height: 128, alignItems: "center", justifyContent: "center", borderRadius: 65, backgroundColor: colors.pinkSurface }, spinSparkle: { position: "absolute", right: 24, top: 21 }, spinLead: { color: colors.textPrimary, fontSize: 20, fontWeight: "800", textAlign: "center" }, spinDescription: { maxWidth: 350, color: colors.textSecondary, fontSize: 13, lineHeight: 19, textAlign: "center" }, spinRewards: { color: colors.textMuted, fontSize: 12, textAlign: "center" }, spinResult: { width: "100%", flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, padding: 12, borderRadius: 14, backgroundColor: colors.successSurface }, spinResultText: { color: colors.textPrimary, fontSize: 14, fontWeight: "700" }, spinPrimaryAction: { width: "100%", minHeight: 52, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, borderRadius: 16, backgroundColor: colors.primaryButton }, spinPrimaryText: { color: colors.white, fontSize: 15, fontWeight: "800" }, spinCooldown: { width: "100%", minHeight: 48, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, borderRadius: 15, backgroundColor: colors.background }, spinCooldownText: { color: colors.textSecondary, fontSize: 13, fontWeight: "700" }, spinDisclosure: { color: colors.textMuted, fontSize: 10, fontWeight: "800", letterSpacing: 0.8 }, callPage: { flexGrow: 1, alignItems: "center", paddingHorizontal: 21, paddingVertical: 17, gap: 15 }, callPill: { flexDirection: "row", alignItems: "center", gap: 7, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 40, backgroundColor: colors.pinkSurface }, callPillText: { color: colors.primaryButton, fontSize: 10, fontWeight: "800", letterSpacing: 0.8 }, callOrb: { width: 235, height: 235, borderRadius: 118, backgroundColor: colors.pinkSurface, borderWidth: 1, borderColor: colors.border, alignItems: "center", justifyContent: "center", marginTop: 10 }, bars: { position: "absolute", bottom: 11, flexDirection: "row", alignItems: "center", gap: 5 }, bar: { width: 5, borderRadius: 4, backgroundColor: colors.primary }, bodyCentered: { color: colors.textMuted, textAlign: "center", lineHeight: 20, maxWidth: 380 }, provider: { color: colors.accent, fontSize: 10, fontWeight: "700", marginTop: 3 }, callStatus: { color: colors.primaryButton, fontSize: 10, fontWeight: "800" }, settingRow: { minHeight: 52, borderBottomWidth: 1, borderColor: colors.border, flexDirection: "row", alignItems: "center", gap: 12 }, smallCentered: { color: colors.textMuted, fontSize: 11, textAlign: "center", marginTop: 14 },
+  chatRoot: { flex: 1, alignItems: "center", backgroundColor: colors.surface }, chatHeader: { width: "100%", flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 18, paddingVertical: 10, borderBottomWidth: 1, borderColor: colors.border, backgroundColor: colors.white }, chatScroll: { flex: 1, width: "100%" }, chatMessages: { flexGrow: 1, width: "100%", padding: 16, gap: 12, alignSelf: "center", justifyContent: "flex-end" }, chatError: { width: "100%", paddingHorizontal: 16, paddingTop: 8 }, messageRow: { width: "100%", flexDirection: "row", justifyContent: "flex-start" }, messageRowMine: { justifyContent: "flex-end" }, messageBubble: { maxWidth: "84%", borderRadius: 18, paddingHorizontal: 14, paddingVertical: 10, gap: 6 }, messageMine: { backgroundColor: colors.pinkSurface, borderBottomRightRadius: 5 }, messageTheirs: { backgroundColor: colors.white, borderWidth: 1, borderColor: colors.border, borderBottomLeftRadius: 5 }, messageText: { color: colors.textPrimary, fontSize: 15, lineHeight: 21 }, messageTextMine: { color: colors.textPrimary }, messageTime: { alignSelf: "flex-end", color: colors.textMuted, fontSize: 10 }, messageTimeMine: { color: colors.textMuted }, chatComposer: { width: "100%", flexDirection: "row", alignItems: "flex-end", gap: 9, paddingHorizontal: 14, paddingVertical: 10, borderTopWidth: 1, borderColor: colors.border, backgroundColor: colors.white }, chatInput: { flex: 1, maxHeight: 112, minHeight: 48, borderRadius: 14, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface, color: colors.textPrimary, paddingHorizontal: 13, paddingVertical: 12, fontSize: 15, textAlignVertical: "center" },
+});
+
+const profileStyles = StyleSheet.create({
+  page: { flexGrow: 1, paddingHorizontal: 20, paddingTop: 8, paddingBottom: 36, gap: 16 },
+  navigation: { minHeight: 50, flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  backButton: { width: 48, height: 48, borderRadius: 24, alignItems: "center", justifyContent: "center", backgroundColor: colors.pinkSurface },
+  back: { width: 40, height: 40, alignItems: "flex-start", justifyContent: "center" },
+  navigationTitle: { color: colors.textPrimary, fontSize: 17, fontWeight: "800" },
+  navigationSpacer: { width: 42 },
+  logo: { flex: 1, height: 46, alignItems: "center", justifyContent: "center" },
+  settingsButton: { width: 48, height: 48, borderRadius: 24, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface, alignItems: "center", justifyContent: "center" },
+  onlineStatus: { color: colors.success, fontSize: 12, fontWeight: "700" },
+  identity: { flex: 1, minWidth: 0, gap: 3 },
+  name: { color: colors.textPrimary, fontSize: 23, lineHeight: 29, fontWeight: "800", letterSpacing: -0.35 },
+  copy: { color: colors.textSecondary, fontSize: 12, lineHeight: 17 },
+  summaryGrid: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
+  summaryCard: { flexGrow: 1, flexBasis: 230, minHeight: 82, flexDirection: "row", alignItems: "center", gap: 10, padding: 12, borderRadius: 17, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface },
+  summaryIcon: { width: 39, height: 39, alignItems: "center", justifyContent: "center", borderRadius: 14, backgroundColor: colors.pinkSurface },
+  summaryTitle: { color: colors.textPrimary, fontSize: 14, fontWeight: "800" },
+  summaryText: { color: colors.textSecondary, fontSize: 12, fontWeight: "600" },
+  summaryDisclosure: { color: colors.textMuted, fontSize: 10 },
+  detailsCard: { padding: 18, gap: 15 },
+  presenceCard: { minHeight: 76, flexDirection: "row", alignItems: "center", gap: 11, padding: 12, borderRadius: 17, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white },
+  presenceIcon: { width: 38, height: 38, alignItems: "center", justifyContent: "center", borderRadius: 13 },
+  presenceDot: { width: 13, height: 13, borderRadius: 7 },
+  presenceCopy: { flex: 1, gap: 3 },
+  presenceManage: { minHeight: 34, flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 9, borderRadius: 11, borderWidth: 1, backgroundColor: colors.white },
+  presenceManageText: { fontSize: 11, fontWeight: "800" },
+  sectionHeader: { gap: 4 },
+  sectionTitle: { color: colors.textPrimary, fontSize: 15, fontWeight: "800" },
+  sectionCopy: { color: colors.textSecondary, fontSize: 12, lineHeight: 17 },
+  divider: { height: 1, backgroundColor: colors.border, marginVertical: 1 },
+});
