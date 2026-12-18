@@ -53,12 +53,12 @@ import { API_ROUTES } from "@uokay/contracts";
 import Constants from "expo-constants";
 import * as SecureStore from "expo-secure-store";
 import { Platform } from "react-native";
-import { resolveApiOrigin } from "../api-origin";
+import { resolveApiOrigins } from "../api-origin";
 import { buildRecommendedPageQuery, buildRecommendedQuery, type RecommendedFilters } from "../discovery-filters";
 import { buildRoomFilterQuery } from "../room-filters";
 
 const configuredApiPort = Number.parseInt(process.env.EXPO_PUBLIC_API_PORT ?? "8080", 10);
-const API_ORIGIN = resolveApiOrigin({
+const API_ORIGINS = resolveApiOrigins({
   configuredUrl: process.env.EXPO_PUBLIC_API_URL,
   packagerHostUri: Constants.expoConfig?.hostUri,
   development: __DEV__,
@@ -143,29 +143,36 @@ export const V2_MOBILE_ROUTES = {
 } as const;
 
 async function fetchResponse(path: string, init: RequestInit, token?: string): Promise<Response> {
-  if (!API_ORIGIN) {
+  if (API_ORIGINS.length === 0) {
     throw new ApiRequestError({
       statusCode: 0,
       code: "API_NOT_CONFIGURED",
       message: "The UOkay API address is not configured for this build.",
     });
   }
-  let response: Response;
-  try {
-    response = await fetch(`${API_ORIGIN}${path}`, {
-      ...init,
-      headers: {
-        Accept: "application/json",
-        ...(init.body ? { "Content-Type": "application/json" } : {}),
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        ...init.headers,
-      },
-    });
-  } catch {
+  const requestInit: RequestInit = {
+    ...init,
+    headers: {
+      Accept: "application/json",
+      ...(init.body ? { "Content-Type": "application/json" } : {}),
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...init.headers,
+    },
+  };
+  let response: Response | null = null;
+  for (const origin of API_ORIGINS) {
+    try {
+      response = await fetch(`${origin}${path}`, requestInit);
+      break;
+    } catch {
+      // Try the Android emulator host bridge after the Expo LAN host fails.
+    }
+  }
+  if (!response) {
     throw new ApiRequestError({
       statusCode: 0,
       code: "NETWORK_UNAVAILABLE",
-      message: `Can't reach UOkay at ${API_ORIGIN}. Check your connection and try again.`,
+      message: "Can't reach the UOkay API. Check your connection and try again.",
     });
   }
   return response;

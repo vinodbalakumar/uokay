@@ -2,8 +2,8 @@
 
 **Updated:** 2026-12-16
 **Branch:** `develop`  
-**Reference manifest:** `C:\Users\HP\Downloads\CODEX-PROMPT.md`  
-**Reference bundle:** `C:\Users\HP\Downloads\UOkay-Codex-Handoff.zip` (`references/UOK-001.png` through `UOK-022.png`)
+**Reference manifest:** `CODEX-PROMPT.md` (local planning source)  
+**Reference bundle:** `UOkay-Codex-Handoff.zip` (`references/UOK-001.png` through `UOK-022.png`; local planning source)
 
 The 22 supplied reference images were visually reviewed from the handoff archive and are used as layout and navigation guidance; no FRND brand, assets, code, or private APIs were copied. This inventory maps each reference to current source and backend evidence. Reference review does not mean the corresponding UOkay screen has been visually verified. The shared light palette uses UOkay pink `#EC008C`, electric blue `#1683FF`, navy `#111B35`, warm off-white `#FFFCFA`, and matching light pink/blue surfaces. All screen colors are sourced from `apps/mobile/src/theme.ts`. Authenticated feature screens remain unreviewed unless noted in [test results](TEST-RESULTS.md). See the [mobile design system](architecture/mobile-design-system.md) for token values and usage guidance.
 
