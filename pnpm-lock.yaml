@@ -8,6 +8,9 @@ overrides:
   effect: 3.22.1
   minimatch: 11.0.10
 
+patchedDependencies:
+  expo-modules-jsi@58.0.24: 2ba13e7de5929fcaa22da7f10fe16c3f9a5fd8d472adb66ecb19939b4b9d4b28
+
 importers:
 
   .:
@@ -10712,13 +10715,13 @@ snapshots:
 
   expo-modules-core@58.2.2(react-native@0.88.2(@babel/core@7.29.17(supports-color@8.1.1))(@types/react@19.3.3)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0):
     dependencies:
-      expo-modules-jsi: 58.0.24(react-native@0.88.2(@babel/core@7.29.17(supports-color@8.1.1))(@types/react@19.3.3)(react@19.3.0)(supports-color@8.1.1))
+      expo-modules-jsi: 58.0.24(patch_hash=2ba13e7de5929fcaa22da7f10fe16c3f9a5fd8d472adb66ecb19939b4b9d4b28)(react-native@0.88.2(@babel/core@7.29.17(supports-color@8.1.1))(@types/react@19.3.3)(react@19.3.0)(supports-color@8.1.1))
       expo-modules-macros: 0.33.0
       invariant: 2.2.4
       react: 19.3.0
       react-native: 0.88.2(@babel/core@7.29.17(supports-color@8.1.1))(@types/react@19.3.3)(react@19.3.0)(supports-color@8.1.1)
 
-  expo-modules-jsi@58.0.24(react-native@0.88.2(@babel/core@7.29.17(supports-color@8.1.1))(@types/react@19.3.3)(react@19.3.0)(supports-color@8.1.1)):
+  expo-modules-jsi@58.0.24(patch_hash=2ba13e7de5929fcaa22da7f10fe16c3f9a5fd8d472adb66ecb19939b4b9d4b28)(react-native@0.88.2(@babel/core@7.29.17(supports-color@8.1.1))(@types/react@19.3.3)(react@19.3.0)(supports-color@8.1.1)):
     dependencies:
       react-native: 0.88.2(@babel/core@7.29.17(supports-color@8.1.1))(@types/react@19.3.3)(react@19.3.0)(supports-color@8.1.1)
 

@@ -1,0 +1,36 @@
+--- a/apple/Sources/ExpoModulesJSI/Runtime/Values/JavaScriptObject.swift
++++ b/apple/Sources/ExpoModulesJSI/Runtime/Values/JavaScriptObject.swift
+@@ -925,27 +925,18 @@
+ /// wrote. A value that `encode` doesn't write stays `undefined`. The value is destroyed when `body`
+ /// returns, which calls into the engine only for a value with an engine handle.
+ ///
+-/// Nonisolated, like `JavaScriptValuesBuffer.withEmplacedValues`: an isolated closure passed to the
+-/// standard library checks the current executor on every call, so only `encode` runs isolated.
++/// Only the owned value crosses the actor boundary. The slot stays on the JavaScript actor.
+ private func withEncodedValue(
+   _ encode: @JavaScriptActor (borrowing JavaScriptValue.Slot, borrowing JavaScriptRuntime) throws -> Void,
+   in runtime: Unmanaged<JavaScriptRuntime>,
+   _ body: (borrowing facebook.jsi.Value) -> Void
+ ) rethrows {
+-  try withUnsafeTemporaryAllocation(of: facebook.jsi.Value.self, capacity: 1) { buffer in
+-    // The isolated closure below runs synchronously on this thread.
+-    nonisolated(unsafe) let slot = buffer.baseAddress!
+-    expo.emplaceUndefined(slot)
+-    defer {
+-      expo.destroyValues(slot, 1)
+-    }
+-    // The runtime can't be deallocated during a call on its JavaScript thread, so it's borrowed without
+-    // a retain.
+-    try runtime._withUnsafeGuaranteedRef { runtime in
+-      try JavaScriptActor.assumeIsolated {
+-        try encode(JavaScriptValue.Slot(slot), runtime)
++  try runtime._withUnsafeGuaranteedRef { runtime in
++    let value = try JavaScriptActor.assumeIsolated {
++      try JavaScriptValue.encoding(in: runtime) { slot in
++        try encode(slot, runtime)
+       }
+     }
+-    body(slot.pointee)
++    body(value.pointee)
+   }
+ }
