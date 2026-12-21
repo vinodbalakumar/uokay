@@ -118,6 +118,13 @@ export class AuthService implements OnModuleInit {
           lastSeenAt: now,
         },
       });
+      // Updating the account row serializes OTP takeovers against refresh and
+      // logout operations for this account. Keep this inside the same transaction.
+      await tx.user.updateMany({ where: { id: user.id }, data: { lastSeenAt: now } });
+      await tx.refreshSession.updateMany({
+        where: { userId: user.id, revokedAt: null },
+        data: { revokedAt: now },
+      });
       const refreshSession = await tx.refreshSession.create({
         data: {
           userId: user.id,
@@ -141,8 +148,9 @@ export class AuthService implements OnModuleInit {
 
     const nextRefreshToken = randomBytes(32).toString("base64url");
     const nextSession = await this.prisma.$transaction(async (tx) => {
+      await tx.user.updateMany({ where: { id: existing.userId }, data: { lastSeenAt: now } });
       const revoked = await tx.refreshSession.updateMany({
-        where: { id: existing.id, revokedAt: null, expiresAt: { gt: now } },
+        where: { id: existing.id, userId: existing.userId, revokedAt: null, expiresAt: { gt: now } },
         data: { revokedAt: now },
       });
       if (revoked.count !== 1) {
@@ -162,9 +170,13 @@ export class AuthService implements OnModuleInit {
   }
 
   async logout(userId: string, sessionId: string): Promise<{ revoked: true }> {
-    await this.prisma.refreshSession.updateMany({
-      where: { id: sessionId, userId, revokedAt: null },
-      data: { revokedAt: new Date() },
+    await this.prisma.$transaction(async (tx) => {
+      const now = new Date();
+      await tx.user.updateMany({ where: { id: userId }, data: { lastSeenAt: now } });
+      await tx.refreshSession.updateMany({
+        where: { id: sessionId, userId, revokedAt: null },
+        data: { revokedAt: now },
+      });
     });
     return { revoked: true };
   }

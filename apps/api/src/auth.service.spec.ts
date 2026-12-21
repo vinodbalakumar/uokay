@@ -25,8 +25,8 @@ describe("AuthService", () => {
     const upsert = jest.fn(async () => user);
     const tx = {
       otpChallenge: { updateMany: jest.fn(async () => ({ count: 1 })) },
-      user: { findUnique: jest.fn(async () => null), upsert },
-      refreshSession: { create: jest.fn(async () => ({ id: "session-1" })) },
+      user: { findUnique: jest.fn(async () => null), upsert, updateMany: jest.fn(async () => ({ count: 1 })) },
+      refreshSession: { updateMany: jest.fn(async () => ({ count: 1 })), create: jest.fn(async () => ({ id: "session-1" })) },
     };
     const prisma = {
       otpChallenge: {
@@ -66,8 +66,9 @@ describe("AuthService", () => {
       user: {
         findUnique: jest.fn(async () => existing),
         upsert: jest.fn(async () => updatedUser),
+        updateMany: jest.fn(async () => ({ count: 1 })),
       },
-      refreshSession: { create: jest.fn(async () => ({ id: "session-2" })) },
+      refreshSession: { updateMany: jest.fn(async () => ({ count: 1 })), create: jest.fn(async () => ({ id: "session-2" })) },
     };
     const prisma = {
       otpChallenge: {
