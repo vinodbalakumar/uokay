@@ -58,7 +58,7 @@ export function ProfileAvatar({ imageUri, fallbackImageUri, displayName, size = 
         onError={() => setFailedBundledKey(illustrationKey)}
         resizeMode="cover"
         source={localFallback}
-        style={StyleSheet.absoluteFill}
+        style={styles.bundledImage}
       /> : null}
       {resolvedImage ? <RemoteAvatarImage
         key={`${resolvedImage.role}:${resolvedImage.uri}`}
@@ -91,6 +91,9 @@ function RemoteAvatarImage({ image, label, onError }: { image: ResolvedAvatarIma
 const styles = StyleSheet.create({
   avatar: { overflow: "hidden", alignItems: "center", justifyContent: "center", backgroundColor: colors.pinkSurface, borderWidth: 2, borderColor: colors.white },
   portrait: { borderWidth: 0 },
+  // Bundled sources provide intrinsic dimensions; absolute offsets alone do
+  // not override them. Fit the clipped circle or portrait frame instead.
+  bundledImage: { ...StyleSheet.absoluteFill, width: "100%", height: "100%" },
   illustration: { alignItems: "center", justifyContent: "center" },
   onlineDot: { position: "absolute", right: 0, bottom: 1, backgroundColor: colors.success, borderColor: colors.white },
 });
