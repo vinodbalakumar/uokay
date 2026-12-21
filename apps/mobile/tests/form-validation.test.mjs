@@ -95,3 +95,12 @@ test("Login validates phone interaction and collects DOB only during profile onb
   assert.doesNotMatch(source, /DateOfBirthField/);
   assert.match(onboarding, /<DateOfBirthField value=\{dateOfBirth\}/);
 });
+
+test("country picker uses native flags and stacks the login fields at larger text sizes", () => {
+  const source = readFileSync(new URL("../src/LoginScreen.tsx", import.meta.url), "utf8");
+  const picker = readFileSync(new URL("../src/CountryCodePicker.tsx", import.meta.url), "utf8");
+  assert.match(source, /fontScale < 1\.3/);
+  assert.match(picker, /<NativeText[^>]*>\{selected\.flag\}<\/NativeText>/);
+  assert.match(picker, /selected\.callingCode/);
+  assert.match(picker, /accessibilityLabel=.*selected\.callingCode/);
+});

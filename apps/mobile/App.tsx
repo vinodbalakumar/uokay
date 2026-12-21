@@ -250,9 +250,9 @@ const HomeProfileCard = React.memo(function HomeProfileCard({ profile, width, bu
         <ProfileAvatar imageUri={profile.avatarUrl} fallbackImageUri={profile.defaultAvatar?.assetKey} displayName={profile.nickname} gender={profile.gender} variant="portrait" width={width} height={100} borderRadius={17} style={homeCardStyles.portraitImage} />
       </Pressable>
       <View style={homeCardStyles.details}>
-        <View style={homeCardStyles.nameStatusRow}>
-          <Pressable accessibilityRole="button" accessibilityLabel={`View ${profile.nickname}'s profile`} onPress={onOpen}><Text style={homeCardStyles.name}>{profile.nickname}{profile.age !== null && profile.age !== undefined ? `, ${profile.age}` : ""}</Text></Pressable>
-          <View accessibilityRole="text" accessibilityLabel={`Status: ${uconnectCardPresenceCopy(presence)}`} style={homeCardStyles.statusPill}><View style={[homeCardStyles.statusDot, { backgroundColor: statusColor }]} /><Text style={[homeCardStyles.statusText, { color: statusColor }]}>{uconnectCardPresenceCopy(presence)}</Text></View>
+        <View style={[homeCardStyles.nameStatusRow, uconnectCardPresenceCopy(presence) === "Online" && onlineNameStyles.row]}>
+          <Pressable accessibilityRole="button" accessibilityLabel={`View ${profile.nickname}'s profile`} onPress={onOpen} style={uconnectCardPresenceCopy(presence) === "Online" && onlineNameStyles.name}><Text numberOfLines={uconnectCardPresenceCopy(presence) === "Online" ? 1 : undefined} style={homeCardStyles.name}>{profile.nickname}{profile.age !== null && profile.age !== undefined ? `, ${profile.age}` : ""}</Text></Pressable>
+          {uconnectCardPresenceCopy(presence) === "Online" ? <Text accessibilityLabel="Status: Online" style={[onlineNameStyles.label, { color: statusColor }]}>Online</Text> : <View accessibilityRole="text" accessibilityLabel={`Status: ${uconnectCardPresenceCopy(presence)}`} style={homeCardStyles.statusPill}><View style={[homeCardStyles.statusDot, { backgroundColor: statusColor }]} /><Text style={[homeCardStyles.statusText, { color: statusColor }]}>{uconnectCardPresenceCopy(presence)}</Text></View>}
         </View>
         <View accessibilityLabel={locationName ? `Location: ${locationName}` : "Location not shared"} style={homeCardStyles.metaRow}><Ionicons name="location-outline" size={14} color={colors.textMuted} /><Text numberOfLines={1} style={[homeCardStyles.languages, !locationName && homeCardStyles.locationUnavailable]}>{locationName || "Location not shared"}</Text></View>
         {profile.languages.length ? <View style={homeCardStyles.metaRow}><Ionicons name="globe-outline" size={14} color={colors.textMuted} /><Text numberOfLines={2} style={homeCardStyles.languages}>{profile.languages.join(" · ")}</Text></View> : null}
@@ -1545,7 +1545,7 @@ export default function App() {
       return <View style={s.connectGridCard}>
         <Pressable accessibilityRole="button" accessibilityLabel={`View ${profile.nickname}'s profile`} onPress={() => { setPerson(profile); setScreen("person"); }} style={s.connectGridProfile}>
           <View style={s.connectCardPortrait}><ProfileAvatar imageUri={profile.avatarUrl} fallbackImageUri={profile.defaultAvatar?.assetKey} displayName={profile.nickname} gender={profile.gender} variant="portrait" width={Math.max(118, Math.floor((Math.min(width, maxWidth) - 44) / 2) - 20)} height={136} borderRadius={14} /></View>
-          <View style={s.connectNameStatusRow}><Text style={s.connectCardName}>{profile.age === null ? profile.nickname : `${profile.nickname}, ${profile.age}`}</Text><View accessibilityRole="text" accessibilityLabel={`Status: ${uconnectCardPresenceCopy(profile.presence)}`} style={s.connectStatusPill}><View style={[s.connectStatusDot, { backgroundColor: statusColor }]} /><Text style={[s.connectStatusText, { color: statusColor }]}>{uconnectCardPresenceCopy(profile.presence)}</Text></View></View>
+          <View style={[s.connectNameStatusRow, uconnectCardPresenceCopy(profile.presence) === "Online" && onlineNameStyles.row]}><Text numberOfLines={uconnectCardPresenceCopy(profile.presence) === "Online" ? 1 : undefined} style={[s.connectCardName, uconnectCardPresenceCopy(profile.presence) === "Online" && onlineNameStyles.name]}>{profile.age === null ? profile.nickname : `${profile.nickname}, ${profile.age}`}</Text>{uconnectCardPresenceCopy(profile.presence) === "Online" ? <Text accessibilityLabel="Status: Online" style={[onlineNameStyles.label, { color: statusColor }]}>Online</Text> : <View accessibilityRole="text" accessibilityLabel={`Status: ${uconnectCardPresenceCopy(profile.presence)}`} style={s.connectStatusPill}><View style={[s.connectStatusDot, { backgroundColor: statusColor }]} /><Text style={[s.connectStatusText, { color: statusColor }]}>{uconnectCardPresenceCopy(profile.presence)}</Text></View>}</View>
           <View accessibilityLabel={profile.locationName?.trim() ? `Location: ${profile.locationName.trim()}` : "Location not shared"} style={s.connectLanguageRow}><Ionicons name="location-outline" size={13} color={colors.textMuted} /><Text numberOfLines={1} style={[s.connectLanguageLabel, { color: profile.locationName?.trim() ? colors.textSecondary : colors.textMuted }]}>{profile.locationName?.trim() || "Location not shared"}</Text></View>
           <View style={s.connectLanguageRow}><Ionicons name="globe-outline" size={13} color={colors.textMuted} /><Text numberOfLines={2} style={s.connectLanguageLabel}>{profile.languages.slice(0, 3).join(" · ") || "Language not listed"}</Text></View>
         </Pressable>
@@ -2179,4 +2179,9 @@ const profileStyles = StyleSheet.create({
   sectionTitle: { color: colors.textPrimary, fontSize: 15, fontWeight: "800" },
   sectionCopy: { color: colors.textSecondary, fontSize: 12, lineHeight: 17 },
   divider: { height: 1, backgroundColor: colors.border, marginVertical: 1 },
+});
+const onlineNameStyles = StyleSheet.create({
+  row: { flexWrap: "nowrap", alignItems: "baseline", gap: 5 },
+  name: { minWidth: 0, flexShrink: 1 },
+  label: { flexShrink: 0, fontSize: 11, lineHeight: 16, fontWeight: "700" },
 });

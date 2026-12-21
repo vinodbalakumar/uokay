@@ -2,7 +2,7 @@ import { Ionicons } from "@expo/vector-icons";
 import React, { useEffect, useState } from "react";
 import { Keyboard, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View, useWindowDimensions } from "react-native";
 import Svg, { Circle, Ellipse, Path, Rect } from "react-native-svg";
-import { CountryCodePicker, isSupportedCountryRegion, type CountryCodeOption } from "./CountryCodePicker";
+import { CountryCodePicker, getCountryOption, isSupportedCountryRegion, type CountryCodeOption } from "./CountryCodePicker";
 import { canRequestOtp, createFieldInteractionState, getVisibleFieldError, markFieldDirty, markFieldTouched } from "./form-validation";
 import { LocalizedPressable as Pressable, LocalizedText as Text } from "./localization";
 import type { LegalDocument } from "./LegalDocumentSheet";
@@ -73,9 +73,9 @@ export function LoginScreen({
   loading,
   requestError,
 }: Props) {
-  const { width, height: viewportHeight } = useWindowDimensions();
+  const { width, height: viewportHeight, fontScale } = useWindowDimensions();
   const compact = width < 375 || viewportHeight < 700;
-  const sideBySide = width >= 360;
+  const sideBySide = width >= 390 && fontScale < 1.3;
   const [keyboardVisible, setKeyboardVisible] = useState(false);
   const [countryField, setCountryField] = useState(() => createFieldInteractionState(regionCode));
   const [phoneField, setPhoneField] = useState(() => createFieldInteractionState(phone));
@@ -151,7 +151,16 @@ export function LoginScreen({
                   keyboardType="phone-pad"
                   maxLength={24}
                   onBlur={() => setPhoneField((state) => markFieldTouched(state))}
-                  onChangeText={(value) => { const sanitized = sanitizePhoneInput(value); setPhoneField((state) => markFieldDirty(state, sanitized)); onPhoneChange(sanitized); }}
+                  onChangeText={(value) => {
+                    const sanitized = sanitizePhoneInput(value);
+                    setPhoneField((state) => markFieldDirty(state, sanitized));
+                    onPhoneChange(sanitized);
+                    if (sanitized.trimStart().startsWith("+")) {
+                      const parsed = parseMobileNumber(sanitized, regionCode);
+                      const country = getCountryOption(parsed?.regionCode);
+                      if (country && country.regionCode !== regionCode.toUpperCase()) onSelectCountry(country);
+                    }
+                  }}
                   placeholder="Mobile number"
                   placeholderTextColor={colors.textMuted}
                   returnKeyType="done"

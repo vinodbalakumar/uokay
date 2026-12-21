@@ -1,7 +1,7 @@
 import { getCountries, getCountryCallingCode } from "libphonenumber-js";
 import { getLocales } from "expo-localization";
 import React, { useMemo, useState } from "react";
-import { FlatList, Modal, Pressable, StyleSheet, TextInput, View } from "react-native";
+import { FlatList, Modal, Pressable, StyleSheet, Text as NativeText, TextInput, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { LocalizedText as Text } from "./localization";
 import { colors } from "./theme";
@@ -43,10 +43,14 @@ export function isSupportedCountryRegion(regionCode: string) {
   return countryOptions.some((country) => country.regionCode === regionCode.toUpperCase());
 }
 
+export function getCountryOption(regionCode: string | undefined) {
+  return countryOptions.find((country) => country.regionCode === regionCode?.toUpperCase());
+}
+
 export function CountryCodePicker({ regionCode, onSelect, disabled = false }: CountryCodePickerProps) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
-  const selected = countryOptions.find((country) => country.regionCode === regionCode.toUpperCase()) ?? countryOptions.find((country) => country.regionCode === "IN")!;
+  const selected = getCountryOption(regionCode) ?? getCountryOption("IN")!;
   const filteredCountries = useMemo(() => {
     const normalized = query.trim().toLocaleLowerCase();
     if (!normalized) return countryOptions;
@@ -79,7 +83,7 @@ export function CountryCodePicker({ regionCode, onSelect, disabled = false }: Co
         style={({ pressed }) => [styles.trigger, disabled && styles.disabled, pressed && styles.pressed]}
       >
         <View style={styles.triggerValue}>
-          <Text style={styles.flag}>{selected.flag}</Text>
+          <NativeText accessibilityElementsHidden style={styles.flag}>{selected.flag}</NativeText>
           <Text style={styles.triggerCode}>{selected.callingCode}</Text>
         </View>
         <Ionicons name="chevron-down" size={15} color={colors.textSecondary} />
@@ -130,7 +134,7 @@ export function CountryCodePicker({ regionCode, onSelect, disabled = false }: Co
                     onPress={() => choose(item)}
                     style={({ pressed }) => [styles.countryRow, isSelected && styles.countryRowSelected, pressed && styles.pressed]}
                   >
-                    <Text style={styles.rowFlag}>{item.flag}</Text>
+                    <NativeText accessibilityElementsHidden style={styles.rowFlag}>{item.flag}</NativeText>
                     <Text numberOfLines={1} style={styles.countryName}>{item.name}</Text>
                     <Text style={styles.regionCode}>{item.regionCode}</Text>
                     <Text style={styles.callingCode}>{item.callingCode}</Text>
@@ -148,10 +152,10 @@ export function CountryCodePicker({ regionCode, onSelect, disabled = false }: Co
 }
 
 const styles = StyleSheet.create({
-  trigger: { minHeight: 50, width: 116, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 4, paddingHorizontal: 9, borderRadius: 12, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white },
-  triggerValue: { flexDirection: "row", alignItems: "center", gap: 5 },
+  trigger: { minHeight: 50, minWidth: 116, width: "100%", maxWidth: 132, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 4, paddingHorizontal: 9, borderRadius: 12, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white },
+  triggerValue: { flexDirection: "row", alignItems: "center", gap: 5, minWidth: 0 },
   flag: { fontSize: 17 },
-  triggerCode: { color: colors.textPrimary, fontSize: 14, fontWeight: "700" },
+  triggerCode: { color: colors.textPrimary, fontSize: 14, fontWeight: "700", flexShrink: 1 },
   backdrop: { flex: 1, justifyContent: "flex-end", backgroundColor: colors.textPrimary + "66" },
   sheet: { maxHeight: "94%", minHeight: "72%", paddingHorizontal: 20, paddingTop: 10, paddingBottom: 24, borderTopLeftRadius: 28, borderTopRightRadius: 28, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white },
   grabber: { alignSelf: "center", width: 38, height: 4, borderRadius: 3, backgroundColor: colors.border, marginBottom: 19 },

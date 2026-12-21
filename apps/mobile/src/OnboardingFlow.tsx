@@ -22,6 +22,7 @@ import {
   updateV2Preferences,
   updateV2Profile,
   saveOnboardingDateOfBirth,
+  ApiRequestError,
   type DiscoveryPreference,
   type InterestCatalogueCategory,
   type LanguageCatalogueEntry,
@@ -114,9 +115,15 @@ export function OnboardingFlow({ session, initialProfile, onComplete, onBack, on
     if (flattenedInterests.length) setSelectedInterests((current) => resolveCatalogSelection(current, flattenedInterests));
   }, [flattenedInterests]);
 
-  const toggle = (current: string[], value: string, set: (next: string[]) => void) => set(current.includes(value) ? current.filter((item) => item !== value) : [...current, value]);
+  const toggle = (current: string[], value: string, set: (next: string[]) => void) => {
+    setError("");
+    set(current.includes(value) ? current.filter((item) => item !== value) : [...current, value]);
+  };
+
+  const continueDisabled = loading || ((step === 3 || step === 4) && catalogueLoading);
 
   async function saveCurrentStep() {
+    if (continueDisabled) return;
     setError("");
     if (step === 1 && !gender) return setError("Choose an option to continue.");
     if (step === 2 && !discovery) return setError("Choose who you’d like to meet.");
@@ -130,6 +137,7 @@ export function OnboardingFlow({ session, initialProfile, onComplete, onBack, on
       }
       if (fullName.trim().length < 2 || fullName.trim().length > 120) return setError("Enter your name using 2 to 120 characters.");
       if (nickname.trim().length > 32) return setError("Keep your nickname under 32 characters, or leave it blank and we’ll choose one for you.");
+      if (!bio.trim()) return setError("Add a short introduction in About you to continue.");
       if (bio.trim().length > 280) return setError("Keep your introduction under 280 characters.");
     }
     setLoading(true);
@@ -152,7 +160,26 @@ export function OnboardingFlow({ session, initialProfile, onComplete, onBack, on
       }
       await saveOnboardingProgress(session, step + 1);
       setStep((current) => Math.min(STEPS.length, current + 1));
-    } catch {
+    } catch (caught) {
+      const incompleteStep = caught instanceof ApiRequestError
+        ? ({
+          GENDER_REQUIRED: 1,
+          DISCOVERY_PREFERENCE_REQUIRED: 2,
+          LANGUAGE_REQUIRED: 3,
+          INTERESTS_REQUIRED: 4,
+          PROFILE_INCOMPLETE: 5,
+        } as const)[caught.code as "GENDER_REQUIRED" | "DISCOVERY_PREFERENCE_REQUIRED" | "LANGUAGE_REQUIRED" | "INTERESTS_REQUIRED" | "PROFILE_INCOMPLETE"]
+        : undefined;
+      if (step === 6 && incompleteStep) {
+        setStep(incompleteStep);
+        setError(incompleteStep === 5
+          ? "Your profile introduction is missing. Add a short introduction in About you, then finish your profile."
+          : incompleteStep === 1 ? "Choose how you identify to continue."
+            : incompleteStep === 2 ? "Choose who you’d like to meet to continue."
+              : incompleteStep === 3 ? "Choose at least one language to continue."
+                : `Choose at least ${MIN_INTERESTS} interests to continue.`);
+        return;
+      }
       setError("We couldn’t save that yet. Your entries are still here. Please try again.");
     } finally {
       setLoading(false);
@@ -161,6 +188,7 @@ export function OnboardingFlow({ session, initialProfile, onComplete, onBack, on
 
   function previous() {
     setError("");
+    setDateOfBirthSubmitAttempted(false);
     if (step > 1) setStep(step - 1);
     else onBack?.();
   }
@@ -171,6 +199,7 @@ export function OnboardingFlow({ session, initialProfile, onComplete, onBack, on
   }, [step, onBack]);
 
   function pickGender(value: OnboardingGender) {
+    setError("");
     setGender(value);
     if (!discoveryChosen) setDiscovery(defaultDiscoveryPreference(value));
   }
@@ -178,6 +207,8 @@ export function OnboardingFlow({ session, initialProfile, onComplete, onBack, on
   const dateOfBirthError = (dateOfBirthTouched || dateOfBirthSubmitAttempted)
     ? !dateOfBirth ? "Select your date of birth to continue." : !isAdult(dateOfBirth) ? "You must be at least 18 years old to use UOkay." : null
     : null;
+  const stickyError = (step === 5 && dateOfBirthSubmitAttempted && dateOfBirthError) || error;
+  const showStickyDateError = step === 5 && dateOfBirthSubmitAttempted && Boolean(dateOfBirthError);
 
   return <KeyboardAvoidingView style={styles.root} behavior={Platform.OS === "ios" ? "padding" : "height"}>
     <ScrollView style={{ flex: 1 }} keyboardShouldPersistTaps="handled" contentContainerStyle={[styles.page, wide && styles.tabletPage]}>
@@ -190,7 +221,7 @@ export function OnboardingFlow({ session, initialProfile, onComplete, onBack, on
 
       <View style={styles.card}>
         {step === 1 ? <View style={styles.options}>{GENDERS.map((option) => <Option key={option.value} selected={gender === option.value} icon={option.icon} color={option.color} title={option.label} subtitle={option.detail} onPress={() => pickGender(option.value)} />)}</View> : null}
-        {step === 2 ? <View style={styles.options}>{PREFERENCES.map((option) => <Choice key={option.value} selected={discovery === option.value} label={option.label} onPress={() => { setDiscovery(option.value); setDiscoveryChosen(true); }} />)}</View> : null}
+        {step === 2 ? <View style={styles.options}>{PREFERENCES.map((option) => <Choice key={option.value} selected={discovery === option.value} label={option.label} onPress={() => { setDiscovery(option.value); setDiscoveryChosen(true); setError(""); }} />)}</View> : null}
         {step === 3 ? <>
           <TextInput accessibilityLabel="Search languages" value={languageSearch} onChangeText={setLanguageSearch} placeholder="Search language or native name" placeholderTextColor={colors.textMuted} style={styles.search} />
           {selectedLanguages.length > 0 ? <Text style={styles.helper}>Selected {selectedLanguages.length}</Text> : null}
@@ -203,24 +234,25 @@ export function OnboardingFlow({ session, initialProfile, onComplete, onBack, on
         </> : null}
         {step === 5 ? <>
           <Pressable accessibilityRole="button" onPress={onChoosePhoto} style={styles.photoAction}><Ionicons name="camera-outline" size={20} color={colors.primaryButton} /><Text style={styles.photoText}>{photoUri || initialProfile.avatarUrl ? "Change profile photo" : "Add a profile photo"}</Text><Ionicons name="chevron-forward" size={18} color={colors.textMuted} /></Pressable>
-          <DateOfBirthField value={dateOfBirth} onChange={(value) => { setDateOfBirth(value); setDateOfBirthTouched(true); setDateOfBirthSubmitAttempted(false); setError(""); }} maximumDate={getAdultDateLimit()} error={dateOfBirthError} disabled={loading} />
+          <DateOfBirthField value={dateOfBirth} onChange={(value) => { setDateOfBirth(value); setDateOfBirthTouched(true); setDateOfBirthSubmitAttempted(false); setError(""); }} maximumDate={getAdultDateLimit()} error={showStickyDateError ? null : dateOfBirthError} disabled={loading} />
+          {showStickyDateError ? <Text accessibilityElementsHidden importantForAccessibility="no" style={styles.error}>{dateOfBirthError}</Text> : null}
           <Text style={styles.helper}>Your date of birth is private and won’t appear on your profile.</Text>
-          <Text style={styles.label}>Your name · private</Text><TextInput accessibilityLabel="Your name, private" value={fullName} onChangeText={setFullName} autoCapitalize="words" maxLength={120} style={styles.input} placeholder="First and last name" placeholderTextColor={colors.textMuted} />
-          <Text style={styles.label}>Nickname · shown to others</Text><TextInput accessibilityLabel="Nickname" value={nickname} onChangeText={setNickname} autoCapitalize="words" maxLength={32} style={styles.input} placeholder={gender === "FEMALE" ? "Leave blank for a sweet nickname" : gender === "MALE" ? "Leave blank for a friendly nickname" : "Leave blank and we’ll choose one for you"} placeholderTextColor={colors.textMuted} />
-          <Text style={styles.label}>A little about you</Text><TextInput accessibilityLabel="About you" value={bio} onChangeText={setBio} multiline maxLength={280} style={[styles.input, styles.bio]} placeholder="Share a little about yourself" placeholderTextColor={colors.textMuted} />
+          <Text style={styles.label}>Your name · private</Text><TextInput accessibilityLabel="Your name, private" value={fullName} onChangeText={(value) => { setFullName(value); setError(""); }} autoCapitalize="words" maxLength={120} style={styles.input} placeholder="First and last name" placeholderTextColor={colors.textMuted} />
+          <Text style={styles.label}>Nickname · shown to others</Text><TextInput accessibilityLabel="Nickname" value={nickname} onChangeText={(value) => { setNickname(value); setError(""); }} autoCapitalize="words" maxLength={32} style={styles.input} placeholder={gender === "FEMALE" ? "Leave blank for a sweet nickname" : gender === "MALE" ? "Leave blank for a friendly nickname" : "Leave blank and we’ll choose one for you"} placeholderTextColor={colors.textMuted} />
+          <Text style={styles.label}>About you · required</Text><TextInput accessibilityLabel="About you, required" value={bio} onChangeText={(value) => { setBio(value); setError(""); }} multiline maxLength={280} style={[styles.input, styles.bio]} placeholder="Share a little about yourself" placeholderTextColor={colors.textMuted} />
           <Text style={styles.helper}>{bio.length}/280</Text>
         </> : null}
         {step === 6 ? <>
-          <PreferenceSwitch title="Audio calls" detail="Let people reach you by voice" icon="call-outline" color={colors.secondary} value={audioEnabled} onChange={setAudioEnabled} />
+          <PreferenceSwitch title="Audio calls" detail="Let people reach you by voice" icon="call-outline" color={colors.secondary} value={audioEnabled} onChange={(value) => { setAudioEnabled(value); setError(""); }} />
           <View style={styles.separator} />
-          <PreferenceSwitch title="Video calls" detail="Let people reach you by video" icon="videocam-outline" color={colors.primary} value={videoEnabled} onChange={setVideoEnabled} />
+          <PreferenceSwitch title="Video calls" detail="Let people reach you by video" icon="videocam-outline" color={colors.primary} value={videoEnabled} onChange={(value) => { setVideoEnabled(value); setError(""); }} />
         </> : null}
-        {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
       </View>
       <Text style={styles.footer}>Your profile and preferences are saved to your UOkay account.</Text>
     </ScrollView>
     <View style={[styles.stickyAction, wide && styles.stickyActionWide]}>
-      <Pressable accessibilityRole="button" accessibilityState={{ disabled: loading || catalogueLoading, busy: loading }} disabled={loading || catalogueLoading} onPress={() => void saveCurrentStep()} style={({ pressed }) => [styles.primaryButton, (loading || pressed) && { opacity: loading ? 0.75 : 0.88 }]}>
+      {stickyError ? <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={[styles.error, styles.stickyError]}>{stickyError}</Text> : null}
+      <Pressable accessibilityRole="button" accessibilityState={{ disabled: continueDisabled, busy: loading }} disabled={continueDisabled} onPress={() => void saveCurrentStep()} style={({ pressed }) => [styles.primaryButton, (loading || pressed) && { opacity: loading ? 0.75 : 0.88 }]}>
         {loading ? <ActivityIndicator color={colors.white} /> : <Text style={styles.primaryButtonText}>{step === STEPS.length ? "Finish profile" : "Continue"}</Text>}
         {!loading ? <Ionicons name="arrow-forward" size={19} color={colors.white} /> : null}
       </Pressable>
@@ -283,6 +315,7 @@ const styles = StyleSheet.create({
   error: { color: colors.error, ...typography.supportingText },
   primaryButton: { minHeight: 54, borderRadius: 15, backgroundColor: colors.primaryButton, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: spacing.small, marginTop: spacing.small },
   stickyAction: { paddingHorizontal: spacing.large, paddingTop: spacing.small, paddingBottom: spacing.medium, backgroundColor: colors.background, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
+  stickyError: { marginBottom: spacing.small },
   stickyActionWide: { width: "100%", maxWidth: 720, alignSelf: "center" },
   primaryButtonText: { color: colors.white, ...typography.button },
   footer: { textAlign: "center", color: colors.textMuted, ...typography.caption, marginTop: spacing.small },

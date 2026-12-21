@@ -1,4 +1,5 @@
 import test from "node:test";
+import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { defaultDiscoveryPreference, isCatalogSelectionComplete, onboardingProgressPercent, resolveCatalogSelection } from "../src/onboarding-v2.ts";
 
@@ -29,4 +30,16 @@ test("legacy language and interest labels resolve to backend catalogue IDs", () 
   ];
   assert.deepEqual(resolveCatalogSelection(["English", "hi", "अज्ञात"], languages), ["en", "hi"]);
   assert.deepEqual(resolveCatalogSelection(["Music & Entertainment"], [{ id: "music", code: "music", displayName: "Music & Entertainment" }]), ["music"]);
+});
+
+test("continuing registration shows blockers at the sticky button, once to assistive tech", () => {
+  const detailsSource = readFileSync(new URL("../src/OnboardingFlow.tsx", import.meta.url), "utf8");
+  assert.match(detailsSource, /setDateOfBirthSubmitAttempted\] = useState\(false\)/);
+  assert.match(detailsSource, /setDateOfBirthTouched\(true\);\s*setDateOfBirthSubmitAttempted\(true\);\s*return;/);
+  assert.match(detailsSource, /const stickyError = \(step === 5 && dateOfBirthSubmitAttempted && dateOfBirthError\) \|\| error;/);
+  assert.match(detailsSource, /error=\{showStickyDateError \? null : dateOfBirthError\}/);
+  assert.match(detailsSource, /<Text accessibilityElementsHidden importantForAccessibility="no" style=\{styles\.error\}>\{dateOfBirthError\}/);
+  assert.match(detailsSource, /<\/ScrollView>[\s\S]*?styles\.stickyAction[\s\S]*?\{stickyError \? <Text accessibilityRole="alert"[\s\S]*?\{stickyError\}[\s\S]*?saveCurrentStep\(\)/);
+  assert.match(detailsSource, /const continueDisabled = loading \|\| \(\(step === 3 \|\| step === 4\) && catalogueLoading\);/);
+  assert.match(detailsSource, /disabled=\{continueDisabled\}/);
 });

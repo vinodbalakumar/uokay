@@ -3,6 +3,7 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { ActivityIndicator, AppState, Pressable, StyleSheet, Text, View } from "react-native";
 import type { AuthSession, CallMode } from "@uokay/contracts";
 import { getCallMediaToken } from "./services/api";
+import { callMediaStatusLabel } from "./call-media-status";
 import { createLiveMediaCleanup } from "./live-media-cleanup";
 import { colors } from "./theme";
 
@@ -115,18 +116,26 @@ function mediaDeviceFailureMessage(failure: string | undefined, mode: CallMode):
 }
 
 function NativeRoomControls({ mode, room, sdk }: { mode: CallMode; room: InstanceType<LiveKitClient["Room"]>; sdk: { native: LiveKitNative; client: LiveKitClient } }) {
-  const tracks = sdk.native.useTracks([sdk.client.Track.Source.Camera]);
+  const connection = sdk.native.useConnectionState();
+  const cameraTracks = sdk.native.useTracks(mode === "VIDEO" ? [sdk.client.Track.Source.Camera] : []);
+  const tracks = sdk.native.useTracks(mode === "VIDEO" ? [sdk.client.Track.Source.Camera, sdk.client.Track.Source.Microphone] : [sdk.client.Track.Source.Microphone], { onlySubscribed: true });
+  const subscribedRemoteTracks = tracks.filter(sdk.native.isTrackReference)
+    .filter(track => !track.participant.isLocal && track.publication.isSubscribed);
+  const remoteAudioSubscribed = subscribedRemoteTracks.some(track => track.source === sdk.client.Track.Source.Microphone);
+  const remoteVideoSubscribed = subscribedRemoteTracks.some(track => track.source === sdk.client.Track.Source.Camera);
+  const mediaStatus = callMediaStatusLabel(connection, mode, remoteAudioSubscribed, remoteVideoSubscribed);
   const [microphoneEnabled, setMicrophoneEnabled] = useState(true);
   const [cameraEnabled, setCameraEnabled] = useState(mode === "VIDEO");
   const VideoTrack = sdk.native.VideoTrack;
 
   return <View style={s.container}>
-    {mode === "VIDEO" ? <View style={s.videoGrid}>{tracks.filter(sdk.native.isTrackReference).map(track => <VideoTrack key={`${track.participant.identity}:${track.publication.trackSid}`} trackRef={track} style={s.video} />)}</View> : <Text style={s.voiceLabel}>Audio connected</Text>}
+    <Text accessibilityRole="text" accessibilityLiveRegion="polite" style={s.voiceLabel}>{mediaStatus}</Text>
+    {mode === "VIDEO" ? <View style={s.videoGrid}>{cameraTracks.filter(sdk.native.isTrackReference).map(track => <VideoTrack key={`${track.participant.identity}:${track.publication.trackSid}`} trackRef={track} style={s.video} />)}</View> : null}
     <View style={s.controls}>
       <Pressable accessibilityRole="button" onPress={() => { const next = !room.localParticipant.isMicrophoneEnabled; void room.localParticipant.setMicrophoneEnabled(next).then(() => setMicrophoneEnabled(next)); }} style={s.control}><Text style={s.controlText}>{microphoneEnabled ? "Mute mic" : "Unmute mic"}</Text></Pressable>
       {mode === "VIDEO" ? <Pressable accessibilityRole="button" onPress={() => { const next = !room.localParticipant.isCameraEnabled; void room.localParticipant.setCameraEnabled(next).then(() => setCameraEnabled(next)); }} style={s.control}><Text style={s.controlText}>{cameraEnabled ? "Turn camera off" : "Turn camera on"}</Text></Pressable> : null}
     </View>
-    <Text style={s.caption}>Local LiveKit call · audio/video is transmitted to the other participant.</Text>
+    <Text style={s.caption}>Audio and video are available when media connects.</Text>
   </View>;
 }
 

@@ -13,6 +13,18 @@ test("international pasted number is parsed once without duplicating the selecte
   assert.equal(parsed?.countryCode, "+44");
 });
 
+test("pasted US and India international numbers keep their region and E.164 calling code aligned", () => {
+  const us = parseMobileNumber("+1 202 555 0123", "IN");
+  assert.equal(us?.regionCode, "US");
+  assert.equal(us?.countryCode, "+1");
+  assert.equal(us?.e164, "+12025550123");
+
+  const india = parseMobileNumber("+91 98765 43210", "US");
+  assert.equal(india?.regionCode, "IN");
+  assert.equal(india?.countryCode, "+91");
+  assert.equal(india?.e164, "+919876543210");
+});
+
 test("rejects incomplete and invalid numbers and limits phone input characters", () => {
   assert.equal(parseMobileNumber("123", "US"), null);
   assert.equal(parseMobileNumber("not a number", "IN"), null);
