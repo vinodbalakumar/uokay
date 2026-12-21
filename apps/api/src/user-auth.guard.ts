@@ -15,11 +15,14 @@ export class UserAuthGuard implements CanActivate {
     try {
       const claims = await this.jwt.verifyAsync<UserClaims & { exp: number }>(token);
       if (claims.typ !== "user" || !claims.sub || !claims.sid) throw new Error("Invalid token claims");
-      const session = await this.prisma.refreshSession.findFirst({
-        where: { id: claims.sid, userId: claims.sub, revokedAt: null, expiresAt: { gt: new Date() } },
-        select: { id: true },
+      const session = await this.prisma.refreshSession.findUnique({
+        where: { id: claims.sid },
+        select: { id: true, userId: true, revokedAt: true, revokedReason: true, expiresAt: true },
       });
-      if (!session) throw new Error("Session is no longer active");
+      if (session?.userId === claims.sub && session.revokedReason === "SESSION_SWITCH") {
+        throw new UnauthorizedException({ code: "SESSION_REPLACED", message: "Your UOkay account was signed in on another device. You’ve been signed out here." });
+      }
+      if (!session || session.userId !== claims.sub || session.revokedAt || session.expiresAt <= new Date()) throw new Error("Session is no longer active");
       const staleBefore = new Date(Date.now() - 60_000);
       await this.prisma.user.updateMany({
         where: { id: claims.sub, status: "ACTIVE", OR: [{ lastSeenAt: null }, { lastSeenAt: { lt: staleBefore } }] },
@@ -27,7 +30,9 @@ export class UserAuthGuard implements CanActivate {
       });
       request.user = { sub: claims.sub, sid: claims.sid, typ: "user" };
       return true;
-    } catch {
+    } catch (error) {
+      const response = error instanceof UnauthorizedException ? error.getResponse() : null;
+      if (error instanceof UnauthorizedException && typeof response === "object" && response !== null && "code" in response) throw error;
       throw new UnauthorizedException({ code: "AUTH_INVALID", message: "Your session has expired. Sign in again." });
     }
   }

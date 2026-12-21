@@ -2,6 +2,7 @@ import type {
   ApiError,
   AuthenticatedUserProfile,
   AuthSession,
+  OtpVerifyResult,
   BlockedAccountView,
   CallHistoryItem,
   CallFeedback,
@@ -49,7 +50,9 @@ import type {
   UserProfile,
   UserDataExport,
 } from "@uokay/contracts";
+import { Alert, AppState } from "react-native";
 import { API_ROUTES } from "@uokay/contracts";
+import { SESSION_REPLACED_MESSAGE } from "../session-switch-copy";
 import Constants from "expo-constants";
 import * as SecureStore from "expo-secure-store";
 import { Platform } from "react-native";
@@ -57,6 +60,7 @@ import { resolveApiOrigins } from "../api-origin";
 import { releaseNotesPath, type ReleaseNote, type ReleaseNotePlatform } from "../release-notes";
 import { buildRecommendedPageQuery, buildRecommendedQuery, type RecommendedFilters } from "../discovery-filters";
 import { buildRoomFilterQuery } from "../room-filters";
+import { createSessionGeneration, handleRefreshFailure } from "../session-generation";
 
 const configuredApiPort = Number.parseInt(process.env.EXPO_PUBLIC_API_PORT ?? "8080", 10);
 const API_ORIGINS = resolveApiOrigins({
@@ -68,8 +72,43 @@ const API_ORIGINS = resolveApiOrigins({
 });
 const ACCESS_TOKEN_KEY = "uokay.access-token";
 const REFRESH_TOKEN_KEY = "uokay.refresh-token";
+const SESSION_REPLACED_NOTICE_KEY = "uokay.session-replaced-notice";
 
 let memorySession: AuthSession | null = null;
+const sessionGeneration = createSessionGeneration();
+let sessionStorageQueue: Promise<void> = Promise.resolve();
+const sessionInvalidationListeners = new Set<() => void>();
+
+function persistSession(session: AuthSession, generation: number) {
+  const write = sessionStorageQueue.then(async () => {
+    if (!sessionGeneration.isCurrent(generation)) return;
+    await Promise.all([
+      SecureStore.setItemAsync(ACCESS_TOKEN_KEY, session.accessToken),
+      SecureStore.setItemAsync(REFRESH_TOKEN_KEY, session.refreshToken),
+    ]);
+  });
+  sessionStorageQueue = write.catch(() => undefined);
+  return write;
+}
+
+function persistSessionReplacedNotice(message: string, generation: number) {
+  const write = sessionStorageQueue.then(async () => {
+    if (!sessionGeneration.isCurrent(generation)) return;
+    await SecureStore.setItemAsync(SESSION_REPLACED_NOTICE_KEY, message);
+  });
+  sessionStorageQueue = write.catch(() => undefined);
+  return write;
+}
+
+export function subscribeSessionInvalidated(listener: () => void) {
+  sessionInvalidationListeners.add(listener);
+  return () => { sessionInvalidationListeners.delete(listener); };
+}
+
+function notifySessionInvalidated() {
+  for (const listener of sessionInvalidationListeners) listener();
+}
+
 let refreshInFlight: Promise<AuthSession | null> | null = null;
 let presenceRequestQueue: Promise<unknown> = Promise.resolve();
 
@@ -181,26 +220,35 @@ async function fetchResponse(path: string, init: RequestInit, token?: string): P
 
 async function refreshSavedSession(signal?: AbortSignal): Promise<AuthSession | null> {
   if (refreshInFlight) return refreshInFlight;
+  const generation = sessionGeneration.capture();
   refreshInFlight = (async () => {
     const refreshToken = memorySession?.refreshToken ?? await SecureStore.getItemAsync(REFRESH_TOKEN_KEY);
-    if (!refreshToken) return null;
+    if (!refreshToken || !sessionGeneration.isCurrent(generation)) return null;
     try {
       const renewed = await request<AuthSession>(API_ROUTES.refresh, {
         method: "POST",
         body: JSON.stringify({ refreshToken }),
         signal,
       });
+      if (!sessionGeneration.isCurrent(generation)) return null;
       memorySession = renewed;
-      await Promise.all([
-        SecureStore.setItemAsync(ACCESS_TOKEN_KEY, renewed.accessToken),
-        SecureStore.setItemAsync(REFRESH_TOKEN_KEY, renewed.refreshToken),
-      ]);
-      return renewed;
+      await persistSession(renewed, generation);
+      return sessionGeneration.isCurrent(generation) ? renewed : null;
     } catch (error) {
-      if (error instanceof ApiRequestError && error.statusCode === 401) await clearSession();
+      if (error instanceof ApiRequestError) {
+        await handleRefreshFailure(sessionGeneration, generation, error, {
+          onSessionReplaced: async () => {
+            const message = SESSION_REPLACED_MESSAGE;
+            if (AppState.currentState === "active") Alert.alert("Signed out", message);
+            else await persistSessionReplacedNotice(message, generation);
+            notifySessionInvalidated();
+          },
+          onUnauthorized: () => clearSession({ preserveReplacementNotice: error.code === "SESSION_REPLACED" }),
+        });
+      }
       return null;
     } finally {
-      refreshInFlight = null;
+      if (sessionGeneration.isCurrent(generation)) refreshInFlight = null;
     }
   })();
   return refreshInFlight;
@@ -236,29 +284,50 @@ export async function requestOtp(payload: OtpRequest): Promise<OtpRequestResult>
   return request(API_ROUTES.requestOtp, { method: "POST", body: JSON.stringify(payload) });
 }
 
-export async function verifyOtp(payload: OtpVerification): Promise<AuthSession> {
-  const session = await request<AuthSession>(API_ROUTES.verifyOtp, {
+export async function verifyOtp(payload: OtpVerification): Promise<OtpVerifyResult> {
+  const generation = sessionGeneration.capture();
+  const result = await request<OtpVerifyResult>(API_ROUTES.verifyOtp, {
     method: "POST",
+    headers: { "x-uokay-session-switch": "v1" },
     body: JSON.stringify(payload),
   });
+  if (!sessionGeneration.isCurrent(generation)) throw new ApiRequestError({ statusCode: 401, code: "SESSION_ENDED", message: "Please sign in again." });
+  if ("switchRequired" in result) return result;
+  memorySession = result;
+  await persistSession(result, generation);
+  return result;
+}
+
+export async function confirmSessionSwitch(confirmationToken: string): Promise<AuthSession> {
+  const generation = sessionGeneration.capture();
+  const session = await request<AuthSession>(API_ROUTES.confirmSessionSwitch, {
+    method: "POST",
+    body: JSON.stringify({ confirmationToken }),
+  });
+  if (!sessionGeneration.isCurrent(generation)) throw new ApiRequestError({ statusCode: 401, code: "SESSION_ENDED", message: "Please sign in again." });
   memorySession = session;
-  await Promise.all([
-    SecureStore.setItemAsync(ACCESS_TOKEN_KEY, session.accessToken),
-    SecureStore.setItemAsync(REFRESH_TOKEN_KEY, session.refreshToken),
-  ]);
+  await persistSession(session, generation);
   return session;
+}
+
+export async function consumeSessionReplacedNotice(): Promise<string | null> {
+  const notice = await SecureStore.getItemAsync(SESSION_REPLACED_NOTICE_KEY);
+  if (notice) await SecureStore.deleteItemAsync(SESSION_REPLACED_NOTICE_KEY);
+  return notice;
 }
 
 export async function restoreSession(signal?: AbortSignal): Promise<AuthSession | null> {
   if (memorySession) return memorySession;
+  const generation = sessionGeneration.capture();
   const [accessToken, refreshToken] = await Promise.all([
     SecureStore.getItemAsync(ACCESS_TOKEN_KEY),
     SecureStore.getItemAsync(REFRESH_TOKEN_KEY),
   ]);
-  if (!accessToken || !refreshToken) return null;
+  if (!accessToken || !refreshToken || !sessionGeneration.isCurrent(generation)) return null;
 
   try {
     const user = await request<AuthenticatedUserProfile>(API_ROUTES.me, { signal }, accessToken);
+    if (!sessionGeneration.isCurrent(generation)) return null;
     const refreshedByRequest = memorySession as AuthSession | null;
     if (refreshedByRequest) {
       refreshedByRequest.user = user;
@@ -275,19 +344,24 @@ export async function restoreSession(signal?: AbortSignal): Promise<AuthSession 
   return refreshSavedSession(signal);
 }
 
-export async function clearSession() {
+export async function clearSession({ preserveReplacementNotice = false }: { preserveReplacementNotice?: boolean } = {}) {
+  sessionGeneration.end();
+  refreshInFlight = null;
   const current = memorySession;
+  memorySession = null;
   if (current) {
     await request<{ revoked: boolean }>(API_ROUTES.logout, {
       method: "POST",
       body: JSON.stringify({ refreshToken: current.refreshToken }),
     }, current.accessToken).catch(() => undefined);
   }
-  memorySession = null;
-  await Promise.all([
+  const removal = sessionStorageQueue.then(() => Promise.all([
     SecureStore.deleteItemAsync(ACCESS_TOKEN_KEY),
     SecureStore.deleteItemAsync(REFRESH_TOKEN_KEY),
-  ]);
+    ...(preserveReplacementNotice ? [] : [SecureStore.deleteItemAsync(SESSION_REPLACED_NOTICE_KEY)]),
+  ])).then(() => undefined);
+  sessionStorageQueue = removal.catch(() => undefined);
+  await removal;
 }
 
 function accessToken(session: AuthSession | null) {

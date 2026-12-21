@@ -1,0 +1,22 @@
+export function createSessionGeneration() {
+  let current = 0;
+  return {
+    capture: () => current,
+    isCurrent: (generation: number) => generation === current,
+    end: () => { current += 1; return current; },
+  };
+}
+
+export async function handleRefreshFailure(
+  gate: ReturnType<typeof createSessionGeneration>,
+  generation: number,
+  error: { statusCode: number; code: string },
+  actions: { onSessionReplaced: () => Promise<void> | void; onUnauthorized: () => Promise<void> | void },
+) {
+  if (!gate.isCurrent(generation)) return;
+  if (error.code === "SESSION_REPLACED") await actions.onSessionReplaced();
+  // Deliver the revocation message before ending the generation. That keeps
+  // the old-device notice visible while stale failures cannot clear a newer
+  // account session.
+  if (gate.isCurrent(generation) && error.statusCode === 401) await actions.onUnauthorized();
+}

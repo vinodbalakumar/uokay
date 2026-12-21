@@ -52,11 +52,12 @@ import { UOkayLogo } from "./src/UOkayLogo";
 import { LiveMediaCall } from "./src/LiveMediaCall";
 import { DEFAULT_LANGUAGE_PREFERENCES, UI_LANGUAGE_OPTIONS, CONVERSATION_LANGUAGE_OPTIONS, getSettingsCopy, mergeConversationLanguage, type LanguagePreferences, type UiLanguage } from "./src/language-preferences";
 import { loadLanguagePreferences, saveLanguagePreferences } from "./src/language-preference-storage";
-import { acceptCall, acceptFriendRequest, ApiRequestError, blockUser, cancelCall, claimSpinReward, clearSession, createConversation, createFriendRequest, createLiveRoom, disconnectPresence, endCall, endLiveRoom, getBlockedAccounts, getCall, getCallHistory, getCurrentCall, getConversationMessages, getConversations, getCreatorApplication, getCreatorDiscovery, getDemoWallet, getFriends, getLiveRoom, getLiveRooms, getNotifications, getOnboardingStatus, getRecommended, getSpinHistory, getSpinStatus, joinLiveRoom, leaveLiveRoom, markAllNotificationsRead as markAllNotificationsReadApi, markNotificationRead, promoteLiveRoomSpeaker, refreshPresence, removeFriendRequest, requestOtp, restoreSession, sendConversationMessage, startDirectCall, startMatch, submitReport, unblockUser, updateProfile, verifyOtp } from "./src/services/api";
+import { acceptCall, acceptFriendRequest, ApiRequestError, blockUser, cancelCall, claimSpinReward, clearSession, confirmSessionSwitch, consumeSessionReplacedNotice, createConversation, createFriendRequest, createLiveRoom, disconnectPresence, endCall, endLiveRoom, getBlockedAccounts, getCall, getCallHistory, getCurrentCall, getConversationMessages, getConversations, getCreatorApplication, getCreatorDiscovery, getDemoWallet, getFriends, getLiveRoom, getLiveRooms, getNotifications, getOnboardingStatus, getRecommended, getSpinHistory, getSpinStatus, joinLiveRoom, leaveLiveRoom, markAllNotificationsRead as markAllNotificationsReadApi, markNotificationRead, promoteLiveRoomSpeaker, refreshPresence, removeFriendRequest, requestOtp, restoreSession, sendConversationMessage, startDirectCall, startMatch, submitReport, subscribeSessionInvalidated, unblockUser, updateProfile, verifyOtp } from "./src/services/api";
 import { colors, radius, roomCategorySurfaces } from "./src/theme";
 import { needsProfileOnboarding } from "./src/onboarding";
 import { scheduleSplashCompletion } from "./src/splash-layout";
 import { parseMobileNumber } from "./src/phone-input";
+import { sessionSwitchPrompt } from "./src/session-switch-copy";
 
 void SplashScreen.preventAutoHideAsync().catch(() => undefined);
 
@@ -83,6 +84,7 @@ function errorText(error: unknown) {
 function authRequestErrorText(error: unknown) {
   if (error instanceof ApiRequestError) {
     if (error.code === "OTP_RATE_LIMITED") return "Please wait a little before requesting another code.";
+    if (error.code === "SESSION_SWITCH_UPDATE_REQUIRED") return error.message;
     if (error.code === "PHONE_INVALID") return "Enter a valid mobile number for the selected country.";
     if (error.code === "NETWORK_UNAVAILABLE" || error.code === "API_NOT_CONFIGURED") return "We couldn’t connect. Check your connection and try again.";
     if (error.statusCode >= 500) return "We couldn’t send a code just now. Please try again.";
@@ -325,6 +327,12 @@ function shortSummary(values: string[], maxItems = 2) {
 }
 
 export default function App() {
+  const [accountView, setAccountView] = useState(0);
+  const onAccountCleared = useCallback(() => setAccountView(value => value + 1), []);
+  return <AppRuntime key={accountView} onAccountCleared={onAccountCleared} />;
+}
+
+function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
   const ringtonePlayer = useAudioPlayer(require("./assets/incoming-call.wav"));
   const [appIsForeground, setAppIsForeground] = useState(AppState.currentState !== "background" && AppState.currentState !== "inactive");
   const appIsForegroundRef = useRef(AppState.currentState !== "background" && AppState.currentState !== "inactive");
@@ -356,6 +364,8 @@ export default function App() {
   const splashShownRef = useRef(false);
   const navigationLoggedRef = useRef(false);
   const [session, setSession] = useState<AuthSession | null>(null);
+  const sessionRef = useRef(session);
+  sessionRef.current = session;
   const [pending, setPending] = useState<PendingAuth | null>(null);
   const [devCode, setDevCode] = useState<string | null>(null);
   const [phone, setPhone] = useState("");
@@ -514,6 +524,19 @@ export default function App() {
   }, [session, reconcileCurrentCall]);
   const isIncomingRinging = appIsForeground && callDirection === "INCOMING" && call?.status === "RINGING";
   useEffect(() => {
+    let wasBackgrounded = AppState.currentState !== "active";
+    const subscription = AppState.addEventListener("change", state => {
+      if (state === "active" && wasBackgrounded) {
+        wasBackgrounded = false;
+        void consumeSessionReplacedNotice().then(notice => { if (notice) Alert.alert("Signed out", notice); });
+      } else if (state !== "active") {
+        wasBackgrounded = true;
+      }
+    });
+    return () => subscription.remove();
+  }, []);
+
+  useEffect(() => {
     let mounted = true;
     if (isIncomingRinging) {
       try {
@@ -631,6 +654,8 @@ export default function App() {
       setLanguagePreferences(preferences);
       await applySavedSession(savedSession);
       if (!mounted) return;
+      const sessionNotice = await consumeSessionReplacedNotice();
+      if (sessionNotice) Alert.alert("Signed out", sessionNotice);
       setStartupError(null);
       setStartupReady(true);
     }).catch(() => {
@@ -1058,18 +1083,34 @@ export default function App() {
     } catch (e) { notify(authRequestErrorText(e), true); } finally { otpRequestInFlight.current = false; setBusy(false); }
   };
 
+  const completeOtpSignIn = async (next: AuthSession) => {
+    setSession(next);
+    setSelectedDiscoveryLanguages([]); setSelectedDiscoveryTopics([]);
+    setFullName(next.user.fullName ?? ""); setName(next.user.nickname); setAvatarUrl(next.user.avatarUrl); setBio(next.user.bio ?? "");
+    const status = await readOnboardingStatus(next);
+    const needsOnboarding = status ? !status.onboardingCompleted : needsProfileOnboarding(next.user);
+    setScreen(needsOnboarding ? "onboarding" : "home");
+    notify(needsOnboarding ? "Welcome to UOkay. Finish your profile to get started." : "You're signed in.");
+  };
+
   const verifyCode = async () => {
     if (!pending) return;
     if (!/^\d{6}$/.test(otp)) return notify("Enter the 6-digit verification code you received.", true);
     setBusy(true); setMessage("");
     try {
-      const next = await verifyOtp({ ...pending, code: otp, ageConfirmed: true, termsAccepted: true, privacyAccepted: true }); setSession(next);
-      setSelectedDiscoveryLanguages([]); setSelectedDiscoveryTopics([]);
-      setFullName(next.user.fullName ?? ""); setName(next.user.nickname); setAvatarUrl(next.user.avatarUrl); setBio(next.user.bio ?? "");
-       const status = await readOnboardingStatus(next);
-       const needsOnboarding = status ? !status.onboardingCompleted : needsProfileOnboarding(next.user);
-      setScreen(needsOnboarding ? "onboarding" : "home");
-      notify(needsOnboarding ? "Welcome to UOkay. Finish your profile to get started." : "You're signed in.");
+      const result = await verifyOtp({ ...pending, code: otp, ageConfirmed: true, termsAccepted: true, privacyAccepted: true });
+      if ("switchRequired" in result) {
+        const prompt = sessionSwitchPrompt(Platform.OS);
+        Alert.alert(prompt.title, prompt.message, [
+          { text: "Cancel", style: "cancel", onPress: () => { setOtp(""); setScreen("auth"); notify("Your other device stays signed in."); } },
+          { text: "Switch", style: "destructive", onPress: () => {
+            setBusy(true);
+            void confirmSessionSwitch(result.confirmationToken).then(completeOtpSignIn).catch(e => notify(authRequestErrorText(e), true)).finally(() => setBusy(false));
+          } },
+        ]);
+        return;
+      }
+      await completeOtpSignIn(result);
     } catch (e) { notify(authRequestErrorText(e), true); } finally { setBusy(false); }
   };
 
@@ -1328,15 +1369,28 @@ export default function App() {
     setError(false);
   }, []);
 
+  useEffect(() => subscribeSessionInvalidated(() => {
+    const userId = sessionRef.current?.user.id;
+    if (userId) void clearPendingSpinClaim(SecureStore, userId).catch(() => undefined);
+    resetAuthForm();
+    setSession(null);
+    setCall(null);
+    setScreen("welcome");
+    onAccountCleared();
+  }), [onAccountCleared, resetAuthForm]);
+
   const logout = async () => {
     if (busy) return;
     setBusy(true);
     try {
+      const userId = session?.user.id;
       await clearSession();
+      if (userId) await clearPendingSpinClaim(SecureStore, userId).catch(() => undefined);
       resetAuthForm();
       setSession(null);
       setCall(null);
       setScreen("welcome");
+      onAccountCleared();
     } catch {
       notify("Could not sign out. Please try again.", true);
     } finally {
@@ -1909,7 +1963,7 @@ export default function App() {
   const privacyPage = session ? <ScrollView contentContainerStyle={[s.page, centered]}>
     <View style={profileStyles.navigation}><Pressable accessibilityRole="button" accessibilityLabel="Back to profile" onPress={closeProfileChild} style={profileStyles.back}><Ionicons name="chevron-back" size={24} color={colors.textPrimary} /></Pressable><Text style={profileStyles.navigationTitle}>Privacy & Safety</Text><View style={profileStyles.navigationSpacer} /></View>
     <Text style={s.body}>Manage your private account data and safety tools.</Text>
-    <AccountPrivacy session={session} onDeleted={async () => { await clearSession(); resetAuthForm(); setSession(null); setCall(null); setScreen("welcome"); setMessage("Your account and local data were deleted."); setError(false); }} />
+    <AccountPrivacy session={session} onDeleted={async () => { const userId = session?.user.id; await clearSession(); if (userId) await clearPendingSpinClaim(SecureStore, userId).catch(() => undefined); resetAuthForm(); setSession(null); setCall(null); setScreen("welcome"); setMessage("Your account and local data were deleted."); setError(false); onAccountCleared(); }} />
     <ProfileNavigationRow icon="ban-outline" label="Blocked accounts" onPress={() => setScreen("blocked")} />
   </ScrollView> : welcome;
 

@@ -1,9 +1,9 @@
-import { Body, Controller, HttpCode, HttpStatus, Post, Req, UseGuards } from "@nestjs/common";
-import type { AuthSession, OtpRequestResult } from "@uokay/contracts";
+import { Body, Controller, Headers, HttpCode, HttpStatus, Post, Req, UseGuards } from "@nestjs/common";
+import type { AuthSession, OtpRequestResult, OtpVerifyResult } from "@uokay/contracts";
 import type { Request } from "express";
 import { CurrentUser, type UserClaims } from "./current-user.decorator.js";
 import { AuthService } from "./auth.service.js";
-import { OtpRequestDto, OtpVerifyDto, RefreshDto } from "./dto.js";
+import { ConfirmSessionSwitchDto, OtpRequestDto, OtpVerifyDto, RefreshDto } from "./dto.js";
 import { data } from "./http.js";
 import { UserAuthGuard } from "./user-auth.guard.js";
 
@@ -19,8 +19,14 @@ export class AuthController {
 
   @Post("otp/verify")
   @HttpCode(HttpStatus.OK)
-  async verifyOtp(@Body() body: OtpVerifyDto): Promise<{ data: AuthSession }> {
-    return data(await this.auth.verifyOtp(body));
+  async verifyOtp(@Body() body: OtpVerifyDto, @Headers("x-uokay-session-switch") capability?: string): Promise<{ data: OtpVerifyResult }> {
+    return data(await this.auth.verifyOtp(body, capability === "v1"));
+  }
+
+  @Post("session/switch")
+  @HttpCode(HttpStatus.OK)
+  async confirmSessionSwitch(@Body() body: ConfirmSessionSwitchDto): Promise<{ data: AuthSession }> {
+    return data(await this.auth.confirmSessionSwitch(body.confirmationToken));
   }
 
   @Post("refresh")

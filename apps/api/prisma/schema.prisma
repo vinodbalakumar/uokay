@@ -208,6 +208,7 @@ model User {
   createdAt                    DateTime                      @default(now())
   updatedAt                    DateTime                      @updatedAt
   refreshSessions              RefreshSession[]
+  sessionSwitchChallenges      SessionSwitchChallenge[]
   initiatedCalls               CallSession[]                 @relation("CallInitiator")
   receivedCalls                CallSession[]                 @relation("CallReceiver")
   callFeedbackSubmitted        CallFeedback[]                @relation("CallFeedbackAuthor")
@@ -344,12 +345,28 @@ model RefreshSession {
   tokenHash String    @unique
   expiresAt DateTime
   revokedAt DateTime?
+  revokedReason String? @db.VarChar(32)
   createdAt DateTime  @default(now())
   user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, expiresAt])
   @@index([revokedAt])
   @@map("refresh_sessions")
+}
+
+model SessionSwitchChallenge {
+  id                String   @id @default(uuid()) @db.Uuid
+  tokenHash         String   @unique
+  userId            String   @db.Uuid
+  observedSessionId String   @db.Uuid
+  expiresAt         DateTime
+  consumedAt        DateTime?
+  createdAt         DateTime @default(now())
+  user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, expiresAt])
+  @@index([expiresAt])
+  @@map("session_switch_challenges")
 }
 
 model AdminAccount {

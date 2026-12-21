@@ -33,6 +33,11 @@ export class RefreshDto {
   refreshToken!: string;
 }
 
+export class ConfirmSessionSwitchDto {
+  @IsString() @Length(32, 128)
+  confirmationToken!: string;
+}
+
 export class UpdateProfileDto {
   @IsOptional() @IsString() @Length(2, 120)
   fullName?: string;

@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Injectable,
   OnModuleInit,
@@ -7,7 +8,7 @@ import {
 } from "@nestjs/common";
 import { JwtService } from "@nestjs/jwt";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import type { AuthSession, OtpRequestResult } from "@uokay/contracts";
+import type { AuthSession, OtpRequestResult, OtpVerifyResult } from "@uokay/contracts";
 import type { User } from "@prisma/client";
 import { configuration } from "./config.js";
 import { PrismaService } from "./prisma.service.js";
@@ -48,7 +49,7 @@ export class AuthService implements OnModuleInit {
     return result;
   }
 
-  async verifyOtp(input: OtpVerifyDto): Promise<AuthSession> {
+  async verifyOtp(input: OtpVerifyDto, supportsSessionSwitch = false): Promise<OtpVerifyResult> {
     const phoneE164 = normalizePhone(input.countryCode, input.phoneNumber);
     const now = new Date();
     const challenge = await this.prisma.otpChallenge.findFirst({
@@ -82,8 +83,10 @@ export class AuthService implements OnModuleInit {
       throw new ForbiddenException({ code: "AGE_RESTRICTED", message: "UOkay is available only to adults aged 18 or older." });
     }
 
-    const refreshToken = randomBytes(32).toString("base64url");
-    const session = await this.prisma.$transaction(async (tx) => {
+    const outcome = await this.prisma.$transaction(async (tx): Promise<
+      | { switchRequired: true; confirmationToken: string; deviceLabel: "another device"; expiresIn: number }
+      | { user: User; sessionId: string; refreshToken: string }
+    > => {
       const consume = await tx.otpChallenge.updateMany({
         where: { id: challenge.id, consumedAt: null, expiresAt: { gt: now }, attempts: { lt: 5 } },
         data: { consumedAt: now },
@@ -121,10 +124,28 @@ export class AuthService implements OnModuleInit {
       // Updating the account row serializes OTP takeovers against refresh and
       // logout operations for this account. Keep this inside the same transaction.
       await tx.user.updateMany({ where: { id: user.id }, data: { lastSeenAt: now } });
-      await tx.refreshSession.updateMany({
-        where: { userId: user.id, revokedAt: null },
-        data: { revokedAt: now },
+      const activeSessions = await tx.refreshSession.findMany({
+        where: { userId: user.id, revokedAt: null, expiresAt: { gt: now } },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        take: 2,
+        select: { id: true },
       });
+      if (activeSessions.length > 0) {
+        if (!supportsSessionSwitch) {
+          throw new ConflictException({ code: "SESSION_SWITCH_UPDATE_REQUIRED", message: "Update UOkay to safely switch your sign-in to this device." });
+        }
+        const observedSessionId = activeSessions.at(0)?.id;
+        if (!observedSessionId) throw new UnauthorizedException({ code: "SESSION_SWITCH_STALE", message: "The other sign-in changed. Verify your code again." });
+        const confirmationToken = randomBytes(32).toString("base64url");
+        await tx.sessionSwitchChallenge.create({ data: {
+          tokenHash: hashOpaqueToken(confirmationToken),
+          userId: user.id,
+          observedSessionId,
+          expiresAt: new Date(now.getTime() + 3 * 60 * 1000),
+        } });
+        return { switchRequired: true, confirmationToken, deviceLabel: "another device", expiresIn: 180 };
+      }
+      const refreshToken = randomBytes(32).toString("base64url");
       const refreshSession = await tx.refreshSession.create({
         data: {
           userId: user.id,
@@ -132,16 +153,63 @@ export class AuthService implements OnModuleInit {
           expiresAt: new Date(now.getTime() + configuration.refreshTokenTtlSeconds * 1000),
         },
       });
-      return { user, sessionId: refreshSession.id };
+      return { user, sessionId: refreshSession.id, refreshToken };
     });
 
-    return this.makeSession(session.user, session.sessionId, refreshToken);
+    if ("switchRequired" in outcome) return outcome;
+    return this.makeSession(outcome.user, outcome.sessionId, outcome.refreshToken);
+  }
+
+  async confirmSessionSwitch(confirmationToken: string): Promise<AuthSession> {
+    const tokenHash = hashOpaqueToken(confirmationToken);
+    const now = new Date();
+    const refreshToken = randomBytes(32).toString("base64url");
+    const result = await this.prisma.$transaction(async (tx) => {
+      const challenge = await tx.sessionSwitchChallenge.findUnique({ where: { tokenHash } });
+      if (!challenge || challenge.consumedAt || challenge.expiresAt <= now) {
+        throw new UnauthorizedException({ code: "SESSION_SWITCH_INVALID", message: "This sign-in confirmation expired. Verify your code again." });
+      }
+      const user = await tx.user.findUnique({ where: { id: challenge.userId } });
+      assertAccountCanSignIn(user?.status);
+      // This row update serializes switch confirmation against refresh, logout,
+      // and a second switch confirmation for the same account.
+      await tx.user.updateMany({ where: { id: challenge.userId }, data: { lastSeenAt: now } });
+      const active = await tx.refreshSession.findMany({
+        where: { userId: challenge.userId, revokedAt: null, expiresAt: { gt: now } },
+        take: 2,
+        select: { id: true },
+      });
+      const activeSessionId = active.at(0)?.id;
+      if (active.length !== 1 || !activeSessionId || activeSessionId !== challenge.observedSessionId) {
+        throw new UnauthorizedException({ code: "SESSION_SWITCH_STALE", message: "The other sign-in changed. Verify your code again." });
+      }
+      const consumed = await tx.sessionSwitchChallenge.updateMany({
+        where: { id: challenge.id, consumedAt: null, expiresAt: { gt: now }, observedSessionId: challenge.observedSessionId },
+        data: { consumedAt: now },
+      });
+      if (consumed.count !== 1) throw new UnauthorizedException({ code: "SESSION_SWITCH_INVALID", message: "This sign-in confirmation was already used." });
+      const revoked = await tx.refreshSession.updateMany({
+        where: { id: challenge.observedSessionId, userId: challenge.userId, revokedAt: null, expiresAt: { gt: now } },
+        data: { revokedAt: now, revokedReason: "SESSION_SWITCH" },
+      });
+      if (revoked.count !== 1) throw new UnauthorizedException({ code: "SESSION_SWITCH_STALE", message: "The other sign-in changed. Verify your code again." });
+      const created = await tx.refreshSession.create({ data: {
+        userId: challenge.userId,
+        tokenHash: hashOpaqueToken(refreshToken),
+        expiresAt: new Date(now.getTime() + configuration.refreshTokenTtlSeconds * 1000),
+      } });
+      return { user, sessionId: created.id };
+    });
+    return this.makeSession(result.user!, result.sessionId, refreshToken);
   }
 
   async refresh(refreshToken: string): Promise<AuthSession> {
     const tokenHash = hashOpaqueToken(refreshToken);
     const now = new Date();
     const existing = await this.prisma.refreshSession.findUnique({ where: { tokenHash }, include: { user: true } });
+    if (existing?.revokedReason === "SESSION_SWITCH") {
+      throw new UnauthorizedException({ code: "SESSION_REPLACED", message: "Your UOkay account was signed in on another device. You’ve been signed out here." });
+    }
     if (!existing || existing.revokedAt || existing.expiresAt <= now || existing.user.status !== "ACTIVE") {
       throw new UnauthorizedException({ code: "REFRESH_INVALID", message: "Your session expired. Sign in again." });
     }
@@ -151,7 +219,7 @@ export class AuthService implements OnModuleInit {
       await tx.user.updateMany({ where: { id: existing.userId }, data: { lastSeenAt: now } });
       const revoked = await tx.refreshSession.updateMany({
         where: { id: existing.id, userId: existing.userId, revokedAt: null, expiresAt: { gt: now } },
-        data: { revokedAt: now },
+        data: { revokedAt: now, revokedReason: "REFRESH_ROTATED" },
       });
       if (revoked.count !== 1) {
         throw new UnauthorizedException({ code: "REFRESH_REPLAYED", message: "This refresh token has already been used." });
@@ -175,7 +243,7 @@ export class AuthService implements OnModuleInit {
       await tx.user.updateMany({ where: { id: userId }, data: { lastSeenAt: now } });
       await tx.refreshSession.updateMany({
         where: { id: sessionId, userId, revokedAt: null },
-        data: { revokedAt: now },
+        data: { revokedAt: now, revokedReason: "USER_LOGOUT" },
       });
     });
     return { revoked: true };

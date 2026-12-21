@@ -5,74 +5,100 @@ jest.unstable_mockModule("@nestjs/jwt", () => ({ JwtService: class {} }));
 const { AuthService } = await import("./auth.service.js");
 const { UserAuthGuard } = await import("./user-auth.guard.js");
 
-it("accepts the second OTP session and rejects the first device's next authenticated request", async () => {
-  const salt = "synthetic-takeover-test";
-  const testCode = "654321";
-  const codeHash = await hashOtp(testCode, salt);
-  const user = {
-    id: "synthetic-user",
-    phoneE164: "+12025550123",
-    countryCode: "+1",
-    dateOfBirth: new Date("1990-01-01"),
-    nickname: "Synthetic user",
-    avatarUrl: null,
-    bio: null,
-    languages: [],
-    interests: [],
-    status: "ACTIVE",
-    lastSeenAt: new Date(),
-    callAvailability: { audio: false, video: false },
-  };
-  const sessions: Array<{ id: string; userId: string; tokenHash: string; revokedAt: Date | null; expiresAt: Date }> = [];
-  const sessionDb = {
-    async updateMany({ where, data }: { where: { id?: string; userId: string; revokedAt: null; expiresAt?: { gt: Date } }; data: { revokedAt: Date } }) {
-      const active = sessions.filter(s => s.userId === where.userId && s.revokedAt === where.revokedAt &&
-        (!where.id || s.id === where.id) && (!where.expiresAt || s.expiresAt > where.expiresAt.gt));
-      active.forEach(s => { s.revokedAt = data.revokedAt; });
-      return { count: active.length };
+const now = () => new Date();
+const user = {
+  id: "synthetic-user", phoneE164: "+12025550123", countryCode: "+1",
+  dateOfBirth: new Date("1990-01-01"), nickname: "Synthetic", avatarUrl: null,
+  bio: null, languages: [], interests: [], status: "ACTIVE", lastSeenAt: now(),
+  callAvailability: { audio: false, video: false },
+};
+
+function fixture() {
+  const salt = "synthetic-session-switch";
+  const sessions: Array<any> = [];
+  const challenges: Array<any> = [];
+  let challengeNumber = 0;
+  let sessionNumber = 0;
+  let transactionTail = Promise.resolve();
+  const active = () => sessions.filter(s => !s.revokedAt && s.expiresAt > now());
+  const refreshSession = {
+    async findMany({ where }: any) {
+      return sessions.filter(s => s.userId === where.userId && s.revokedAt === where.revokedAt && s.expiresAt > where.expiresAt.gt)
+        .sort((a,b) => b.createdAt.getTime()-a.createdAt.getTime()).slice(0,2).map(s=>({id:s.id}));
     },
-    async create({ data }: { data: { userId: string; tokenHash: string; expiresAt: Date } }) {
-      const session = { id: "synthetic-session-" + (sessions.length + 1), revokedAt: null, ...data };
-      sessions.push(session);
-      return session;
+    async findUnique({ where }: any) {
+      const found = where.id ? sessions.find(s=>s.id===where.id) : sessions.find(s=>s.tokenHash===where.tokenHash);
+      return found ? {...found,user} : null;
     },
-    async findUnique({ where }: { where: { tokenHash: string } }) {
-      const match = sessions.find(s => s.tokenHash === where.tokenHash);
-      return match ? { ...match, user } : null;
+    async updateMany({where,data}:any) {
+      const found=sessions.filter(s=>(!where.id||s.id===where.id)&&s.userId===where.userId&&s.revokedAt===where.revokedAt&&(!where.expiresAt||s.expiresAt>where.expiresAt.gt));
+      found.forEach(s=>Object.assign(s,data));return {count:found.length};
     },
-    async findFirst({ where }: { where: { id: string; userId: string; revokedAt: null; expiresAt: { gt: Date } } }) {
-      return sessions.find(s => s.id === where.id && s.userId === where.userId &&
-        s.revokedAt === where.revokedAt && s.expiresAt > where.expiresAt.gt);
+    async create({data}:any) {const row={id:"session-"+(++sessionNumber),createdAt:now(),revokedAt:null,revokedReason:null,...data};sessions.push(row);return row;},
+  };
+  const tx:any = {
+    otpChallenge:{async updateMany(){return {count:1};}},
+    user:{async findUnique(){return user;},async upsert(){return user;},async updateMany(){return {count:1};}},
+    refreshSession,
+    sessionSwitchChallenge:{
+      async create({data}:any){const row={id:"switch-"+(++challengeNumber),consumedAt:null,...data};challenges.push(row);return row;},
+      async findUnique({where}:any){return challenges.find(c=>c.tokenHash===where.tokenHash)??null;},
+      async updateMany({where,data}:any){const c=challenges.find(x=>x.id===where.id&&!x.consumedAt&&x.expiresAt>where.expiresAt.gt&&x.observedSessionId===where.observedSessionId);if(!c)return {count:0};Object.assign(c,data);return {count:1};},
     },
   };
-  let challenge = 0;
-  const userDb = { async findUnique() { return user; }, async upsert() { return user; }, async updateMany() { return { count: 1 }; } };
-  const tx = { otpChallenge: { async updateMany() { return { count: 1 }; } }, user: userDb, refreshSession: sessionDb };
-  const prisma = {
-    user: userDb,
-    refreshSession: sessionDb,
-    otpChallenge: { async findFirst() { return { id: "challenge-" + (++challenge), salt, codeHash }; } },
-    async $transaction(callback: (transaction: typeof tx) => unknown) { return callback(tx); },
+  const prisma:any={
+    user:tx.user,refreshSession,
+    otpChallenge:{async findFirst(){return {id:"otp-"+challengeNumber,salt,codeHash:await hashOtp("654321",salt)};}},
+    async $transaction(run:any){let release!:()=>void;const prior=transactionTail;transactionTail=new Promise<void>(resolve=>{release=resolve;});await prior;try{return await run(tx);}finally{release();}},
   };
-  const jwt = {
-    async signAsync(claims: { sid: string }) { return claims.sid; },
-    async verifyAsync(sid: string) { return { sub: user.id, sid, typ: "user" }; },
-  };
-  const service = new AuthService(prisma as never, jwt as never);
-  const guard = new UserAuthGuard(jwt as never, prisma as never);
-  const check = (accessToken: string) => guard.canActivate({
-    switchToHttp: () => ({ getRequest: () => ({ headers: { authorization: "Bearer " + accessToken } }) }),
-  } as never);
-  const input = { countryCode: "+1", phoneNumber: "2025550123", code: testCode, ageConfirmed: true, termsAccepted: true, privacyAccepted: true } as const;
-  const deviceA = await service.verifyOtp(input);
-  await expect(check(deviceA.accessToken)).resolves.toBe(true);
-  const rotatedDeviceA = await service.refresh(deviceA.refreshToken);
-  await expect(check(rotatedDeviceA.accessToken)).resolves.toBe(true);
-  const deviceB = await service.verifyOtp(input);
-  await expect(check(deviceA.accessToken)).rejects.toMatchObject({ response: { code: "AUTH_INVALID" } });
-  await expect(check(rotatedDeviceA.accessToken)).rejects.toMatchObject({ response: { code: "AUTH_INVALID" } });
-  await expect(service.refresh(rotatedDeviceA.refreshToken)).rejects.toMatchObject({ response: { code: "REFRESH_INVALID" } });
-  await service.logout(user.id, rotatedDeviceA.accessToken);
-  await expect(check(deviceB.accessToken)).resolves.toBe(true);
-  expect(sessions.filter(session => session.revokedAt === null)).toHaveLength(1);
+  const jwt:any={async signAsync(claims:any){return claims.sid;},async verifyAsync(sid:string){return {sub:user.id,sid,typ:"user"};}};
+  return {service:new AuthService(prisma,jwt),guard:new UserAuthGuard(jwt,prisma),sessions,challenges,active};
+}
+const input={countryCode:"+1",phoneNumber:"2025550123",code:"654321",ageConfirmed:true,termsAccepted:true,privacyAccepted:true} as const;
+const check=(guard:any,token:string)=>guard.canActivate({switchToHttp:()=>({getRequest:()=>({headers:{authorization:"Bearer "+token}})})} as never);
+
+it("requires the versioned switch capability for old clients and preserves their old session",async()=>{
+ const f=fixture();const old=await f.service.verifyOtp(input);if("switchRequired" in old)throw Error("unexpected switch");
+ await expect(f.service.verifyOtp(input)).rejects.toMatchObject({response:{code:"SESSION_SWITCH_UPDATE_REQUIRED"}});
+ expect(f.active().map(s=>s.id)).toEqual([f.sessions[0].id]);
+ await expect(check(f.guard,old.accessToken)).resolves.toBe(true);
+ expect(f.challenges).toHaveLength(0);
+});
+
+it("keeps the old session until Switch, then atomically replaces it and rejects replay",async()=>{
+ const f=fixture();const old=await f.service.verifyOtp(input);expect("switchRequired" in old).toBe(false);if("switchRequired" in old)return;
+ const prompt=await f.service.verifyOtp(input,true);expect("switchRequired" in prompt).toBe(true);if(!("switchRequired" in prompt))return;
+ expect(f.active().map(s=>s.id)).toEqual([f.sessions[0].id]);
+ await expect(check(f.guard,old.accessToken)).resolves.toBe(true);
+ const current=await f.service.confirmSessionSwitch(prompt.confirmationToken);
+ expect(f.active()).toHaveLength(1);expect(f.active()[0].id).not.toBe(f.sessions[0].id);
+ await expect(check(f.guard,old.accessToken)).rejects.toMatchObject({response:{code:"SESSION_REPLACED"}});
+ await expect(f.service.refresh(old.refreshToken)).rejects.toMatchObject({response:{code:"SESSION_REPLACED"}});
+ await expect(check(f.guard,current.accessToken)).resolves.toBe(true);
+ await expect(f.service.confirmSessionSwitch(prompt.confirmationToken)).rejects.toMatchObject({response:{code:"SESSION_SWITCH_INVALID"}});
+});
+
+it("preserves the old session when the confirmation is cancelled or expires",async()=>{
+ const f=fixture();const old=await f.service.verifyOtp(input);if("switchRequired" in old)throw Error("unexpected switch");
+ const prompt=await f.service.verifyOtp(input,true);if(!("switchRequired" in prompt))throw Error("switch prompt missing");
+ expect(f.active()).toHaveLength(1);await expect(check(f.guard,old.accessToken)).resolves.toBe(true);
+ await expect(f.service.refresh(old.refreshToken)).resolves.toMatchObject({user:{id:user.id}});
+ expect(f.active()).toHaveLength(1);
+ const expired=await f.service.verifyOtp(input,true);if(!("switchRequired" in expired))throw Error("switch prompt missing");
+ f.challenges.at(-1)?.expiresAt.setTime(Date.now()-1);
+ await expect(f.service.confirmSessionSwitch(expired.confirmationToken)).rejects.toMatchObject({response:{code:"SESSION_SWITCH_INVALID"}});
+});
+
+it("rejects stale switch attempts after the observed session rotates",async()=>{
+ const f=fixture();const old=await f.service.verifyOtp(input);if("switchRequired" in old)throw Error("unexpected switch");
+ const prompt=await f.service.verifyOtp(input,true);if(!("switchRequired" in prompt))throw Error("switch prompt missing");
+ await f.service.refresh(old.refreshToken);
+ await expect(f.service.confirmSessionSwitch(prompt.confirmationToken)).rejects.toMatchObject({response:{code:"SESSION_SWITCH_STALE"}});
+ expect(f.active()).toHaveLength(1);
+});
+
+it("allows only one concurrent confirmation to consume a challenge",async()=>{
+ const f=fixture();await f.service.verifyOtp(input);const prompt=await f.service.verifyOtp(input,true);if(!("switchRequired" in prompt))throw Error("switch prompt missing");
+ const results=await Promise.allSettled([f.service.confirmSessionSwitch(prompt.confirmationToken),f.service.confirmSessionSwitch(prompt.confirmationToken)]);
+ expect(results.filter(x=>x.status==="fulfilled")).toHaveLength(1);expect(f.active()).toHaveLength(1);
 });

@@ -71,6 +71,15 @@ export interface AuthSession {
   user: AuthenticatedUserProfile;
 }
 
+export interface SessionSwitchRequired {
+  switchRequired: true;
+  confirmationToken: string;
+  deviceLabel: "another device";
+  expiresIn: number;
+}
+
+export type OtpVerifyResult = AuthSession | SessionSwitchRequired;
+
 /** Private fields returned only to the signed-in account, never to discovery. */
 export interface AuthenticatedUserProfile extends UserProfile {
   presencePreference: PresencePreference;
@@ -624,6 +633,7 @@ export const API_BASE_PATH = "/api/v1" as const;
 export const API_ROUTES = {
   requestOtp: `${API_BASE_PATH}/auth/otp/request`,
   verifyOtp: `${API_BASE_PATH}/auth/otp/verify`,
+  confirmSessionSwitch: `${API_BASE_PATH}/auth/session/switch`,
   refresh: `${API_BASE_PATH}/auth/refresh`,
   logout: `${API_BASE_PATH}/auth/logout`,
   me: `${API_BASE_PATH}/me`,
