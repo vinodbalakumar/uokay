@@ -144,7 +144,7 @@ export function LoginScreen({
                 <FormInput
                   label="Phone number"
                   accessibilityHint="Enter a mobile number. Include a plus sign for an international number."
-                  autoComplete="tel"
+                  autoComplete="off"
                   autoCorrect={false}
                   editable={!loading}
                   error={phoneError}
@@ -155,7 +155,8 @@ export function LoginScreen({
                   placeholder="Mobile number"
                   placeholderTextColor={colors.textMuted}
                   returnKeyType="done"
-                  textContentType="telephoneNumber"
+                  textContentType="none"
+                  importantForAutofill="no"
                   value={phone}
                 />
               </View>

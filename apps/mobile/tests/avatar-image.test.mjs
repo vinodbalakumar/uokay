@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { chooseAvatarImageSource, getAvatarInitials, resolveAvatarImageSource } from "../src/avatar-image.ts";
 
@@ -30,4 +31,22 @@ test("fallback uses accessible initials without showing a logo or broken image",
   assert.equal(getAvatarInitials("सिया"), "स");
   assert.equal(getAvatarInitials(""), "");
   assert.equal(getAvatarInitials(null), "");
+});
+
+test("profile edit photo control uses shared uploaded-photo and preset fallback rendering", async () => {
+  const app = await readFile(new URL("../App.tsx", import.meta.url), "utf8");
+  assert.match(app, /function ProfilePhotoButton[\s\S]*?<ProfileAvatar imageUri=\{uri\} fallbackImageUri=\{fallbackImageUri\}/);
+  assert.match(app, /<ProfilePhotoButton uri=\{avatarUrl\} fallbackImageUri=\{session\?\.user\.defaultAvatar\?\.assetKey\}/);
+});
+
+test("a decoded avatar remains mounted when only fallback metadata changes", async () => {
+  const component = await readFile(new URL("../src/ProfileAvatar.tsx", import.meta.url), "utf8");
+  const unchangedUrl = "https://cdn.example.test/avatar.jpg";
+  assert.deepEqual(
+    chooseAvatarImageSource(unchangedUrl, "uokay-avatar:male-01"),
+    chooseAvatarImageSource(unchangedUrl, "uokay-avatar:male-02")
+  );
+  assert.match(component, /<RemoteAvatarImage\s+key=\{\x60\$\{resolvedImage\.role\}:\$\{resolvedImage\.uri\}\x60\}/);
+  assert.match(component, /function RemoteAvatarImage[\s\S]*?onLoad=\{\(\) => setLoaded\(true\)\}[\s\S]*?opacity: loaded \? 1 : 0/);
+  assert.doesNotMatch(component, /loadedRemoteUri|setLoadedRemoteUri/);
 });

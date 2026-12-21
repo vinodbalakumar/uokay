@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { Ionicons } from "@expo/vector-icons";
 import { Image, StyleSheet, View, type StyleProp, type ViewStyle } from "react-native";
-import { chooseAvatarImageSource } from "./avatar-image";
+import { chooseAvatarImageSource, type ResolvedAvatarImage } from "./avatar-image";
 import { DefaultAvatarArt } from "./DefaultAvatarArt";
 import { parseAvatarIllustration, temporaryAvatarKey } from "./default-avatars";
 import { bundledAvatarSource } from "./avatar-assets";
@@ -49,31 +49,48 @@ export function ProfileAvatar({ imageUri, fallbackImageUri, displayName, size = 
       accessibilityRole="image"
       style={[styles.avatar, { width: frameWidth, height: frameHeight, borderRadius: frameRadius }, variant === "portrait" && styles.portrait, style]}
     >
-      {resolvedImage ? (
-        <Image
-          accessible
-          accessibilityLabel={`Profile image for ${label}`}
-          onError={() => resolvedImage.role === "primary"
-            ? setFailedPrimaryUri(resolvedImage.uri)
-            : setFailedFallbackUri(resolvedImage.uri)}
-          resizeMode="cover"
-          source={{ uri: resolvedImage.uri }}
-          style={StyleSheet.absoluteFill}
-        />
-      ) : localFallback && failedBundledKey !== illustrationKey ? (
-        <Image accessible accessibilityLabel={`Profile avatar for ${label}`} onError={() => setFailedBundledKey(illustrationKey)} resizeMode="cover" source={localFallback} style={StyleSheet.absoluteFill} />
-      ) : illustration ? (
-        <DefaultAvatarArt assetKey={illustrationKey} width={frameWidth} height={frameHeight} borderRadius={frameRadius} />
-      ) : (
-        <Ionicons accessibilityLabel={`Avatar artwork unavailable for ${label}`} name="person-circle-outline" size={Math.min(frameWidth, frameHeight) * 0.7} color={colors.textMuted} />
-      )}
+      {/* Keep the assigned illustration visible beneath network images. A stalled
+          remote photo must never leave an empty avatar while Image is loading. */}
+      {illustration ? <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.illustration]}><DefaultAvatarArt assetKey={illustrationKey} width={frameWidth} height={frameHeight} borderRadius={frameRadius} /></View> : null}
+      {localFallback && failedBundledKey !== illustrationKey ? <Image
+        accessible={!resolvedImage}
+        accessibilityLabel={!resolvedImage ? `Profile avatar for ${label}` : undefined}
+        onError={() => setFailedBundledKey(illustrationKey)}
+        resizeMode="cover"
+        source={localFallback}
+        style={StyleSheet.absoluteFill}
+      /> : null}
+      {resolvedImage ? <RemoteAvatarImage
+        key={`${resolvedImage.role}:${resolvedImage.uri}`}
+        image={resolvedImage}
+        label={label}
+        onError={() => resolvedImage.role === "primary"
+          ? setFailedPrimaryUri(resolvedImage.uri)
+          : setFailedFallbackUri(resolvedImage.uri)}
+      /> : null}
+      {!resolvedImage && !localFallback && !illustration ? <Ionicons accessibilityLabel={`Avatar artwork unavailable for ${label}`} name="person-circle-outline" size={Math.min(frameWidth, frameHeight) * 0.7} color={colors.textMuted} /> : null}
       {online ? <View accessibilityElementsHidden style={[styles.onlineDot, { width: onlineDotSize ?? Math.max(10, size * 0.19), height: onlineDotSize ?? Math.max(10, size * 0.19), borderRadius: size / 2, borderWidth: Math.max(1, size * 0.035) }]} /> : null}
     </View>
   );
 }
 
+// Readiness belongs to the keyed image, not to other profile metadata.
+function RemoteAvatarImage({ image, label, onError }: { image: ResolvedAvatarImage; label: string; onError: () => void }) {
+  const [loaded, setLoaded] = useState(false);
+  return <Image
+    accessible={loaded}
+    accessibilityLabel={`Profile image for ${label}`}
+    onLoad={() => setLoaded(true)}
+    onError={onError}
+    resizeMode="cover"
+    source={{ uri: image.uri }}
+    style={[StyleSheet.absoluteFill, { opacity: loaded ? 1 : 0 }]}
+  />;
+}
+
 const styles = StyleSheet.create({
   avatar: { overflow: "hidden", alignItems: "center", justifyContent: "center", backgroundColor: colors.pinkSurface, borderWidth: 2, borderColor: colors.white },
   portrait: { borderWidth: 0 },
+  illustration: { alignItems: "center", justifyContent: "center" },
   onlineDot: { position: "absolute", right: 0, bottom: 1, backgroundColor: colors.success, borderColor: colors.white },
 });

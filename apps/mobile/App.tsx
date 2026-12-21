@@ -1,3 +1,4 @@
+import { refreshLocalInstallation } from "./src/installation-identity-platform";
 import { Ionicons } from "@expo/vector-icons";
 import type { AuthSession, AuthenticatedUserProfile, BlockedAccountView, CallHistoryItem, CallMode, CallSession, ChatMessage, ConversationSummary, CreatorApplicationView, CreatorDiscoveryProfile, CreatorLiveStartResult, FriendRequestView, FriendsOverview, LiveRoomDetail, LiveRoomSummary, NotificationView, ProfileUpdate, RoomCategory, SafetyReport, SpinClaimHistoryItem, SpinClaimReceipt, SpinStatus, UserProfile } from "@uokay/contracts";
 import { StatusBar } from "expo-status-bar";
@@ -38,6 +39,7 @@ import { formatPresenceSchedule, presenceColor, presenceLabel } from "./src/pres
 import { CelebrityConnectScreen } from "./src/CelebrityConnectScreen";
 import { CallFeedbackScreen } from "./src/CallFeedbackScreen";
 import { LiveMediaRoom } from "./src/LiveMediaRoom.native";
+import { uconnectCardPresenceCopy } from "./src/uconnect-card-presence";
 import { SpinHistoryScreen } from "./src/SpinHistoryScreen";
 import { SpinRulesScreen } from "./src/SpinRulesScreen";
 import { SpinWinScreen, type SpinStage } from "./src/SpinWinScreen";
@@ -241,21 +243,23 @@ const HomeProfileCard = React.memo(function HomeProfileCard({ profile, width, bu
   const borderColor = scrollX.interpolate({ inputRange, outputRange: [colors.border, colors.primary, colors.border], extrapolate: "clamp" });
   const shadowOpacity = scrollX.interpolate({ inputRange, outputRange: [0.04, 0.18, 0.04], extrapolate: "clamp" });
   const presence = profile.presence;
+  const statusColor = presenceColor(presence);
   const locationName = profile.locationName?.trim();
-  const statusStyle = presence === "AVAILABLE" ? homeCardStyles.statusOnline : presence === "BUSY" ? homeCardStyles.statusBusy : homeCardStyles.statusOffline;
   return <Animated.View style={[homeCardStyles.card, { width, transform: [{ scale }], opacity, borderColor, shadowOpacity }]}>
       <Pressable accessibilityRole="button" accessibilityLabel={`View ${profile.nickname}'s profile`} onPress={onOpen} style={homeCardStyles.portrait}>
         <ProfileAvatar imageUri={profile.avatarUrl} fallbackImageUri={profile.defaultAvatar?.assetKey} displayName={profile.nickname} gender={profile.gender} variant="portrait" width={width} height={100} borderRadius={17} style={homeCardStyles.portraitImage} />
-        <View style={[homeCardStyles.statusPill, statusStyle, { borderColor: `${presenceColor(presence)}66` }]}><View style={[homeCardStyles.statusDot, { backgroundColor: presenceColor(presence) }]} /><Text numberOfLines={1} style={[homeCardStyles.statusText, { color: presenceColor(presence) }]}>{profilePresenceCopy(profile)}</Text></View>
       </Pressable>
       <View style={homeCardStyles.details}>
-        <Pressable accessibilityRole="button" accessibilityLabel={`View ${profile.nickname}'s profile`} onPress={onOpen}><Text numberOfLines={2} style={homeCardStyles.name}>{profile.nickname}{profile.age !== null && profile.age !== undefined ? `, ${profile.age}` : ""}</Text></Pressable>
-        {profile.languages.length ? <View style={homeCardStyles.metaRow}><Ionicons name="globe-outline" size={14} color={colors.textMuted} /><Text numberOfLines={2} style={homeCardStyles.languages}>{profile.languages.join(" · ")}</Text></View> : null}
+        <View style={homeCardStyles.nameStatusRow}>
+          <Pressable accessibilityRole="button" accessibilityLabel={`View ${profile.nickname}'s profile`} onPress={onOpen}><Text style={homeCardStyles.name}>{profile.nickname}{profile.age !== null && profile.age !== undefined ? `, ${profile.age}` : ""}</Text></Pressable>
+          <View accessibilityRole="text" accessibilityLabel={`Status: ${uconnectCardPresenceCopy(presence)}`} style={homeCardStyles.statusPill}><View style={[homeCardStyles.statusDot, { backgroundColor: statusColor }]} /><Text style={[homeCardStyles.statusText, { color: statusColor }]}>{uconnectCardPresenceCopy(presence)}</Text></View>
+        </View>
         <View accessibilityLabel={locationName ? `Location: ${locationName}` : "Location not shared"} style={homeCardStyles.metaRow}><Ionicons name="location-outline" size={14} color={colors.textMuted} /><Text numberOfLines={1} style={[homeCardStyles.languages, !locationName && homeCardStyles.locationUnavailable]}>{locationName || "Location not shared"}</Text></View>
+        {profile.languages.length ? <View style={homeCardStyles.metaRow}><Ionicons name="globe-outline" size={14} color={colors.textMuted} /><Text numberOfLines={2} style={homeCardStyles.languages}>{profile.languages.join(" · ")}</Text></View> : null}
         {modes.length ? <View style={homeCardStyles.actions}>{modes.map(mode => {
           const audio = mode === "AUDIO";
-          return <Pressable key={mode} accessibilityRole="button" accessibilityLabel={`${audio ? "Join Audio" : "Join Video"} with ${profile.nickname}`} accessibilityState={{ disabled: busy }} disabled={busy} onPress={() => onCall(mode)} style={[homeCardStyles.callButton, audio ? homeCardStyles.audioButton : homeCardStyles.videoButton, modes.length === 1 && homeCardStyles.singleAction, busy && homeCardStyles.disabled]}>
-            <Ionicons name={audio ? "call" : "videocam"} size={17} color={colors.white} />
+          return <Pressable key={mode} accessibilityRole="button" accessibilityLabel={`${audio ? "Join Audio" : "Join Video"} with ${profile.nickname}`} accessibilityState={{ disabled: busy, busy }} disabled={busy} onPress={() => onCall(mode)} style={({ pressed }) => [homeCardStyles.callButton, audio ? homeCardStyles.audioButton : homeCardStyles.videoButton, modes.length === 1 && homeCardStyles.singleAction, busy && homeCardStyles.disabled, pressed && !busy && homeCardStyles.callButtonPressed]}>
+            {busy ? <ActivityIndicator size="small" color={audio ? colors.primaryButton : colors.secondaryPressed} /> : <Ionicons name={audio ? "call" : "videocam"} size={16} color={audio ? colors.primaryButton : colors.secondaryPressed} />}
             <Text numberOfLines={1} style={homeCardStyles.callLabel}>{audio ? "Audio" : "Video"}</Text>
           </Pressable>;
         })}</View> : <View style={homeCardStyles.actions}><Pressable accessibilityRole="button" accessibilityLabel={`View ${profile.nickname}'s profile`} onPress={onOpen} style={homeCardStyles.viewProfile}><Text style={homeCardStyles.viewProfileText}>View Profile</Text></Pressable></View>}
@@ -286,9 +290,9 @@ function formatCompactUCoins(value: number) {
   return new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 }).format(value);
 }
 
-function ProfilePhotoButton({ uri, onPress }: { uri: string | null; onPress: () => void }) {
+function ProfilePhotoButton({ uri, fallbackImageUri, displayName, gender, onPress }: { uri: string | null; fallbackImageUri?: string | null; displayName?: string | null; gender?: UserProfile["gender"]; onPress: () => void }) {
   return <Pressable accessibilityRole="button" onPress={onPress} style={s.profilePhotoPicker}>
-    <View style={s.profilePhotoPreview}>{uri ? <Image source={{ uri }} resizeMode="cover" style={s.profilePhotoImage} /> : <Ionicons name="person-outline" size={28} color={colors.primary} />}</View>
+    <View style={s.profilePhotoPreview}><ProfileAvatar imageUri={uri} fallbackImageUri={fallbackImageUri} displayName={displayName} gender={gender} size={52} /></View>
     <View style={{ flex: 1 }}><Text style={s.profilePhotoTitle}>{uri ? "Change profile photo" : "Add profile photo"}</Text><Text style={s.small}>Square photo · cropped to fit</Text></View>
     <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
   </Pressable>;
@@ -325,6 +329,12 @@ export default function App() {
   const appIsForegroundRef = useRef(AppState.currentState !== "background" && AppState.currentState !== "inactive");
   const { width } = useWindowDimensions();
   const wide = width >= 840;
+  useEffect(() => {
+    const refresh = () => { void refreshLocalInstallation().catch(() => undefined); };
+    refresh();
+    const subscription = AppState.addEventListener("change", (state) => { if (state === "active") refresh(); });
+    return () => subscription.remove();
+  }, []);
   const maxWidth = wide ? 760 : 600;
   const [screen, setScreen] = useState<Screen>("welcome");
   const [profileReturnScreen, setProfileReturnScreen] = useState<Screen>("home");
@@ -1303,9 +1313,37 @@ export default function App() {
     catch (e) { setRoomsError(errorText(e)); }
   };
 
-  const logout = async () => { setBusy(true); await clearSession(); setSession(null); setCall(null); setScreen("welcome"); notify("You're signed out."); setBusy(false); };
+  const resetAuthForm = useCallback(() => {
+    setPhone("");
+    setOtp("");
+    setPending(null);
+    setDevCode(null);
+    setAgeOK(false);
+    setTermsOK(false);
+    setPrivacyOK(false);
+    setRegionCode(getDeviceRegionCode());
+    setLegalDocument(null);
+    setMessage("");
+    setError(false);
+  }, []);
 
-  const welcome = <WelcomeScreen onGetStarted={() => { setMessage(""); setScreen("auth"); }} onAbout={() => setScreen("about")} onLegal={setLegalDocument} startupError={startupError} retryingStartup={retryingStartup} onRetryStartup={() => { void retryStartup(); }} />;
+  const logout = async () => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await clearSession();
+      resetAuthForm();
+      setSession(null);
+      setCall(null);
+      setScreen("welcome");
+    } catch {
+      notify("Could not sign out. Please try again.", true);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const welcome = <WelcomeScreen onGetStarted={() => { resetAuthForm(); setScreen("auth"); }} onAbout={() => setScreen("about")} onLegal={setLegalDocument} startupError={startupError} retryingStartup={retryingStartup} onRetryStartup={() => { void retryStartup(); }} />;
 
   const about = <AboutUOkay onBack={goBackFromAbout} />;
 
@@ -1411,7 +1449,9 @@ export default function App() {
       keyExtractor={profile => profile.id}
       renderItem={({ item: profile, index }) => <HomeProfileCard profile={profile} index={index} scrollX={homeScrollX} snapInterval={homeSnapInterval} width={homeCardWidth} busy={busy} onOpen={() => { setPerson(profile); setScreen("person"); }} onCall={mode => void callProfile(profile, mode)} />}
       ItemSeparatorComponent={() => <View style={{ width: 12 }} />}
-      contentContainerStyle={[homeCarouselStyles.content, { paddingHorizontal: homeSidePadding }]}
+      contentInsetAdjustmentBehavior="never"
+      automaticallyAdjustContentInsets={false}
+      contentContainerStyle={homeCarouselStyles.content}
       getItemLayout={(_, index) => ({ length: homeSnapInterval, offset: homeSnapInterval * index, index })}
       onScroll={Animated.event([{ nativeEvent: { contentOffset: { x: homeScrollX } } }], { useNativeDriver: false })}
       onMomentumScrollEnd={event => setHomeActiveIndex(Math.max(0, Math.min(homeProfiles.length - 1, Math.round(event.nativeEvent.contentOffset.x / homeSnapInterval))))}
@@ -1501,13 +1541,13 @@ export default function App() {
     showsVerticalScrollIndicator={false}
     renderItem={({ item: profile }) => {
       const modes = availableCallModes(profile);
-      const statusStyle = { color: presenceColor(profile.presence), fontSize: 11, fontWeight: "700" as const };
+      const statusColor = presenceColor(profile.presence);
       return <View style={s.connectGridCard}>
         <Pressable accessibilityRole="button" accessibilityLabel={`View ${profile.nickname}'s profile`} onPress={() => { setPerson(profile); setScreen("person"); }} style={s.connectGridProfile}>
-          <View style={s.connectCardPortrait}><ProfileAvatar imageUri={profile.avatarUrl} fallbackImageUri={profile.defaultAvatar?.assetKey} displayName={profile.nickname} gender={profile.gender} variant="portrait" width={Math.max(118, Math.floor((Math.min(width, maxWidth) - 44) / 2) - 20)} height={136} borderRadius={14} /><View style={s.connectStatusPill}><View style={[s.connectStatusDot, { backgroundColor: profile.presence === "AVAILABLE" ? colors.success : profile.presence === "BUSY" ? colors.warning : colors.textMuted }]} /><Text numberOfLines={1} style={[s.connectStatusText, statusStyle]}>{profilePresenceCopy(profile)}</Text></View></View>
-          <Text numberOfLines={1} style={s.connectCardName}>{profile.age === null ? profile.nickname : `${profile.nickname}, ${profile.age}`}</Text>
-          <View style={s.connectLanguageRow}><Ionicons name="globe-outline" size={13} color={colors.textMuted} /><Text numberOfLines={2} style={s.connectLanguageLabel}>{profile.languages.slice(0, 3).join(" · ") || "Language not listed"}</Text></View>
+          <View style={s.connectCardPortrait}><ProfileAvatar imageUri={profile.avatarUrl} fallbackImageUri={profile.defaultAvatar?.assetKey} displayName={profile.nickname} gender={profile.gender} variant="portrait" width={Math.max(118, Math.floor((Math.min(width, maxWidth) - 44) / 2) - 20)} height={136} borderRadius={14} /></View>
+          <View style={s.connectNameStatusRow}><Text style={s.connectCardName}>{profile.age === null ? profile.nickname : `${profile.nickname}, ${profile.age}`}</Text><View accessibilityRole="text" accessibilityLabel={`Status: ${uconnectCardPresenceCopy(profile.presence)}`} style={s.connectStatusPill}><View style={[s.connectStatusDot, { backgroundColor: statusColor }]} /><Text style={[s.connectStatusText, { color: statusColor }]}>{uconnectCardPresenceCopy(profile.presence)}</Text></View></View>
           <View accessibilityLabel={profile.locationName?.trim() ? `Location: ${profile.locationName.trim()}` : "Location not shared"} style={s.connectLanguageRow}><Ionicons name="location-outline" size={13} color={colors.textMuted} /><Text numberOfLines={1} style={[s.connectLanguageLabel, { color: profile.locationName?.trim() ? colors.textSecondary : colors.textMuted }]}>{profile.locationName?.trim() || "Location not shared"}</Text></View>
+          <View style={s.connectLanguageRow}><Ionicons name="globe-outline" size={13} color={colors.textMuted} /><Text numberOfLines={2} style={s.connectLanguageLabel}>{profile.languages.slice(0, 3).join(" · ") || "Language not listed"}</Text></View>
         </Pressable>
         {modes.length ? <View style={s.connectActions}>{modes.map(mode => <Pressable key={mode} accessibilityRole="button" accessibilityLabel={`${mode === "AUDIO" ? "Start audio call" : "Start video call"} with ${profile.nickname}`} disabled={busy} onPress={() => void callProfile(profile, mode)} style={[mode === "AUDIO" ? s.connectModeAudio : s.connectModeVideo, { minHeight: 42, paddingHorizontal: 6 }, busy && s.disabled]}><Ionicons name={mode === "AUDIO" ? "call-outline" : "videocam-outline"} size={15} color={colors.white} /><Text style={s.connectModeText}>{mode === "AUDIO" ? "Audio" : "Video"}</Text></Pressable>)}</View>
           : <Pressable accessibilityRole="button" onPress={() => { setPerson(profile); setScreen("person"); }} style={s.connectViewProfile}><Ionicons name="person-outline" size={15} color={colors.primaryButton} /><Text style={s.connectViewProfileText}>View Profile</Text></Pressable>}
@@ -1671,7 +1711,7 @@ export default function App() {
       </View>
       <View style={s.profileHead}><Avatar profile={session?.user} size={72} /><View style={profileStyles.identity}><Text style={profileStyles.name}>{session?.user.nickname}</Text><Text style={profileStyles.copy}>Your public profile details.</Text></View></View>
       <Card style={profileStyles.detailsCard}>
-        <ProfilePhotoButton uri={avatarUrl} onPress={() => openProfilePhoto("edit-profile")} />
+        <ProfilePhotoButton uri={avatarUrl} fallbackImageUri={session?.user.defaultAvatar?.assetKey} displayName={session?.user.nickname} gender={session?.user.gender} onPress={() => openProfilePhoto("edit-profile")} />
         <Field label="Your name · private" value={fullName} onChangeText={setFullName} placeholder="First and last name" autoCapitalize="words" />
         <Field label="Nickname · public" value={name} onChangeText={setName} placeholder="What should people call you?" autoCapitalize="words" />
         <Field label="About me" value={bio} onChangeText={setBio} placeholder="Share a line about yourself" multiline />
@@ -1867,7 +1907,7 @@ export default function App() {
   const privacyPage = session ? <ScrollView contentContainerStyle={[s.page, centered]}>
     <View style={profileStyles.navigation}><Pressable accessibilityRole="button" accessibilityLabel="Back to profile" onPress={closeProfileChild} style={profileStyles.back}><Ionicons name="chevron-back" size={24} color={colors.textPrimary} /></Pressable><Text style={profileStyles.navigationTitle}>Privacy & Safety</Text><View style={profileStyles.navigationSpacer} /></View>
     <Text style={s.body}>Manage your private account data and safety tools.</Text>
-    <AccountPrivacy session={session} onDeleted={async () => { await clearSession(); setSession(null); setCall(null); setScreen("welcome"); setMessage("Your account and local data were deleted."); setError(false); }} />
+    <AccountPrivacy session={session} onDeleted={async () => { await clearSession(); resetAuthForm(); setSession(null); setCall(null); setScreen("welcome"); setMessage("Your account and local data were deleted."); setError(false); }} />
     <ProfileNavigationRow icon="ban-outline" label="Blocked accounts" onPress={() => setScreen("blocked")} />
   </ScrollView> : welcome;
 
@@ -1942,7 +1982,7 @@ const homeHeaderStyles = StyleSheet.create({
 
 const homeCarouselStyles = StyleSheet.create({
   list: { width: "100%", flexGrow: 0, flexShrink: 0, alignSelf: "stretch" },
-  content: { alignItems: "center", paddingVertical: 4 },
+  content: { alignItems: "center", paddingBottom: 4 },
   dots: { minHeight: 14, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 7 },
   dot: { width: 6, height: 6, borderRadius: 4, backgroundColor: colors.textMuted },
   activeDot: { width: 17, height: 7, borderRadius: 4, backgroundColor: colors.primary },
@@ -1984,29 +2024,28 @@ const homeCardStyles = StyleSheet.create({
   card: { overflow: "hidden", borderRadius: 20, borderWidth: 1.5, borderColor: colors.border, backgroundColor: colors.white, shadowColor: colors.primary, shadowOffset: { width: 0, height: 5 }, shadowRadius: 15, elevation: 4 },
   portrait: { width: "100%", height: 100, overflow: "hidden", alignItems: "center", justifyContent: "center", backgroundColor: colors.pinkSurface, borderTopLeftRadius: 18, borderTopRightRadius: 18 },
   portraitImage: { position: "absolute", left: 0, top: 0 },
-  statusPill: { position: "absolute", right: 8, top: 8, minHeight: 24, flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 8, borderRadius: 12 },
-  statusOnline: { backgroundColor: colors.successSurface },
-  statusBusy: { backgroundColor: colors.busySurface },
-  statusOffline: { backgroundColor: colors.offlineSurface },
+  nameStatusRow: { width: "100%", flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 5 },
+  statusPill: { minHeight: 24, flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 4, paddingHorizontal: 2, maxWidth: "100%" },
+  locationUnavailable: { color: colors.textMuted },
   statusDot: { width: 7, height: 7, borderRadius: 4 },
   statusDotOnline: { backgroundColor: colors.success },
   statusDotBusy: { backgroundColor: colors.warning },
   statusDotOffline: { backgroundColor: colors.offlineStatus },
-  statusText: { color: colors.textPrimary, fontSize: 9, fontWeight: "800" },
+  statusText: { color: colors.textPrimary, fontSize: 12, lineHeight: 17, fontWeight: "700", flexShrink: 1 },
   details: { gap: 4, paddingHorizontal: 10, paddingTop: 6, paddingBottom: 8 },
   identity: { minWidth: 0, gap: 3 },
   name: { color: colors.textPrimary, fontSize: 15, lineHeight: 20, fontWeight: "800" },
   metaRow: { minWidth: 0, flexDirection: "row", alignItems: "center", gap: 4 },
   languages: { flex: 1, minWidth: 0, color: colors.textSecondary, fontSize: 12, lineHeight: 17 },
-  locationUnavailable: { color: colors.textMuted },
   actions: { minHeight: 44, flexDirection: "row", alignItems: "stretch", gap: 6 },
-  callButton: { flex: 1, minWidth: 0, minHeight: 44, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 4, paddingHorizontal: 5, borderRadius: 12 },
+  callButton: { flex: 1, minWidth: 0, minHeight: 44, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 4, paddingHorizontal: 5, borderRadius: 14, borderWidth: 1 },
   singleAction: { width: "100%" },
-  audioButton: { backgroundColor: colors.primary },
-  videoButton: { backgroundColor: colors.secondary },
-  callLabel: { color: colors.white, fontSize: 12, fontWeight: "800" },
-  viewProfile: { flex: 1, minHeight: 44, flexDirection: "row", alignItems: "center", justifyContent: "center", borderRadius: 12, backgroundColor: colors.offlineSurface },
-  viewProfileText: { color: colors.textSecondary, fontSize: 12, fontWeight: "800" },
+  audioButton: { backgroundColor: colors.pinkSurface, borderColor: "#F5C4DD" },
+  videoButton: { backgroundColor: colors.blueSurface, borderColor: "#C6DCFF" },
+  callLabel: { color: colors.textPrimary, fontSize: 12, fontWeight: "800", flexShrink: 1 },
+  callButtonPressed: { opacity: 0.78, transform: [{ scale: 0.98 }] },
+  viewProfile: { flex: 1, minHeight: 44, flexDirection: "row", alignItems: "center", justifyContent: "center", borderRadius: 12, borderWidth: 1, borderColor: colors.secondaryPressed, backgroundColor: colors.blueSurface },
+  viewProfileText: { color: colors.textPrimary, fontSize: 13, fontWeight: "800" },
   disabled: { opacity: 0.65 },
 });
 
@@ -2097,7 +2136,7 @@ const s = StyleSheet.create({
   homeHero: { width: "100%", overflow: "hidden", borderRadius: 26, backgroundColor: colors.pinkSurface, borderWidth: 1, borderColor: colors.border, padding: 20, gap: 9 }, heroBubble: { position: "absolute", right: -40, top: 28, width: 175, height: 175, borderRadius: 90, backgroundColor: colors.pinkSurface }, homeHeroEyebrow: { color: colors.primaryPressed, fontSize: 9, fontWeight: "800", letterSpacing: 1.1 }, homeHeroTitle: { color: colors.textPrimary, fontSize: 26, lineHeight: 31, fontWeight: "800", letterSpacing: -0.45 }, homeHeroBody: { color: colors.textSecondary, fontSize: 13, lineHeight: 18 }, modeButtons: { flexDirection: "column", gap: 8, marginTop: 7 }, modeButton: { width: "100%", minHeight: 56, flexDirection: "row", justifyContent: "flex-start", alignItems: "center", gap: 11, borderRadius: 16, paddingHorizontal: 12, paddingVertical: 9 }, modeAudio: { backgroundColor: colors.white, borderWidth: 1, borderColor: colors.border }, modeVideo: { backgroundColor: colors.white, borderWidth: 1, borderColor: colors.inputBorder }, modeIconBubble: { width: 34, height: 34, borderRadius: 12, alignItems: "center", justifyContent: "center", backgroundColor: colors.pinkSurface }, modeButtonText: { color: colors.textPrimary, fontSize: 12, fontWeight: "800" }, modeButtonHint: { color: colors.textSecondary, fontSize: 9, lineHeight: 13 },
   sectionHeading: { width: "100%", flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12 }, textAction: { minHeight: 40, flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 8 }, textActionLabel: { color: colors.primary, fontSize: 12, fontWeight: "800" }, randomButton: { minHeight: 38, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, paddingHorizontal: 11, borderRadius: 13, borderWidth: 1, borderColor: colors.primary, backgroundColor: colors.white }, randomButtonLabel: { color: colors.primary, fontSize: 12, fontWeight: "800" }, homeEmpty: { minHeight: 62, width: "100%", flexDirection: "row", alignItems: "center", gap: 9, padding: 10, borderRadius: 15, backgroundColor: colors.white, borderWidth: 1, borderColor: colors.border }, homeEmptyAction: { width: 34, height: 34, alignItems: "center", justifyContent: "center", borderRadius: 11, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.background }, homeCarousel: { flexGrow: 0, flexShrink: 0, alignSelf: "stretch" }, peopleCarousel: { alignItems: "flex-start", gap: 11, paddingVertical: 2, paddingRight: 4 }, personTile: { alignSelf: "flex-start", justifyContent: "flex-start", backgroundColor: colors.white, borderRadius: 18, borderWidth: 1, borderColor: colors.border, padding: 10, gap: 7 }, personTileProfile: { flexDirection: "row", alignItems: "center", gap: 8 }, homeAvatarWrap: { position: "relative", padding: 2, borderRadius: 28, backgroundColor: colors.pinkSurface }, homeStatusDot: { position: "absolute", right: 0, bottom: 1, width: 11, height: 11, borderWidth: 2, borderColor: colors.white, borderRadius: 6 }, homeStatusDotOnline: { backgroundColor: colors.success }, homeStatusDotOffline: { backgroundColor: colors.textMuted }, personTileMeta: { flex: 1, minWidth: 0, gap: 3 }, availabilityLine: { flexDirection: "row", alignItems: "center", gap: 5 }, availabilityDot: { width: 6, height: 6, borderRadius: 3 }, personLanguage: { color: colors.textSecondary, fontSize: 10, lineHeight: 14 }, offline: { color: colors.textSecondary, fontSize: 10, fontWeight: "700" }, homeCallActions: { width: "100%", flexDirection: "row", gap: 6, alignItems: "center" }, homeCallButton: { flex: 1, minWidth: 0, minHeight: 44, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 4, borderRadius: 12, paddingHorizontal: 5 }, homeCallDisabled: { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border }, homeCallButtonText: { color: colors.white, fontSize: 10, fontWeight: "800" }, joinButton: { minHeight: 43, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 7, borderRadius: 15, paddingHorizontal: 12 }, joinAudio: { backgroundColor: colors.primaryButton }, joinVideo: { backgroundColor: colors.secondary }, joinQuiet: { backgroundColor: colors.white }, joinButtonText: { color: colors.white, fontSize: 13, fontWeight: "800" }, joinQuietText: { color: colors.primaryPressed }, liveRoomCard: { minHeight: 108, justifyContent: "center", gap: 7, padding: 13, borderRadius: 18, backgroundColor: colors.white, borderWidth: 1, borderColor: colors.border }, liveRoomTitleRow: { flexDirection: "row", alignItems: "center", gap: 6 },
   roomTypesCarousel: { alignItems: "flex-start", gap: 10, paddingVertical: 2 }, roomTypeCard: { width: 108, height: 116, alignItems: "flex-start", justifyContent: "space-between", padding: 10, borderRadius: 16, borderWidth: 1, borderColor: colors.border }, roomTypeConnect: { backgroundColor: colors.pinkSurface, borderColor: colors.border }, roomTypeMaking: { backgroundColor: colors.blueSurface, borderColor: colors.blueSurface }, roomDecorOne: { position: "absolute", width: 125, height: 125, borderRadius: 70, right: -32, top: -37, backgroundColor: colors.pinkSurface }, roomDecorTwo: { position: "absolute", width: 125, height: 125, borderRadius: 70, right: -36, top: -34, backgroundColor: colors.blueSurface }, roomTypeIcon: { width: 40, height: 40, alignItems: "center", justifyContent: "center", borderRadius: 13, backgroundColor: colors.white }, roomTypeTitle: { maxWidth: 165, color: colors.textPrimary, fontSize: 15, fontWeight: "800" }, roomTypeCopy: { color: colors.textSecondary, fontSize: 10, lineHeight: 14 }, roomTypeCount: { color: colors.primary, fontSize: 10, fontWeight: "800" }, liveRoomStrip: { width: "100%", gap: 10, padding: 15, borderRadius: 20, backgroundColor: colors.white, borderWidth: 1, borderColor: colors.border }, liveIndicator: { flexDirection: "row", alignItems: "center", gap: 5 }, liveDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: colors.success }, liveIndicatorText: { color: colors.success, fontSize: 9, fontWeight: "900", letterSpacing: 0.6 }, liveRoomRow: { minHeight: 58, flexDirection: "row", alignItems: "center", gap: 10, borderTopWidth: 1, borderColor: colors.border, paddingTop: 9 }, icebreakerCard: { width: "100%", minHeight: 76, flexDirection: "row", alignItems: "center", gap: 12, padding: 13, borderRadius: 18, backgroundColor: colors.white, borderWidth: 1, borderColor: colors.border },
-  connectFlatList: { flex: 1 }, connectListContent: { flexGrow: 1, paddingHorizontal: 17, paddingTop: 4, paddingBottom: 28 }, connectListHeader: { width: "100%", gap: 12, paddingBottom: 13 }, connectGridRow: { gap: 10 }, connectGridCard: { flex: 1, minWidth: 0, minHeight: 235, alignItems: "stretch", gap: 9, padding: 9, borderRadius: 18, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white, elevation: 2 }, connectGridProfile: { alignItems: "stretch", gap: 7 }, connectCardPortrait: { position: "relative", width: "100%", height: 136, alignItems: "center", justifyContent: "center", overflow: "hidden", borderRadius: 14, backgroundColor: colors.pinkSurface }, connectStatusPill: { position: "absolute", top: 7, right: 7, maxWidth: "88%", flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 8, paddingVertical: 5, borderRadius: 20, backgroundColor: colors.white }, connectStatusDot: { width: 7, height: 7, borderRadius: 4 }, connectStatusText: { color: colors.textPrimary, fontSize: 10, fontWeight: "800" }, connectCardName: { maxWidth: "100%", color: colors.textPrimary, fontSize: 15, fontWeight: "800" }, connectLanguageRow: { minHeight: 24, flexDirection: "row", alignItems: "center", gap: 5 }, connectLanguageLabel: { flex: 1, color: colors.textSecondary, fontSize: 11, lineHeight: 15 }, connectViewProfile: { minHeight: 42, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 5, borderRadius: 12, backgroundColor: colors.offlineSurface }, connectViewProfileText: { color: colors.textPrimary, fontSize: 11, fontWeight: "800" }, discoveryModeFilters: { flexDirection: "row", gap: 8, paddingRight: 12 }, discoveryFilterChip: { minHeight: 36, alignItems: "center", justifyContent: "center", paddingHorizontal: 14, borderRadius: 20, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white }, discoveryFilterSelected: { borderColor: colors.primary, backgroundColor: colors.primary }, discoveryFilterText: { color: colors.textSecondary, fontSize: 12, fontWeight: "700" }, discoveryFilterTextSelected: { color: colors.white }, connectEmpty: { width: "100%", alignItems: "center", gap: 12, paddingHorizontal: 20, paddingVertical: 24 }, connectFooterError: { width: "100%", gap: 8, paddingVertical: 12 }, connectPage: { flexGrow: 1, paddingHorizontal: 17, paddingTop: 12, paddingBottom: 28, gap: 13 }, connectHeader: { width: "100%", flexDirection: "row", alignItems: "center", gap: 8 }, connectSearchInput: { width: "100%", minHeight: 46, borderRadius: 13, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white, color: colors.textPrimary, paddingHorizontal: 12, fontSize: 15 }, connectHero: { overflow: "hidden", borderRadius: 26, backgroundColor: colors.blueSurface, borderWidth: 1, borderColor: colors.blueSurface, padding: 20, gap: 9 }, connectHeroBubble: { position: "absolute", top: -34, right: -18, width: 160, height: 160, borderRadius: 90, backgroundColor: colors.blueSurface }, connectEyebrow: { color: colors.primaryPressed, fontSize: 9, fontWeight: "800", letterSpacing: 1.05 }, connectTitle: { color: colors.textPrimary, fontSize: 28, lineHeight: 34, fontWeight: "800", letterSpacing: -0.5 }, connectHeroBody: { maxWidth: 350, color: colors.textSecondary, fontSize: 13, lineHeight: 19 }, connectActions: { flexDirection: "row", gap: 7, alignItems: "center" }, connectModeAudio: { flex: 1, minHeight: 46, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 7, borderRadius: 14, backgroundColor: colors.primaryButton, paddingHorizontal: 8 }, connectModeVideo: { flex: 1, minHeight: 46, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 7, borderRadius: 14, backgroundColor: colors.secondary, paddingHorizontal: 8 }, connectModeText: { color: colors.white, fontSize: 11, fontWeight: "800" }, connectSimulation: { color: colors.textSecondary, fontSize: 9, marginTop: 1 }, filterCard: { gap: 16 }, filterActions: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", borderTopWidth: 1, borderColor: colors.border, paddingTop: 11 }, connectListRow: { width: "100%", minHeight: 84, flexDirection: "row", alignItems: "center", gap: 9, borderRadius: 17, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white, padding: 10 }, connectListProfile: { flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 9 }, offlineBadge: { overflow: "hidden", color: colors.textSecondary, backgroundColor: colors.background, borderRadius: 30, paddingHorizontal: 10, paddingVertical: 6, fontSize: 10, fontWeight: "700" },
+  connectFlatList: { flex: 1 }, connectListContent: { flexGrow: 1, paddingHorizontal: 17, paddingTop: 4, paddingBottom: 28 }, connectListHeader: { width: "100%", gap: 12, paddingBottom: 13 }, connectGridRow: { gap: 10 }, connectGridCard: { flex: 1, minWidth: 0, minHeight: 235, alignItems: "stretch", gap: 9, padding: 9, borderRadius: 18, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white, elevation: 2 }, connectGridProfile: { alignItems: "stretch", gap: 7 }, connectCardPortrait: { position: "relative", width: "100%", height: 136, alignItems: "center", justifyContent: "center", overflow: "hidden", borderRadius: 14, backgroundColor: colors.pinkSurface }, connectNameStatusRow: { width: "100%", flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 5 }, connectStatusPill: { flexShrink: 1, maxWidth: "100%", minHeight: 24, flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 4 }, connectStatusDot: { width: 7, height: 7, borderRadius: 4 }, connectStatusText: { color: colors.textPrimary, fontSize: 12, lineHeight: 17, fontWeight: "700", flexShrink: 1 }, connectCardName: { flexShrink: 1, maxWidth: "100%", color: colors.textPrimary, fontSize: 15, lineHeight: 20, fontWeight: "800" }, connectLanguageRow: { minHeight: 24, flexDirection: "row", alignItems: "center", gap: 5 }, connectLanguageLabel: { flex: 1, color: colors.textSecondary, fontSize: 11, lineHeight: 15 }, connectViewProfile: { minHeight: 42, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 5, borderRadius: 12, backgroundColor: colors.offlineSurface }, connectViewProfileText: { color: colors.textPrimary, fontSize: 11, fontWeight: "800" }, discoveryModeFilters: { flexDirection: "row", gap: 8, paddingRight: 12 }, discoveryFilterChip: { minHeight: 36, alignItems: "center", justifyContent: "center", paddingHorizontal: 14, borderRadius: 20, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white }, discoveryFilterSelected: { borderColor: colors.primary, backgroundColor: colors.primary }, discoveryFilterText: { color: colors.textSecondary, fontSize: 12, fontWeight: "700" }, discoveryFilterTextSelected: { color: colors.white }, connectEmpty: { width: "100%", alignItems: "center", gap: 12, paddingHorizontal: 20, paddingVertical: 24 }, connectFooterError: { width: "100%", gap: 8, paddingVertical: 12 }, connectPage: { flexGrow: 1, paddingHorizontal: 17, paddingTop: 12, paddingBottom: 28, gap: 13 }, connectHeader: { width: "100%", flexDirection: "row", alignItems: "center", gap: 8 }, connectSearchInput: { width: "100%", minHeight: 46, borderRadius: 13, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white, color: colors.textPrimary, paddingHorizontal: 12, fontSize: 15 }, connectHero: { overflow: "hidden", borderRadius: 26, backgroundColor: colors.blueSurface, borderWidth: 1, borderColor: colors.blueSurface, padding: 20, gap: 9 }, connectHeroBubble: { position: "absolute", top: -34, right: -18, width: 160, height: 160, borderRadius: 90, backgroundColor: colors.blueSurface }, connectEyebrow: { color: colors.primaryPressed, fontSize: 9, fontWeight: "800", letterSpacing: 1.05 }, connectTitle: { color: colors.textPrimary, fontSize: 28, lineHeight: 34, fontWeight: "800", letterSpacing: -0.5 }, connectHeroBody: { maxWidth: 350, color: colors.textSecondary, fontSize: 13, lineHeight: 19 }, connectActions: { flexDirection: "row", gap: 7, alignItems: "center" }, connectModeAudio: { flex: 1, minHeight: 46, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 7, borderRadius: 14, backgroundColor: colors.primaryButton, paddingHorizontal: 8 }, connectModeVideo: { flex: 1, minHeight: 46, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 7, borderRadius: 14, backgroundColor: colors.secondary, paddingHorizontal: 8 }, connectModeText: { color: colors.white, fontSize: 11, fontWeight: "800" }, connectSimulation: { color: colors.textSecondary, fontSize: 9, marginTop: 1 }, filterCard: { gap: 16 }, filterActions: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", borderTopWidth: 1, borderColor: colors.border, paddingTop: 11 }, connectListRow: { width: "100%", minHeight: 84, flexDirection: "row", alignItems: "center", gap: 9, borderRadius: 17, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white, padding: 10 }, connectListProfile: { flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 9 }, offlineBadge: { overflow: "hidden", color: colors.textSecondary, backgroundColor: colors.background, borderRadius: 30, paddingHorizontal: 10, paddingVertical: 6, fontSize: 10, fontWeight: "700" },
   connectPeopleGrid: { width: "100%", flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", rowGap: 11 }, connectPersonCard: { width: "31.5%", minWidth: 112, maxWidth: 190, alignItems: "center", justifyContent: "space-between", gap: 8, borderRadius: 19, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white, padding: 12 }, connectPersonOffset: { marginTop: 9 }, connectPersonProfile: { width: "100%", alignItems: "center", gap: 5 }, connectAvatarWrap: { position: "relative", padding: 3, borderRadius: 45, borderWidth: 1, borderColor: colors.blueSurface }, statusDot: { position: "absolute", right: 2, bottom: 3, width: 11, height: 11, borderWidth: 2, borderColor: colors.white, borderRadius: 6 }, statusDotOnline: { backgroundColor: colors.success }, statusDotOffline: { backgroundColor: colors.textSecondary }, connectPersonName: { maxWidth: "100%", color: colors.textPrimary, fontSize: 12, fontWeight: "800" }, connectPersonLanguage: { maxWidth: "100%", color: colors.textSecondary, fontSize: 9, textAlign: "center" }, connectJoin: { minHeight: 34, alignSelf: "stretch", alignItems: "center", justifyContent: "center", borderRadius: 11, backgroundColor: colors.primary }, connectJoinOutline: { backgroundColor: colors.pinkSurface, borderWidth: 1, borderColor: colors.primary }, connectJoinLabel: { color: colors.white, fontSize: 11, fontWeight: "800" }, connectJoinLabelOutline: { color: colors.primaryPressed },
   form: { padding: 22, paddingTop: 14, paddingBottom: 35, gap: 14, width: "100%" }, back: { width: 40, height: 40, alignItems: "flex-start", justifyContent: "center", marginLeft: -5, marginBottom: 2 }, title: { color: colors.textPrimary, fontSize: 29, lineHeight: 35, fontWeight: "700", letterSpacing: -0.65 }, card: { backgroundColor: colors.white, borderRadius: radius.card, borderWidth: 1, borderColor: colors.border, padding: 17, gap: 14 }, field: { flex: 1, gap: 7 }, fieldLabel: { color: colors.textSecondary, fontSize: 13, fontWeight: "700" }, input: { minHeight: 50, borderRadius: 12, borderWidth: 1, borderColor: colors.border, color: colors.textPrimary, backgroundColor: colors.white, paddingHorizontal: 13, paddingVertical: 11, fontSize: 16 }, multiline: { minHeight: 88, textAlignVertical: "top" }, legalLink: { color: colors.primaryPressed, fontWeight: "700", textDecorationLine: "underline" },
   checkRow: { minHeight: 42, flexDirection: "row", alignItems: "center", gap: 10 }, checkbox: { width: 22, height: 22, borderWidth: 1.5, borderColor: colors.textMuted, borderRadius: 7, alignItems: "center", justifyContent: "center" }, checkboxOn: { borderColor: colors.primaryButton, backgroundColor: colors.primaryButton }, checkText: { flex: 1, color: colors.textSecondary, fontSize: 13, lineHeight: 18 },
