@@ -34,3 +34,7 @@ export function canManageSpinRewards(role: AdminRoleName): boolean {
 export function canReadSpinClaims(role: AdminRoleName): boolean {
   return canReadAdminResource(role, "finance");
 }
+
+export function canManageReleaseNotes(role: AdminRoleName): boolean {
+  return role === "ADMIN";
+}

@@ -17,6 +17,7 @@ import { SocialService } from "./social.service.js";
 import { AdminAuthController, AdminController } from "./admin.controller.js";
 import { AdminAuthService } from "./admin-auth.service.js";
 import { HealthController } from "./health.controller.js";
+import { AdminReleaseNotesController, ReleaseNotesController } from "./release-notes.controller.js";
 import { UserAuthGuard } from "./user-auth.guard.js";
 import { AdminAuthGuard } from "./admin-auth.guard.js";
 import { RoomsController } from "./rooms.controller.js";
@@ -70,6 +71,8 @@ import { MatrimonyEnabledGuard } from "./matrimony-enabled.guard.js";
     AdminAuthController,
     AdminController,
     HealthController,
+    ReleaseNotesController,
+    AdminReleaseNotesController,
   ],
   providers: [
     PrismaService,

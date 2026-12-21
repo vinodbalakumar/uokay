@@ -857,3 +857,30 @@ model VirtualGift {
   @@index([recipientId, createdAt])
   @@map("virtual_gifts")
 }
+
+enum ReleaseNotePlatform {
+  IOS
+  ANDROID
+}
+
+enum ReleaseNoteChannel {
+  PUBLIC
+  PRIVATE_QA
+}
+
+model ReleaseNote {
+  id           String              @id @default(uuid()) @db.Uuid
+  platform     ReleaseNotePlatform
+  appVersion   String              @db.VarChar(64)
+  buildId      String              @db.VarChar(64)
+  channel      ReleaseNoteChannel  @default(PRIVATE_QA)
+  releasedAt   DateTime            @db.Timestamptz(3)
+  publishedAt  DateTime?           @db.Timestamptz(3)
+  fixes        String[]
+  improvements String[]
+  createdAt    DateTime            @default(now()) @db.Timestamptz(3)
+
+  @@unique([platform, appVersion, buildId])
+  @@index([platform, channel, releasedAt, id])
+  @@map("release_notes")
+}
