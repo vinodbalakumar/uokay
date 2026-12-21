@@ -54,6 +54,7 @@ import Constants from "expo-constants";
 import * as SecureStore from "expo-secure-store";
 import { Platform } from "react-native";
 import { resolveApiOrigins } from "../api-origin";
+import { releaseNotesPath, type ReleaseNote, type ReleaseNotePlatform } from "../release-notes";
 import { buildRecommendedPageQuery, buildRecommendedQuery, type RecommendedFilters } from "../discovery-filters";
 import { buildRoomFilterQuery } from "../room-filters";
 
@@ -225,6 +226,10 @@ async function request<T>(path: string, init: RequestInit = {}, token?: string):
   }
   if (body && typeof body === "object" && "data" in body) return (body as { data: T }).data;
   return body as T;
+}
+
+export function fetchReleaseNotes(platform: ReleaseNotePlatform, signal?: AbortSignal): Promise<readonly ReleaseNote[]> {
+  return request(releaseNotesPath(platform), { signal });
 }
 
 export async function requestOtp(payload: OtpRequest): Promise<OtpRequestResult> {
