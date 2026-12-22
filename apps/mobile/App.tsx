@@ -43,6 +43,7 @@ import { uconnectCardPresenceCopy } from "./src/uconnect-card-presence";
 import { SpinHistoryScreen } from "./src/SpinHistoryScreen";
 import { SpinRulesScreen } from "./src/SpinRulesScreen";
 import { SpinWinScreen, type SpinStage } from "./src/SpinWinScreen";
+import { SessionsScreen } from "./src/SessionsScreen";
 import { ProfilePhotoManager } from "./src/ProfilePhotoManager";
 import { AvatarSelectionScreen } from "./src/AvatarSelectionScreen";
 import { ReleaseNotesScreen } from "./src/ReleaseNotesScreen";
@@ -439,7 +440,6 @@ export default function App() {
   const callStartingRef = useRef(false);
   const userEndedCallIdRef = useRef<string | null>(null);
   const callRef = useRef<CallSession | null>(null);
-  const [history, setHistory] = useState<CallHistoryItem[]>([]);
   const [friendsOverview, setFriendsOverview] = useState<FriendsOverview | null>(null);
   const [conversations, setConversations] = useState<ConversationSummary[]>([]);
   const [socialLoading, setSocialLoading] = useState(false);
@@ -834,11 +834,6 @@ export default function App() {
     }
     finally { setSpinSubmitting(false); }
   };
-  const loadHistory = useCallback(async () => {
-    if (!session) return; setBusy(true); setMessage("");
-    try { setHistory(await getCallHistory(session)); } catch (e) { notify(errorText(e), true); } finally { setBusy(false); }
-  }, [session, notify]);
-
   const refreshRooms = useCallback(async () => {
     if (!session) return;
     setRoomsLoading(true); setRoomsError("");
@@ -929,12 +924,11 @@ export default function App() {
       void refreshSocial();
       if (session) { setHostLoading(true); setHostStatusUnavailable(false); void getCreatorApplication(session).then((application) => { setHostApplication(application); setHostStatusUnavailable(false); }).catch(() => { setHostApplication(null); setHostStatusUnavailable(true); }).finally(() => setHostLoading(false)); }
     }
-    if (screen === "history") void loadHistory();
     if (screen === "friends") void refreshSocial();
     if (screen === "rooms" || screen === "room-category") void refreshRooms();
     if (screen === "notifications") void refreshNotifications();
     if (screen === "blocked") void refreshBlockedAccounts();
-  }, [screen, loadProfiles, appliedDiscoveryFilters, loadHistory, refreshSocial, refreshRooms, refreshNotifications, refreshBlockedAccounts, loadDemoBalance, loadSpinStatus, loadSpinHistory, session]);
+  }, [screen, loadProfiles, appliedDiscoveryFilters, refreshSocial, refreshRooms, refreshNotifications, refreshBlockedAccounts, loadDemoBalance, loadSpinStatus, loadSpinHistory, session]);
   useEffect(() => {
     if (!session || !appIsForeground || (screen !== "home" && screen !== "discover")) return;
     void loadProfiles(appliedDiscoveryFilters, true);
@@ -965,8 +959,6 @@ export default function App() {
         setCall(latest);
         const neverConnected = !latest.startedAt && (latest.status === "ENDED" || latest.status === "CANCELLED");
         if (neverConnected) {
-          const historyItem: CallHistoryItem = { ...latest, createdAt: latest.endedAt ?? new Date().toISOString(), direction: callDirection };
-          setHistory(items => [historyItem, ...items.filter(item => item.id !== historyItem.id)]);
           callRef.current = null;
           setCall(null);
           setScreen("home");
@@ -1182,7 +1174,6 @@ export default function App() {
         : await endCall(session, call.id);
       callRef.current = finished;
       setCall(finished);
-      setHistory(items => [{ ...finished, createdAt: finished.endedAt ?? new Date().toISOString(), direction: callDirection }, ...items.filter(item => item.id !== finished.id)]);
       setScreen(shouldRateCompletedCall && finished.status === "ENDED" ? "call" : "history");
     }
     catch (e) { userEndedCallIdRef.current = null; notify(errorText(e), true); } finally { setBusy(false); }
@@ -1556,23 +1547,28 @@ export default function App() {
     }}
   />;
 
-  const sortedHistory = [...history].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-  const historyPage = <ScrollView contentContainerStyle={[s.historyPage, centered]} showsVerticalScrollIndicator={false}>
-    <View style={s.historyHeader}><Text style={s.historyTitle}>Recents</Text><Pressable accessibilityRole="button" disabled={busy} onPress={selectRandomCallType} style={[s.randomButton, busy && s.disabled]}><Ionicons name="shuffle-outline" size={15} color={colors.primary} /><Text style={s.randomButtonLabel}>Random</Text></Pressable></View>
-    {message ? <Notice text={message} error={error} /> : null}
-    {busy && history.length === 0 ? <Loading label="Loading recent calls…" /> : null}
-    {!busy && history.length === 0 ? <Empty icon="time-outline" title="No calls yet" body="Your conversations will appear here after you connect." action="Start a conversation" onPress={() => setScreen("home")} /> : null}
-    {sortedHistory.map((item, index) => {
-      const date = new Date(item.createdAt);
-      const group = Number.isNaN(date.getTime()) ? "Earlier" : relativeCallDate(date);
-      const previous = index ? new Date(sortedHistory[index - 1].createdAt) : null;
-      const previousGroup = previous && !Number.isNaN(previous.getTime()) ? relativeCallDate(previous) : "Earlier";
-      const participant = item.participant;
-      const alreadyFriend = Boolean(participant && friendsOverview?.friends.some(friend => friend.id === participant.id));
-      const requestPending = Boolean(participant && friendsOverview?.outgoing.some(request => request.user.id === participant.id));
-      return <React.Fragment key={item.id}>{group !== previousGroup ? <View style={s.recentDateSeparator}><View style={s.recentDateRule} /><Text style={s.historyDate}>{group}</Text><View style={s.recentDateRule} /></View> : null}<RecentCallRow call={item} onAddFriend={participant ? () => void sendFriendRequest(participant) : undefined} onViewProfile={participant ? () => { setPerson(participant); setScreen("person"); } : undefined} alreadyFriend={alreadyFriend} requestPending={requestPending} busy={busy} onCall={participant ? mode => void callProfile(participant, mode) : undefined} /></React.Fragment>;
-    })}
-  </ScrollView>;
+  const blockFromSessions = (target: UserProfile) => new Promise<boolean>(resolve => Alert.alert(
+    translateMessage("Block this person?", languagePreferences.uiLanguage),
+    translateMessage("Blocking prevents future calls and interactions. This person will be removed from your favourites.", languagePreferences.uiLanguage),
+    [
+      { text: translateMessage("Cancel", languagePreferences.uiLanguage), style: "cancel", onPress: () => resolve(false) },
+      { text: translateMessage("Block", languagePreferences.uiLanguage), style: "destructive", onPress: () => {
+        if (!session) { resolve(false); return; }
+        setBusy(true);
+        blockUser(session, target.id)
+          .then(() => { setProfiles(rows => rows.filter(row => row.id !== target.id)); void refreshBlockedAccounts(); notify(`${target.nickname} has been blocked.`); resolve(true); })
+          .catch(e => { notify(errorText(e), true); resolve(false); })
+          .finally(() => setBusy(false));
+      } },
+    ],
+  ));
+  const historyPage = session ? <SessionsScreen session={session} balance={demoBalance} balanceLoading={balanceLoading} onWallet={openWallet}
+    onCall={(profile, mode) => void callProfile(profile, mode)}
+    onProfile={profile => { setPerson(profile); setScreen("person"); }}
+    onReport={startReport}
+    onBlock={blockFromSessions}
+    active={screen === "history" && appIsForeground}
+  /> : welcome;
 
   const spinPage = <SpinWinScreen
     status={spinStatus}
