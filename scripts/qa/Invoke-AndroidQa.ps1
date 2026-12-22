@@ -9,6 +9,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+Import-Module (Join-Path $PSScriptRoot 'QaWorkflowCore.psm1') -Force
 if ($ApiUrl -cne 'https://vinodbalakumar.com') { throw 'QA builds are pinned to the approved HTTPS API origin.' }
 $Repository = (Resolve-Path -LiteralPath $Repository).Path
 $remote = (& git -C $Repository ls-remote origin refs/heads/develop | Out-String).Trim()
@@ -19,6 +20,7 @@ if ($commit -cne $ExpectedDevelopCommit) { throw "origin/develop is $commit, exp
 $buildId = "android-$($commit.Substring(0,12))-$(Get-Date -Format yyyyMMdd-HHmmss)"
 $stage = "C:\uqqa\$buildId"
 New-Item -ItemType Directory -Force -Path 'C:\uqqa' | Out-Null
+$stage = Assert-QaPathWithinRoot -Path $stage -Root 'C:\uqqa'
 if (Test-Path -LiteralPath $stage) { throw "Stage already exists: $stage" }
 & git -C $Repository worktree add --detach $stage $commit
 if ($LASTEXITCODE -ne 0) { throw 'Could not create clean detached worktree.' }
@@ -55,46 +57,67 @@ try {
       & .\gradlew.bat --no-daemon generateCodegenArtifactsFromSchema
       if ($LASTEXITCODE -ne 0) { throw 'React Native codegen failed.' }
       foreach ($architecture in $Architectures) {
+        if ($architecture -eq 'arm64-v8a') {
+          # Expo Modules Core's generated Ninja graph can keep rerunning CMake
+          # on Windows even when generated source lists and inputs are stable.
+          # Configure only the fresh staging graph, then suppress its automatic
+          # regeneration rule before the normal Gradle packaging task.
+          $configureTask = ":expo-modules-core:configureCMakeRelWithDebInfo[$architecture]"
+          & .\gradlew.bat --no-daemon $configureTask "-PreactNativeArchitectures=$architecture"
+          if ($LASTEXITCODE -ne 0) { throw "Expo Modules Core CMake configure failed for $architecture." }
+          $cmakeRoots = @((Join-Path $stage 'apps\mobile\android'), (Join-Path $stage 'apps\mobile\node_modules\expo-modules-core\android'))
+          $ninjaFiles = @()
+          foreach ($root in $cmakeRoots) {
+            $safeRoot = Assert-QaPathWithinRoot -Path $root -Root $stage
+            if (Test-Path -LiteralPath $safeRoot) { $ninjaFiles += Get-ChildItem -LiteralPath $safeRoot -Filter build.ninja -File -Recurse -ErrorAction SilentlyContinue }
+          }
+          $candidates = @()
+          foreach ($ninjaFile in $ninjaFiles) {
+            $buildDir = Assert-QaPathWithinRoot -Path $ninjaFile.DirectoryName -Root $stage
+            $cache = Join-Path $buildDir 'CMakeCache.txt'
+            if (-not (Test-Path -LiteralPath $cache)) { continue }
+            $cacheText = Get-Content -LiteralPath $cache -Raw
+            if ($cacheText -notmatch "ANDROID_ABI:UNINITIALIZED=$([regex]::Escape($architecture))" -and $cacheText -notmatch "ANDROID_ABI:STRING=$([regex]::Escape($architecture))") { continue }
+            $homeMatch = [regex]::Match($cacheText, '(?m)^CMAKE_HOME_DIRECTORY:INTERNAL=(.+)$')
+            if (-not $homeMatch.Success) { throw "Generated CMake cache has no source directory: $cache" }
+            $sourceDir = Assert-QaPathWithinRoot -Path $homeMatch.Groups[1].Value -Root $stage
+            $candidates += [pscustomobject]@{ Build = $buildDir; Source = $sourceDir; Ninja = $ninjaFile.FullName }
+          }
+          $coreCandidates = @($candidates | Where-Object { $_.Source -match 'expo-modules-core' })
+          if ($coreCandidates.Count -ne 1) { throw "Expected one fresh Expo Modules Core Ninja graph for $architecture; found $($coreCandidates.Count)." }
+          $cmakeExe = Get-ChildItem -LiteralPath (Join-Path $sdk 'cmake') -Filter cmake.exe -File -Recurse | Sort-Object FullName -Descending | Select-Object -First 1
+          if (-not $cmakeExe) { throw 'Android SDK CMake executable not found.' }
+          & $cmakeExe.FullName -S $coreCandidates[0].Source -B $coreCandidates[0].Build -DCMAKE_SUPPRESS_REGENERATION=ON
+          if ($LASTEXITCODE -ne 0) { throw 'Fresh Expo Modules Core CMake suppression configure failed.' }
+          $cacheText = Get-Content -LiteralPath (Join-Path $coreCandidates[0].Build 'CMakeCache.txt') -Raw
+          $manifestText = Get-Content -LiteralPath $coreCandidates[0].Ninja -Raw
+          if ($cacheText -notmatch 'CMAKE_SUPPRESS_REGENERATION:BOOL=ON' -or $manifestText -match '(?m)^build build\.ninja: RERUN_CMAKE') { throw 'CMake regeneration suppression did not update the generated Ninja graph.' }
+          Add-Content -LiteralPath (Join-Path $out 'release-note.txt') -Value "ARM64 CMake recovery: fresh generated Expo Modules Core graph under stage; CMAKE_SUPPRESS_REGENERATION=ON; verified no RERUN_CMAKE rule. No source or dependency changes."
+        }
         & .\gradlew.bat --no-daemon assembleRelease "-PreactNativeArchitectures=$architecture"
         if ($LASTEXITCODE -ne 0) { throw "Gradle release packaging failed for $architecture." }
         $builtApk = Join-Path $stage 'apps\mobile\android\app\build\outputs\apk\release\app-release.apk'
         if (-not (Test-Path -LiteralPath $builtApk)) { throw "Gradle produced no APK for $architecture." }
         $outputApk = Join-Path $out "uokay-android-qa-$architecture.apk"
         Copy-Item -LiteralPath $builtApk -Destination $outputApk -Force
-        & $signer verify --verbose --print-certs $outputApk | Tee-Object -FilePath (Join-Path $out "signature-$architecture.txt")
-        if ($LASTEXITCODE -ne 0) { throw "APK signature verification failed for $architecture." }
-        $badging = & $aapt dump badging $outputApk
-        $badgingText = $badging -join "`n"
-        if ($LASTEXITCODE -ne 0 -or $badgingText -notmatch "package: name='com\.uokay\.app'.*versionName='0\.1\.0'") { throw "Unexpected package/version for $architecture." }
-        if ($badgingText -notmatch "sdkVersion:'24'" -or $badgingText -notmatch "targetSdkVersion:'36'" -or $badgingText -notmatch "native-code: '$architecture'") { throw "Unexpected SDK metadata or ABI for $architecture." }
-        Add-Content -LiteralPath (Join-Path $out 'release-note.txt') -Value "Architecture: $architecture`nAPK: $outputApk`nSHA-256: $((Get-FileHash -LiteralPath $outputApk -Algorithm SHA256).Hash)`n"
+        $report = Get-QaApkReport -Apk $outputApk -Signer $signer -Aapt $aapt -Architecture $architecture -ApiUrl $ApiUrl
+        & $signer verify --verbose --print-certs $outputApk | Set-Content -LiteralPath (Join-Path $out "signature-$architecture.txt")
+        Add-Content -LiteralPath (Join-Path $out 'release-note.txt') -Value "Architecture: $architecture`nAPK: $outputApk`nSHA-256: $($report.SHA256)`nBytes: $($report.Bytes)`nSigner certificate SHA-256: $($report.CertificateSha256)`n"
       }
     } finally { Pop-Location }
   } finally { Pop-Location }
 
   $apk = Join-Path $out 'uokay-android-qa-x86_64.apk'
+  if ($InstallAndSmoke -and $Architectures -notcontains 'x86_64') { throw 'Signed-out emulator smoke requires the x86_64 artifact.' }
   if (-not (Test-Path -LiteralPath $apk)) { throw "Expected x86_64 QA APK is missing: $apk" }
-  Add-Type -AssemblyName System.IO.Compression.FileSystem
-  $zip = [System.IO.Compression.ZipFile]::OpenRead($apk)
-  try {
-    $bundle = $zip.GetEntry('assets/index.android.bundle')
-    if (-not $bundle) { throw 'APK JS bundle is missing.' }
-    $reader = [System.IO.StreamReader]::new($bundle.Open())
-    try { $bundleText = $reader.ReadToEnd() } finally { $reader.Dispose() }
-    if (-not $bundleText.Contains($ApiUrl)) { throw 'Approved API URL not found in embedded JS bundle.' }
-  } finally { $zip.Dispose() }
   if ($WipeOnlyUOkayAndroid10QA -or $InstallAndSmoke) {
     $adb = Join-Path $sdk 'platform-tools\adb.exe'
     $emu = Join-Path $sdk 'emulator\emulator.exe'
     $avds = (& $emu -list-avds | Out-String).Trim().Split("`n") | ForEach-Object { $_.Trim() }
     if ($avds -notcontains 'UOkayAndroid10QA') { throw 'Named QA AVD not found.' }
-    $devices = @(& $adb devices | Select-Object -Skip 1 | Where-Object { $_ -match '^emulator-\d+\s+device$' })
-    if ($devices.Count -gt 1) { throw 'Multiple connected emulators; refusing to touch any of them.' }
-    if ($devices.Count -eq 1) {
-      $serial = ($devices[0] -split '\s+')[0]
-      $name = (& $adb -s $serial emu avd name 2>$null | Select-Object -First 1).Trim()
-      if ($name -cne 'UOkayAndroid10QA') { throw "Connected emulator is '$name'; refusing install or wipe." }
-    }
+    $deviceLines = @(& $adb devices | Select-Object -Skip 1)
+    $serial = Assert-QaDeviceScope -DeviceLines $deviceLines -ResolveAvdName { param($id) (& $adb -s $id emu avd name 2>$null | Select-Object -First 1).Trim() }
+    $devices = @($deviceLines | Where-Object { $_ -match '^emulator-\d+\s+device$' })
     if ($WipeOnlyUOkayAndroid10QA) {
       if ($devices.Count -eq 1) {
         & $adb -s $serial emu kill

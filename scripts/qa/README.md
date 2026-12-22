@@ -10,7 +10,19 @@ pwsh -File scripts/qa/Invoke-AndroidQa.ps1 -ExpectedDevelopCommit <40-character-
 
 The script checks `origin/develop` against the supplied SHA, creates a detached short-path worktree, installs from `pnpm-lock.yaml`, generates Android native files, runs React Native codegen and Gradle release packaging, then verifies the APK signature, package/version, min/target SDK, and embedded approved HTTPS API URL. It preserves the worktree and logs under `C:\uqqa\android-<sha>-<time>` so failures can be inspected without retrying or altering a checkout.
 
-Pass `-Architectures arm64-v8a,x86_64` to request both artifacts. Builds run in order and stop on the first failure; there is no automatic retry or ABI fallback. The generated native templates under `scripts/qa/android-native` address the verified Kotlin package and splash-resource mismatch. On 2026-12-22, a clean arm64 Gradle build still stopped in Expo Modules Core because Ninja repeatedly regenerated `build.ninja` until its 100-try limit. A focused retry reproduced it. The workflow is syntax-reviewed but not yet end-to-end validated in a fresh staging worktree; use its logged failure as the current native toolchain blocker.
+Pass `-Architectures arm64-v8a,x86_64` to request both artifacts. Builds run in order and stop on the first failure; there is no automatic retry or ABI fallback. The generated native templates under `scripts/qa/android-native` address the verified Kotlin package and splash-resource mismatch.
+
+### ARM64 Ninja regeneration recovery
+
+The successful ARM64 recovery diagnosed Expo Modules Core's generated Ninja graph repeatedly rerunning CMake even though generated source lists and source/dependency timestamps were stable. After locked codegen, the workflow runs the generated `:expo-modules-core:configureCMakeRelWithDebInfo[arm64-v8a]` task, locates the unique ARM64 Expo Modules Core `build.ninja` and its `CMakeCache.txt` under the new isolated worktree, reads the generated `CMAKE_HOME_DIRECTORY`, and reruns the SDK CMake executable on that exact source/build pair with `-DCMAKE_SUPPRESS_REGENERATION=ON`. It verifies the cache setting and absence of the `RERUN_CMAKE` rule before Gradle packaging. All paths are checked to stay under the fresh staging worktree. This changes generated CMake staging only; it does not edit app source, dependency files, or shared caches. A prior ARM64 QA package passed signature, manifest, ABI, and approved API checks after this sequence.
+
+Run the artifact-backed workflow checks without rebuilding:
+
+```powershell
+pwsh -File scripts/qa/Test-AndroidQaWorkflow.ps1 -ArtifactDirectory C:\Users\HP\uqp1860715958\b9de54a-android-qa
+```
+
+These checks cover path containment, emulator targeting, signature/hash/manifest/ABI/API validation against recorded QA APKs, CMake recovery presence, and secret-free workflow source. They do not build or install an APK. The full build script remains a local QA workflow; run it only with the exact current `origin/develop` SHA.
 
 Install and run the signed-out smoke on an already running `UOkayAndroid10QA` AVD (API 29):
 

@@ -1,0 +1,45 @@
+[CmdletBinding()]
+param([string]$ArtifactDirectory = 'C:\Users\HP\uqp1860715958\b9de54a-android-qa')
+$ErrorActionPreference = 'Stop'
+Import-Module (Join-Path $PSScriptRoot 'QaWorkflowCore.psm1') -Force
+$sdk = if ($env:ANDROID_HOME) { $env:ANDROID_HOME } else { $env:LOCALAPPDATA + '\Android\Sdk' }
+$bt = Get-ChildItem (Join-Path $sdk 'build-tools') -Directory | Sort-Object Name -Descending | Select-Object -First 1
+if (-not $bt) { throw 'Android build-tools not found; artifact tests cannot run.' }
+$signer = Join-Path $bt.FullName 'apksigner.bat'
+$aapt = Join-Path $bt.FullName 'aapt.exe'
+$checks = [Collections.Generic.List[string]]::new()
+
+$safe = Assert-QaPathWithinRoot -Path 'C:\uqqa\android-test\out' -Root 'C:\uqqa'
+if ($safe -cne 'C:\uqqa\android-test\out') { throw 'Path normalization failed.' }
+$checks.Add('QA path containment accepts an in-root path')
+try { Assert-QaPathWithinRoot -Path 'C:\uqqa-escape\out' -Root 'C:\uqqa' | Out-Null; throw 'Path containment accepted a sibling escape.' } catch { if ($_.Exception.Message -eq 'Path containment accepted a sibling escape.') { throw } }
+$checks.Add('QA path containment rejects a sibling escape')
+
+$device = Assert-QaDeviceScope -DeviceLines @('emulator-5554 device') -ResolveAvdName { param($serial) 'UOkayAndroid10QA' }
+if ($device -cne 'emulator-5554') { throw 'QA emulator scope returned the wrong serial.' }
+foreach ($rows in @(@('emulator-5556 device'), @('emulator-5554 device','emulator-5556 device'))) {
+  $mustReject = $false
+  try { Assert-QaDeviceScope -DeviceLines $rows -ResolveAvdName { param($serial) if ($serial -eq 'emulator-5556') { 'PersonalDevice' } else { 'UOkayAndroid10QA' } } | Out-Null } catch { $mustReject = $true }
+  if (-not $mustReject) { throw 'Device scope accepted an unrelated or multiple emulator target.' }
+}
+$checks.Add('device guard accepts only the named QA emulator')
+
+$arm = Get-QaApkReport -Apk (Join-Path $ArtifactDirectory 'uokay-b9de54a-arm64-qa.apk') -Signer $signer -Aapt $aapt -Architecture arm64-v8a
+$x86 = Get-QaApkReport -Apk (Join-Path $ArtifactDirectory 'uokay-b9de54a-x86_64-qa.apk') -Signer $signer -Aapt $aapt -Architecture x86_64
+if ($arm.SHA256 -cne '082E58F0BAEF3633574F8880681C780CAFEC8829E55670EAE8347440C65F3A30' -or $x86.SHA256 -cne 'B23D8B7D059A6509BA83B79EEB03FD6DC827F09090DC28C37216B37F3A109525') { throw 'Existing signed artifacts do not match recorded evidence.' }
+$checks.Add('existing signed ARM64 and x86_64 APKs pass signature, API, manifest, ABI, and SHA checks')
+$wrongAbiRejected = $false
+try { Get-QaApkReport -Apk $arm.Path -Signer $signer -Aapt $aapt -Architecture x86_64 | Out-Null } catch { $wrongAbiRejected = $true }
+if (-not $wrongAbiRejected) { throw 'APK report accepted a mismatched ABI.' }
+$checks.Add('APK report rejects an ABI mismatch')
+
+$workflow = Get-Content (Join-Path $PSScriptRoot 'Invoke-AndroidQa.ps1') -Raw
+if ($workflow -notmatch 'CMAKE_SUPPRESS_REGENERATION=ON' -or $workflow -notmatch 'RERUN_CMAKE' -or $workflow -notmatch 'WipeOnlyUOkayAndroid10QA') { throw 'CMake recovery or explicit wipe guard is missing.' }
+$checks.Add('ARM64 CMake recovery and explicit wipe gate are present')
+if ($workflow -match '(?im)(storePassword|keyPassword|BEGIN (RSA|EC|OPENSSH) PRIVATE KEY)') { throw 'Possible secret material found in workflow source.' }
+$checks.Add('workflow source has no embedded signing secrets')
+
+Write-Output "PASS: $($checks.Count) QA workflow checks"
+$checks | ForEach-Object { Write-Output " - $_" }
+Write-Output "ARM64 SHA-256: $($arm.SHA256)"
+Write-Output "x86_64 SHA-256: $($x86.SHA256)"
