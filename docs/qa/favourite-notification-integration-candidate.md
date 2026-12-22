@@ -1,0 +1,23 @@
+# Favourite availability notification integration candidate
+
+## Scope and state
+
+This local candidate is based on `fd63c976d47ef5daeb94d0d6a5fc6a11e952ec7f` and includes the verified favourite-availability feature (`31b14221a518abb9c16851277eec42cae57dd722`), its isolated HTTP/DB test commit (`2755e64c66bb0b6f296860ad47f6efb250fb9870`), the Android QA workflow fix (`81b2f9e8a216e2f48e7c577fdc484fb58adc3b2f`), and website deployment evidence (`e7030bd12984c195b1bd4e28558baecb396511c4`). It is a local QA candidate only.
+
+The feature creates deduplicated, cooldown-limited in-app inbox records on a verified offline-to-available transition for active opted-in favourites. It does not send remote push. APNs, FCM, device-token registration, and native push deep links are not configured. The candidate changes no RTC provider/configuration and has not been deployed or migrated against a shared database.
+
+Mobile source changes are limited to `apps/mobile/App.tsx`, `apps/mobile/src/NotificationsInbox.tsx`, and `apps/mobile/src/SessionsScreen.tsx`; its focused test is `apps/mobile/tests/favourite-online-notification.test.mjs`. Android QA workflow changes are under `scripts/qa/` only.
+
+## Verification
+
+- API-only Docker candidate build passed frozen pnpm 11.25.0 installation, Prisma Client 7.10.1 generation, and Nest compilation. Local image: `uokay-api-private-qa:candidate-a06fc60`, digest `sha256:357b6bc66038f3bb85eda062de72dbf18a8f39054b80d20b9bb2c54e4fab5703`.
+- Eight focused API suites passed: notification service, presence transition, session takeover, auth guard, profile, safety, release-note controller, and auth service (50 tests total).
+- Favourite-notification mobile routing test passed (1 test).
+- Android QA workflow test passed (7 checks), including path/device scope, existing signed ARM64/x86_64 APK metadata and hash verification, wrong-ABI rejection, CMake recovery guard, and secret scan.
+- The feature worker's recorded disposable PostgreSQL 18 run passed 21 synthetic authenticated HTTP checks and applied all 46 migrations to an empty disposable database. No live account or shared database was used.
+
+## Not verified in this local pass
+
+- Mobile TypeScript typecheck and a new native build were not run; the isolated API-only candidate does not include mobile dependencies. Existing recorded mobile suite limitations remain in `recents-favourites-verification.md`.
+- No live migration, API deployment, external push, real call/media, or notification delivery while the app is backgrounded was attempted.
+- Do not push or deploy this candidate until the separate RTC worker result is reconciled.
