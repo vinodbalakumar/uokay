@@ -1,6 +1,7 @@
 import { Injectable, NotFoundException } from "@nestjs/common";
 import type { UserDataExport } from "@uokay/contracts";
 import { PrismaService } from "./prisma.service.js";
+import { withUtcLocationTimestamps } from "./location-timestamps.js";
 
 @Injectable()
 export class AccountPrivacyService {
@@ -50,14 +51,15 @@ export class AccountPrivacyService {
       this.prisma.notification.findMany({ where: { userId }, orderBy: { createdAt: "asc" } }),
     ]);
 
+    const utcLocation = await withUtcLocationTimestamps(this.prisma, user);
     return {
       exportedAt: new Date().toISOString(),
       account: {
         ...user,
         dateOfBirth: user.dateOfBirth?.toISOString().slice(0, 10) ?? null,
         manualLocationName: user.locationName?.trim() || null,
-        locationDetectedAt: user.locationDetectedAt?.toISOString() ?? null,
-        locationUpdatedAt: user.locationUpdatedAt?.toISOString() ?? null,
+        locationDetectedAt: utcLocation.locationDetectedAt?.toISOString() ?? null,
+        locationUpdatedAt: utcLocation.locationUpdatedAt?.toISOString() ?? null,
         fullName: user.fullName,
         lastSeenAt: user.lastSeenAt?.toISOString() ?? null,
         offlineSinceAt: user.offlineSinceAt?.toISOString() ?? null,

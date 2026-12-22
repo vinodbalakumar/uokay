@@ -21,6 +21,7 @@ import { assertAccountCanSignIn, calculateAge, parseDateOnly, toAuthenticatedUse
 import { normalizePhone } from "./phone.js";
 import { LocalOtpRateLimiter } from "./auth-rate-limit.js";
 import { readQaOtpCredential } from "./qa-otp-credentials.js";
+import { withUtcLocationTimestamps } from "./location-timestamps.js";
 import type { OtpRequestDto, OtpVerifyDto } from "./dto.js";
 
 @Injectable()
@@ -297,7 +298,7 @@ export class AuthService implements OnModuleInit {
       accessToken,
       refreshToken,
       expiresIn: configuration.accessTokenTtlSeconds,
-      user: toAuthenticatedUserProfile(profile ?? user),
+      user: toAuthenticatedUserProfile(await withUtcLocationTimestamps(this.prisma, profile ?? user)),
     };
   }
 }

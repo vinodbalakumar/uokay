@@ -4,7 +4,7 @@ import { ActivityIndicator, Alert, BackHandler, Linking, Platform, ScrollView, S
 import type { AuthSession, AuthenticatedUserProfile, DiscoveryPreference, UserGender } from "@uokay/contracts";
 import { LocalizedPressable as LocalPressable, LocalizedText as Text, LocalizedTextInput } from "./localization";
 import { getInterestCatalogue, getLanguageCatalogue, getV2Profile, refreshProfileLocation, updateProfile, updateV2Interests, updateV2Languages, updateV2Preferences, type InterestCatalogueCategory, type LanguageCatalogueEntry } from "./services/api";
-import { resolveInterestSelection, resolveLanguageSelection, toggleSelectedId } from "./profile-settings";
+import { formatPrivateDetectedLocation, resolveInterestSelection, resolveLanguageSelection, toggleSelectedId } from "./profile-settings";
 import { colors, spacing, typography } from "./theme";
 
 export type ProfileSettingsView = "menu" | "gender" | "discovery" | "languages" | "interests" | "calls";
@@ -193,7 +193,8 @@ export function ProfileSettingsScreens({ session, currentProfile, initialScreen,
       setProfile(updated);
       setManualLocationName(updated.manualLocationName ?? "");
       onSaved(updated);
-      setLocationNotice(updated.locationName ? `Approximate location refreshed: ${updated.locationName}` : "Location is unavailable from this network right now.");
+      const detected = formatPrivateDetectedLocation(updated);
+      setLocationNotice(detected ? `Saved approximate location: ${detected}` : "Location is unavailable from this network right now.");
     } catch (error) {
       setSaveError(error instanceof Error ? error.message : "Could not refresh your approximate location. Try again later.");
     } finally {
@@ -201,6 +202,7 @@ export function ProfileSettingsScreens({ session, currentProfile, initialScreen,
     }
   }
 
+  const detectedLocation = formatPrivateDetectedLocation(profile);
   const pageTitle = view === "menu" ? "Profile settings" : MENUS.find((item) => item.key === view)?.title ?? "Profile settings";
   const maxWidth = width >= 768 ? 680 : 600;
   return <View style={styles.root}
@@ -233,7 +235,7 @@ export function ProfileSettingsScreens({ session, currentProfile, initialScreen,
         <PreferenceSwitch title="Show location on my profile" detail="Allow your approximate city or manual place name on profile cards" icon="location-outline" color={colors.primary} value={showLocation} onChange={setShowLocation} />
         <Text style={styles.listHeading}>Manual city or region</Text>
         <LocalizedTextInput accessibilityLabel="Manual public city or region" value={manualLocationName} onChangeText={(value) => { setManualLocationName(value); setLocationNotice(""); }} placeholder="Optional manual location" placeholderTextColor={colors.textMuted} maxLength={120} style={styles.search} />
-        {profile.locationSource === "IP_GEOLOCATION" && profile.locationName ? <Text style={styles.rowSubtitle}>Detected approximately: {profile.locationName}</Text> : null}
+        {detectedLocation ? <Text style={styles.rowSubtitle}>Detected approximately: {detectedLocation}</Text> : null}
         <LocalPressable accessibilityRole="button" accessibilityState={{ disabled: loading || !profile.autoLocationEnabled, busy: loading }} disabled={loading || !profile.autoLocationEnabled} onPress={() => void refreshLocation()} style={[styles.locationLookup, (!profile.autoLocationEnabled || loading) && styles.buttonDisabled]}><Ionicons name="refresh-outline" size={19} color={colors.primaryButton} /><Text style={styles.locationLookupText}>{loading ? "Refreshing…" : "Refresh approximate location"}</Text></LocalPressable>
         {locationNotice ? <Text accessibilityRole="text" style={styles.locationNotice}>{locationNotice}</Text> : null}
         <LocalizedTextInput accessibilityLabel="Search languages" value={search} onChangeText={setSearch} placeholder="Search languages, native names or aliases" placeholderTextColor={colors.textMuted} style={styles.search} />

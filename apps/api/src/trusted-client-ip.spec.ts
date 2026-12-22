@@ -38,6 +38,24 @@ describe("trusted client IP resolution", () => {
     })).toBe("2001:4860:4860:0:0:0:0:8888");
   });
 
+  it("does not use a trusted proxy itself when no untrusted client boundary exists", () => {
+    expect(trustedClientIp({ remoteAddress: "10.0.0.2", trustedProxyCidrs: ["10.0.0.0/24"] })).toBeNull();
+    expect(trustedClientIp({ remoteAddress: "10.0.0.2", forwardedFor: "10.0.0.3", trustedProxyCidrs: ["10.0.0.0/24"] })).toBeNull();
+  });
+
+  it("ignores broad or malformed trusted CIDRs and normalizes hex-mapped IPv4", () => {
+    for (const cidr of ["0.0.0.0/0", "192.168.0.1/", "192.168.0.1/0x20"]) {
+      expect(trustedClientIp({ remoteAddress: "192.168.0.1", forwardedFor: "8.8.8.8", trustedProxyCidrs: [cidr] })).toBe("192.168.0.1");
+    }
+    expect(trustedClientIp({remoteAddress: "2001:db8::2", forwardedFor: "1.1.1.1", trustedProxyCidrs: ["::/0"]})).toBe("2001:db8:0:0:0:0:0:2");
+    expect(trustedClientIp({ remoteAddress: "::ffff:c0a8:1", forwardedFor: "::ffff:808:808", trustedProxyCidrs: ["192.168.0.1/32"] })).toBe("8.8.8.8");
+    expect(isPublicIp("::ffff:7f00:1")).toBe(false);
+    expect(isPublicIp("::ffff:808:808")).toBe(true);
+    expect(isPublicIp("::8.8.8.8")).toBe(false);
+    expect(isPublicIp("2001:db8::192.0.2.1")).toBe(false);
+    expect(isPublicIp("3fff::1")).toBe(false);
+  });
+
   it("blocks private, loopback, link-local, multicast and reserved ranges from lookup", () => {
     for (const ip of ["127.0.0.1", "10.1.2.3", "172.16.2.1", "192.168.1.2", "169.254.1.1", "224.0.0.1", "::1", "fc00::1", "fe80::1", "ff02::1", "2001:db8::1"]) {
       expect(isPublicIp(ip)).toBe(false);

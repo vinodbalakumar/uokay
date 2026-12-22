@@ -40,7 +40,7 @@ dbipSmoke("opt-in-only local DB-IP QA resolves a public test IP and keeps manual
       updateMany: async (write: { data: Record<string, unknown> }) => { writes.push(write); return { count: 1 }; },
     },
   };
-  const service = new IpGeolocationService(storage as never);
+  const service = new IpGeolocationService({ ...storage, $transaction: async (operation: (tx: typeof storage & { $executeRaw: () => Promise<number> }) => Promise<unknown>) => operation({ ...storage, $executeRaw: async () => 0 }) } as never);
   await service.onModuleInit();
   await service.refreshForUser("synthetic-no-opt-in", "8.8.8.8");
   expect(writes).toHaveLength(0);
@@ -66,7 +66,7 @@ it("login records consented coarse location on repeated success without publishi
   let profile = { ...optIn, locationName: null as string | null, locationSource: null as string | null };
   const writes: Array<{ data: Record<string, unknown> }> = [];
   const prisma = { user: { findUnique: async () => profile, updateMany: async (write: {data: Record<string, unknown>}) => { writes.push(write); return {count: 1}; } } };
-  const service = new IpGeolocationService(prisma as never);
+  const service = new IpGeolocationService({ ...prisma, $transaction: async (operation: (tx: typeof prisma & { $executeRaw: () => Promise<number> }) => Promise<unknown>) => operation({ ...prisma, $executeRaw: async () => 0 }) } as never);
   let lookups = 0;
   const install = (result: unknown) => { Object.assign(service, { reader: { get: () => { lookups++; return result; } } }); };
   const record = { city: { names: { en: "Synthetic City" } }, country: { names: { en: "Synthetic Country" }, iso_code: "US" }, location: { latitude: 47.61, longitude: -122.33 } };

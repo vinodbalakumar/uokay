@@ -8,7 +8,7 @@ IP location is approximate and can identify a network exit point rather than a p
 
 The API stores city, state, country, two-letter country code, source, approximate flag, detection time, and update time. It never persists a raw IP address or coordinates. A keyed per-process digest is used only in memory to deduplicate same-IP checks and recognize an IP change. A manual city remains available separately to the signed-in member. When automatic detection is enabled, the approximate detected city takes display precedence once it is available; otherwise the manual city remains a fallback. Public `locationName` is computed from the selected manual or IP fields only when `showLocation=true`; public responses never expose private location components.
 
-Location is descriptive only. Public IP-derived cards show only `Approx. City, Country` (omitting either part when unavailable); state is not exposed. A public card hides the location row when sharing is off or no label is known. It does not filter or imply nearby discovery. Missing/corrupt database, private/reserved IPs, unsupported proxy chains, unavailable records, or database errors leave the last saved location unchanged and never block profile/presence or call flows.
+Location is descriptive only. Public IP-derived cards show only `Approx. City, Country` (omitting either part when unavailable); state is not exposed. A public card hides the location row when sharing is off or no label is known. Turning off automatic detection excludes retained detected output; only a manual label may remain visible. It does not filter or imply nearby discovery. Missing/corrupt database, private/reserved IPs, unsupported proxy chains, unavailable records, or database errors leave the last saved location unchanged and never block profile/presence or call flows.
 
 ## Lookup and proxy trust
 
@@ -45,3 +45,6 @@ The API starts normally without a MaxMind key or database. If the global feature
 ## Validation
 
 Unit coverage exercises IPv4/IPv6, trusted and untrusted proxy chains, forwarded-header spoofing, private/reserved address rejection, invalid records, country-only results, and sanitized MaxMind field mapping. Real city matching cannot be validated without the licensed MMDB; the repository does not include that database.
+
+
+See [private QA results and exact enablement prerequisites](../qa/ip-location-verification.md). Turning off automatic detection immediately excludes retained IP-derived output from public profiles, while the separate manual label remains available. Owner-only settings retain private detected city/country when sharing is disabled. Location timestamp writes and CAS are transaction-local UTC; authenticated serialization uses exact epoch milliseconds. No database migration or global timezone change.

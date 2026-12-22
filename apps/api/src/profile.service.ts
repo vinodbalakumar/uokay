@@ -7,6 +7,7 @@ import { assignNickname, isDefaultNickname } from "./nickname-assignment.js";
 import { IpGeolocationService } from "./ip-geolocation.service.js";
 import { NotificationsService } from "./notifications.service.js";
 import { offlineTransitionKey } from "./presence-transition.js";
+import { withUtcLocationTimestamps } from "./location-timestamps.js";
 
 @Injectable()
 export class ProfileService {
@@ -50,7 +51,7 @@ export class ProfileService {
         receivedCalls: { where: { status: { in: ["QUEUED", "RINGING", "ACTIVE"] } }, select: { id: true } },
       } }) ?? user;
     }
-    return withV2Fields(toAuthenticatedUserProfile(user), user);
+    return withV2Fields(toAuthenticatedUserProfile(await withUtcLocationTimestamps(this.prisma, user)), user);
   }
 
   async update(userId: string, patch: ProfilePatch): Promise<ProfileResponse> {
@@ -83,17 +84,20 @@ export class ProfileService {
       if (patch.bio !== undefined) data.bio = patch.bio?.trim() || null;
       if (patch.languages !== undefined) data.languages = uniqueClean(patch.languages);
       const manualLocationPatch = patch.manualLocationName !== undefined ? patch.manualLocationName : patch.locationName;
-      if (manualLocationPatch !== undefined) {
-        const manualLocationName = cleanLocationName(manualLocationPatch);
-        data.locationName = manualLocationName;
-        data.locationSource = manualLocationName
-          ? (patch.autoLocationEnabled === true || current.autoLocationEnabled ? current.locationSource ?? "MANUAL" : "MANUAL")
-          : (current.locationCity || current.locationState || current.locationCountry) ? "IP_GEOLOCATION" : null;
+      if (manualLocationPatch !== undefined || patch.autoLocationEnabled !== undefined) {
+        const manualLocationName = manualLocationPatch !== undefined
+          ? cleanLocationName(manualLocationPatch)
+          : current.locationName?.trim() || null;
+        const automaticEnabled = patch.autoLocationEnabled ?? current.autoLocationEnabled;
+        if (manualLocationPatch !== undefined) data.locationName = manualLocationName;
+        if (patch.autoLocationEnabled !== undefined) data.autoLocationEnabled = automaticEnabled;
+        // Use the final values of a combined patch, not the previous manual
+        // preference. A retained IP result is never selected after opting out.
+        data.locationSource = automaticEnabled && (current.locationCity || current.locationCountry)
+          ? "IP_GEOLOCATION"
+          : manualLocationName ? "MANUAL" : null;
+        await tx.$executeRaw`SET LOCAL TIME ZONE 'UTC' `;
         data.locationUpdatedAt = new Date();
-      }
-      if (patch.autoLocationEnabled !== undefined) {
-        data.autoLocationEnabled = patch.autoLocationEnabled;
-        if (!patch.autoLocationEnabled && current.locationName?.trim()) data.locationSource = "MANUAL";
       }
       if (patch.showLocation !== undefined) data.showLocation = patch.showLocation;
       if (patch.interests !== undefined) data.interests = uniqueClean(patch.interests);
@@ -169,7 +173,7 @@ export class ProfileService {
       if (transitionKey && transitionAt) await this.notifications?.recordFavouriteAvailableInTransaction(tx, userId, transitionKey, transitionAt);
       return updated;
     });
-    return withV2Fields(toAuthenticatedUserProfile(user), user);
+    return withV2Fields(toAuthenticatedUserProfile(await withUtcLocationTimestamps(this.prisma, user)), user);
   }
 
   async updatePreferences(userId: string, patch: Pick<ProfilePatch, "gender" | "discoveryPreference" | "audioCallsEnabled" | "videoCallsEnabled" | "autoLocationEnabled" | "showLocation">): Promise<ProfileResponse> {

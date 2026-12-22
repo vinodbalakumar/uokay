@@ -31,6 +31,12 @@ function harness({ gender = null, avatarUrl = null, defaultAvatarId = null, avat
     presencePreferenceStartsAt: null as Date | null,
     presencePreferenceExpiresAt: null as Date | null,
     defaultAvatarId,
+    locationName: null as string | null,
+    locationSource: null as "MANUAL" | "IP_GEOLOCATION" | null,
+    locationCity: null as string | null,
+    locationCountry: null as string | null,
+    autoLocationEnabled: false,
+    showLocation: false,
     status: "ACTIVE" as const,
     lastSeenAt: new Date(),
     initiatedCalls: [] as unknown[],
@@ -39,6 +45,7 @@ function harness({ gender = null, avatarUrl = null, defaultAvatarId = null, avat
   const matchingAvatar = () => avatars.find((avatar) => avatar.id === account.defaultAvatarId) ?? null;
   const tx = {
     $queryRaw: jest.fn(async () => []),
+    $executeRaw: jest.fn(async () => 0),
     callSession: { updateMany: jest.fn(async (args: unknown) => { void args; return { count: 0 }; }) },
     user: {
       findUnique: jest.fn(async () => ({ ...account, defaultAvatar: matchingAvatar() })),
@@ -214,5 +221,24 @@ describe("ProfileService default avatar assignment", () => {
 
     expect(profile.avatarUrl).toBeNull();
     expect(profile.defaultAvatarId).toBe("f-01");
+  });
+});
+
+
+describe("ProfileService paired location preference updates", () => {
+  it("selects a newly entered manual city in the same patch as automatic opt-out", async () => {
+    const { service, account } = harness();
+    Object.assign(account, { autoLocationEnabled: true, showLocation: true, locationSource: "IP_GEOLOCATION", locationCity: "Old detected", locationCountry: "Old country" });
+    const profile = await service.update("user-1", { autoLocationEnabled: false, manualLocationName: "New manual city" });
+    expect(profile).toMatchObject({ autoLocationEnabled: false, locationSource: "MANUAL", manualLocationName: "New manual city", locationName: "New manual city", showLocation: true });
+    expect(account.locationCity).toBe("Old detected");
+  });
+
+  it("does not select cached automatic location after opt-out without a manual value", async () => {
+    const { service, account } = harness();
+    Object.assign(account, { autoLocationEnabled: true, showLocation: true, locationSource: "IP_GEOLOCATION", locationCity: "Old detected", locationCountry: "Old country" });
+    const profile = await service.update("user-1", { autoLocationEnabled: false });
+    expect(profile).toMatchObject({ autoLocationEnabled: false, locationSource: null, locationName: null, showLocation: true });
+    expect(account.locationCity).toBe("Old detected");
   });
 });

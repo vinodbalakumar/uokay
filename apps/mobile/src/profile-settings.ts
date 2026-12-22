@@ -21,3 +21,10 @@ export function toggleSelectedId(selected: readonly string[], id: string): strin
 export function hasRequiredSelection(selected: readonly string[], minimum = 1): boolean {
   return selected.length >= minimum;
 }
+
+/** Authenticated-owner-only locality; public locationName intentionally hides sharing-off data. */
+export function formatPrivateDetectedLocation(profile: { autoLocationEnabled: boolean; locationSource: "IP_GEOLOCATION" | "MANUAL" | null; locationCity: string | null; locationCountry: string | null }): string | null {
+  if (!profile.autoLocationEnabled || profile.locationSource !== "IP_GEOLOCATION") return null;
+  const parts = [profile.locationCity, profile.locationCountry].map(part => part?.trim()).filter((part): part is string => Boolean(part));
+  return [...new Map(parts.map(part => [part.toLocaleLowerCase(), part])).values()].join(", ") || null;
+}

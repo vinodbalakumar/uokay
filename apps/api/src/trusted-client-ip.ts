@@ -24,7 +24,9 @@ export function trustedClientIp(input: {
   if (!trusted.some((cidr) => contains(cidr, remote))) return formatIp(remote);
 
   const header = Array.isArray(input.forwardedFor) ? input.forwardedFor.join(",") : input.forwardedFor;
-  if (!header?.trim()) return formatIp(remote);
+  // A known proxy without an originating client boundary must not be
+  // mistaken for the user's own address (especially a public proxy IP).
+  if (!header?.trim()) return null;
 
   const chain = header.split(",").map(parseIp);
   if (chain.some((entry) => entry === null)) return null;
@@ -33,6 +35,7 @@ export function trustedClientIp(input: {
   const hops = [...chain as ParsedIp[], remote];
   let index = hops.length - 1;
   while (index > 0 && trusted.some((cidr) => contains(cidr, hops[index]!))) index -= 1;
+  if (trusted.some((cidr) => contains(cidr, hops[index]!))) return null;
   return formatIp(hops[index]!);
 }
 
@@ -49,9 +52,10 @@ export function isPublicIp(raw: string): boolean {
     ];
     return !reserved.some((range) => contains(range, ip));
   }
-  const reserved = ["::/128", "::1/128", "fc00::/7", "fe80::/10", "ff00::/8", "2001:db8::/32"]
-    .map(cidr);
-  return !reserved.some((range) => contains(range, ip));
+  // Only global unicast IPv6 is eligible; reject documentation, benchmarking
+  // and special-use prefixes rather than interpolating a proxy/local address.
+  const reserved = ["2001:db8::/32", "2001:2::/48", "2001:10::/28", "2001:20::/28", "2002::/16", "3fff::/20"].map(cidr);
+  return contains(cidr("2000::/3"), ip) && !reserved.some((range) => contains(range, ip));
 }
 
 function parseIp(raw: string): ParsedIp | null {
@@ -66,7 +70,10 @@ function parseIp(raw: string): ParsedIp | null {
     const mappedV4 = normalized.slice(7);
     if (isIP(mappedV4) === 4) return { family: 4, value: ipv4ToBigInt(mappedV4) };
   }
-  return { family: 6, value: ipv6ToBigInt(normalized) };
+  const bits = ipv6ToBigInt(normalized);
+  // IPv4-mapped IPv6 may be expressed as hex rather than dotted decimal.
+  if ((bits >> 32n) === 0xffffn) return { family: 4, value: bits & 0xffffffffn };
+  return { family: 6, value: bits };
 }
 
 function unquoteAddress(raw: string): string {
@@ -90,8 +97,10 @@ function parseCidr(raw: string): Cidr | null {
   const ip = parseIp(address);
   if (!ip) return null;
   const max = ip.family === 4 ? IPV4_BITS : IPV6_BITS;
+  if (rawPrefix !== undefined && !/^\d+$/.test(rawPrefix)) return null;
   const prefix = rawPrefix === undefined ? max : Number(rawPrefix);
-  if (!Number.isInteger(prefix) || prefix < 0 || prefix > max) return null;
+  // Never permit catch-all forwarding trust, even by misconfiguration.
+  if (!Number.isInteger(prefix) || prefix < 1 || prefix > max) return null;
   const mask = prefix === 0 ? 0n : ((1n << BigInt(prefix)) - 1n) << BigInt(max - prefix);
   return { family: ip.family, network: ip.value & mask, prefix };
 }
@@ -130,8 +139,8 @@ function ipv6ToBigInt(address: string): bigint {
     const v4 = ipv4ToBigInt(embeddedV4);
     const upper = Number((v4 >> 16n) & 0xffffn).toString(16);
     const lower = Number(v4 & 0xffffn).toString(16);
-    const prefix = address.slice(0, separator);
-    address = `${prefix.endsWith(":") ? prefix : `${prefix}:`}${upper}:${lower}`;
+    const prefix = address.slice(0, separator + 1);
+    address = `${prefix}${upper}:${lower}`;
   }
   const halves = address.split("::");
   const left = halves[0] ? halves[0]!.split(":") : [];

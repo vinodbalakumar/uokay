@@ -113,12 +113,15 @@ export function toAuthenticatedUserProfile(user: ProfileRecord & Pick<User, "ful
 
 function publicLocationName(user: ProfileRecord): string | null {
   if (user.showLocation !== true) return null;
-  if (user.locationSource === "MANUAL") return user.locationName?.trim() || null;
+  const manual = user.locationName?.trim() || null;
+  // Automatic detection consent and public sharing are separate. Never
+  // publish a retained automatic result when its consent has been withdrawn.
+  if (user.autoLocationEnabled !== true) return manual;
   const parts = [user.locationCity, user.locationCountry]
     .map((part) => part?.trim())
     .filter((part): part is string => Boolean(part));
   const label = [...new Map(parts.map((part) => [part.toLocaleLowerCase(), part])).values()].join(", ");
-  return label ? `Approx. ${label}` : null;
+  return label ? `Approx. ${label}` : manual;
 }
 
 export function calculateAge(dateOfBirth: Date, now = new Date()): number {

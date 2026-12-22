@@ -92,7 +92,7 @@ describe("location privacy in public profiles", () => {
     id: "location-user", dateOfBirth: new Date("1990-01-01T00:00:00.000Z"), nickname: "Member", avatarUrl: null,
     bio: null, languages: [], interests: [], lastSeenAt: new Date(), callAvailability: null, gender: null,
     audioCallsEnabled: false, videoCallsEnabled: false, defaultAvatarId: null, defaultAvatar: null,
-    initiatedCalls: [], receivedCalls: [], locationCity: "Synthetic City", locationState: "Synthetic State",
+    initiatedCalls: [], receivedCalls: [], autoLocationEnabled: true, locationCity: "Synthetic City", locationState: "Synthetic State",
     locationCountry: "Synthetic Country", locationSource: "IP_GEOLOCATION" as const,
   };
 
@@ -104,8 +104,21 @@ describe("location privacy in public profiles", () => {
   });
 
   it("shows only a user's manual label when they chose a manual location", () => {
-    expect(toUserProfile({ ...base, showLocation: true, locationName: "My Manual City", locationSource: "MANUAL" }))
+    expect(toUserProfile({ ...base, showLocation: true, autoLocationEnabled: false, locationName: "My Manual City", locationSource: "MANUAL" }))
       .toMatchObject({ locationName: "My Manual City", showLocation: true });
+  });
+
+  it("does not expose a retained IP locality after opting out of automatic detection", () => {
+    expect(toUserProfile({ ...base, showLocation: true, autoLocationEnabled: false })).toMatchObject({ locationName: null, showLocation: true });
+    expect(toUserProfile({ ...base, showLocation: true, autoLocationEnabled: false, locationName: "Manual fallback" })).toMatchObject({ locationName: "Manual fallback" });
+  });
+
+  it("falls back to the manual label before an opted-in location can be detected, without exposing private fields", () => {
+    const result = toUserProfile({ ...base, locationSource: null, locationCity: null, locationCountry: null, showLocation: true, locationName: "Manual fallback" });
+    expect(result).toMatchObject({ locationName: "Manual fallback" });
+    expect(result).not.toHaveProperty("locationCity");
+    expect(result).not.toHaveProperty("locationState");
+    expect(result).not.toHaveProperty("locationCountry");
   });
 });
 

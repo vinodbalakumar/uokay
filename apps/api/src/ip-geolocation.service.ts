@@ -90,45 +90,50 @@ export class IpGeolocationService implements OnModuleInit {
 
     const result = await this.lookup(digest, clientIp);
     if (!result || (!result.city && !result.state && !result.country)) return;
-    const existing = await this.prisma.user.findUnique({
-      where: { id: userId },
-      select: {
-        autoLocationEnabled: true,
-        locationName: true,
-        locationSource: true,
-        locationUpdatedAt: true,
-        locationCity: true,
-        locationState: true,
-        locationCountry: true,
-        locationCountryCode: true,
-      },
-    });
-    if (!existing?.autoLocationEnabled) return;
+    // Restrict UTC to this transaction: do not alter other database sessions.
+    // Both the TIMESTAMPTZ read/CAS and write must use the same UTC instant.
+    await this.prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SET LOCAL TIME ZONE 'UTC' `;
+      const existing = await tx.user.findUnique({
+        where: { id: userId },
+        select: {
+          autoLocationEnabled: true,
+          locationName: true,
+          locationSource: true,
+          locationUpdatedAt: true,
+          locationCity: true,
+          locationState: true,
+          locationCountry: true,
+          locationCountryCode: true,
+        },
+      });
+      if (!existing?.autoLocationEnabled) return;
 
-    const changed = existing.locationCity !== result.city
-      || existing.locationState !== result.state
-      || existing.locationCountry !== result.country
-      || existing.locationCountryCode !== result.countryCode
-      || existing.locationSource !== "IP_GEOLOCATION";
-    const detectedAt = new Date(now);
-    await this.prisma.user.updateMany({
-      where: {
-        id: userId,
-        status: "ACTIVE",
-        autoLocationEnabled: true,
-        locationUpdatedAt: existing.locationUpdatedAt,
-        OR: [{ locationDetectedAt: null }, { locationDetectedAt: { lte: detectedAt } }],
-      },
-      data: {
-        locationCity: result.city,
-        locationState: result.state,
-        locationCountry: result.country,
-        locationCountryCode: result.countryCode,
-        locationSource: "IP_GEOLOCATION",
-        locationIsApproximate: true,
-        locationDetectedAt: detectedAt,
-        ...(changed ? { locationUpdatedAt: detectedAt } : {}),
-      },
+      const changed = existing.locationCity !== result.city
+        || existing.locationState !== result.state
+        || existing.locationCountry !== result.country
+        || existing.locationCountryCode !== result.countryCode
+        || existing.locationSource !== "IP_GEOLOCATION";
+      const detectedAt = new Date(now);
+      await tx.user.updateMany({
+        where: {
+          id: userId,
+          status: "ACTIVE",
+          autoLocationEnabled: true,
+          locationUpdatedAt: existing.locationUpdatedAt,
+          OR: [{ locationDetectedAt: null }, { locationDetectedAt: { lte: detectedAt } }],
+        },
+        data: {
+          locationCity: result.city,
+          locationState: result.state,
+          locationCountry: result.country,
+          locationCountryCode: result.countryCode,
+          locationSource: "IP_GEOLOCATION",
+          locationIsApproximate: true,
+          locationDetectedAt: detectedAt,
+          ...(changed ? { locationUpdatedAt: detectedAt } : {}),
+        },
+      });
     });
   }
 
