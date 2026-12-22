@@ -61,6 +61,7 @@ import { releaseNotesPath, type ReleaseNote, type ReleaseNotePlatform } from "..
 import { buildRecommendedPageQuery, buildRecommendedQuery, type RecommendedFilters } from "../discovery-filters";
 import { buildRoomFilterQuery } from "../room-filters";
 import { createSessionGeneration, handleRefreshFailure } from "../session-generation";
+import { afterSessionSwitchProtocol, SessionSwitchCapabilityUnavailableError, SessionSwitchUnsupportedError, type SessionSwitchCapabilities } from "../session-switch-compat";
 
 const configuredApiPort = Number.parseInt(process.env.EXPO_PUBLIC_API_PORT ?? "8080", 10);
 const API_ORIGINS = resolveApiOrigins({
@@ -285,12 +286,26 @@ export async function requestOtp(payload: OtpRequest): Promise<OtpRequestResult>
 }
 
 export async function verifyOtp(payload: OtpVerification): Promise<OtpVerifyResult> {
+  let result: OtpVerifyResult;
+  try {
+    result = await afterSessionSwitchProtocol(
+      () => request<SessionSwitchCapabilities>(API_ROUTES.sessionSwitchCapabilities),
+      () => request<OtpVerifyResult>(API_ROUTES.verifyOtp, {
+        method: "POST",
+        headers: { "x-uokay-session-switch": "v1" },
+        body: JSON.stringify(payload),
+      }),
+    );
+  } catch (error) {
+    const unsupported = error instanceof SessionSwitchUnsupportedError;
+    if (!unsupported && !(error instanceof SessionSwitchCapabilityUnavailableError)) throw error;
+    throw new ApiRequestError({
+      statusCode: unsupported ? 426 : 503,
+      code: unsupported ? "SESSION_SWITCH_UPDATE_REQUIRED" : "NETWORK_UNAVAILABLE",
+      message: error instanceof Error ? error.message : "Could not verify safe sign-in. Check your connection and try again.",
+    });
+  }
   const generation = sessionGeneration.capture();
-  const result = await request<OtpVerifyResult>(API_ROUTES.verifyOtp, {
-    method: "POST",
-    headers: { "x-uokay-session-switch": "v1" },
-    body: JSON.stringify(payload),
-  });
   if (!sessionGeneration.isCurrent(generation)) throw new ApiRequestError({ statusCode: 401, code: "SESSION_ENDED", message: "Please sign in again." });
   if ("switchRequired" in result) return result;
   memorySession = result;

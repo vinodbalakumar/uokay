@@ -632,6 +632,7 @@ export const API_BASE_PATH = "/api/v1" as const;
 
 export const API_ROUTES = {
   requestOtp: `${API_BASE_PATH}/auth/otp/request`,
+  sessionSwitchCapabilities: `${API_BASE_PATH}/auth/session/switch/capabilities`,
   verifyOtp: `${API_BASE_PATH}/auth/otp/verify`,
   confirmSessionSwitch: `${API_BASE_PATH}/auth/session/switch`,
   refresh: `${API_BASE_PATH}/auth/refresh`,

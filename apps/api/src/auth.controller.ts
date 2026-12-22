@@ -1,4 +1,4 @@
-import { Body, Controller, Headers, HttpCode, HttpStatus, Post, Req, UseGuards } from "@nestjs/common";
+import { Body, Controller, Get, Headers, HttpCode, HttpStatus, Post, Req, UseGuards } from "@nestjs/common";
 import type { AuthSession, OtpRequestResult, OtpVerifyResult } from "@uokay/contracts";
 import type { Request } from "express";
 import { CurrentUser, type UserClaims } from "./current-user.decorator.js";
@@ -10,6 +10,11 @@ import { UserAuthGuard } from "./user-auth.guard.js";
 @Controller("auth")
 export class AuthController {
   constructor(private readonly auth: AuthService) {}
+
+  @Get("session/switch/capabilities")
+  sessionSwitchCapabilities(): { data: { sessionSwitchProtocol: 1 } } {
+    return data({ sessionSwitchProtocol: 1 });
+  }
 
   @Post("otp/request")
   @HttpCode(HttpStatus.OK)

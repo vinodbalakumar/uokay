@@ -48,7 +48,7 @@ function fixture() {
   };
   const prisma:any={
     user:tx.user,refreshSession,
-    otpChallenge:{async findFirst(){return {id:"otp-"+challengeNumber,salt,codeHash:await hashOtp("654321",salt)};}},
+    otpChallenge:{async findFirst(){return {id:"otp-"+challengeNumber,salt,codeHash:await hashOtp("654321",salt)};},async update(){return {}; }},
     async $transaction(run:any){let release!:()=>void;const prior=transactionTail;transactionTail=new Promise<void>(resolve=>{release=resolve;});await prior;try{return await run(tx);}finally{release();}},
   };
   const jwt:any={async signAsync(claims:any){return claims.sid;},async verifyAsync(sid:string){return {sub:user.id,sid,typ:"user"};}};
@@ -63,6 +63,13 @@ it("requires the versioned switch capability for old clients and preserves their
  expect(f.active().map(s=>s.id)).toEqual([f.sessions[0].id]);
  await expect(check(f.guard,old.accessToken)).resolves.toBe(true);
  expect(f.challenges).toHaveLength(0);
+});
+
+it("rejects a bad OTP before session switching and leaves the incumbent session valid",async()=>{
+ const f=fixture();const old=await f.service.verifyOtp(input);if("switchRequired" in old)throw Error("unexpected switch");
+ await expect(f.service.verifyOtp({...input,code:"000000"},true)).rejects.toMatchObject({response:{code:"OTP_INVALID"}});
+ expect(f.active().map(s=>s.id)).toEqual([f.sessions[0].id]);
+ await expect(check(f.guard,old.accessToken)).resolves.toBe(true);
 });
 
 it("keeps the old session until Switch, then atomically replaces it and rejects replay",async()=>{
