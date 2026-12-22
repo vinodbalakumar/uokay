@@ -53,3 +53,14 @@ The candidate is ready for a fast-forward push and API-only development rollout.
 A versioned data-only migration publishes one `Backend`/`API-06d8dcd` note to each platform feed after the API health checks. It uses a transaction advisory lock, the actual publication-time clock, fixed reviewed content, and refuses non-identical conflicts without overwriting earlier entries. The migration does not change application schema or authentication.
 
 The exact migration was tested on disposable PostgreSQL 18: first run created two rows, a repeated run kept two rows, and a deliberately modified synthetic row caused a conflict refusal while leaving the row count unchanged. No live note rows were modified during that test.
+
+## Development API rollout evidence
+
+- Final application image revision: `06d8dcdb2f97025c269ed992dc7b38483f0e0ecf`; digest `sha256:f8bb7de6fc04071432b2015c571ab229f33586d5789068e11b886c168694da3d`. API container started at `2026-12-22T09:13:51.191Z` (`2026-12-22 02:13:51.191 MST`, America/Phoenix). Only the API service was recreated; gateway, website, admin, LiveKit, and Valkey remained running.
+- Prisma applied only `20261222130000_favourite_online_notifications` through `migrate deploy`. The reviewed data-only release-note migration `20261222140000_publish_backend_notification_privacy_release_notes` was applied through the previously rehearsed `db execute` then `migrate resolve --applied` workflow. A post-rollout Prisma status found 48 migrations and no pending migration.
+- Public `/health` returned 200 with PostgreSQL ready. `/api/v1/auth/session/switch/capabilities` returned 200 with protocol 1. Unauthenticated `/api/v1/admin/release-notes` returned 401.
+- Both public platform feeds returned 200 and contain one `Backend` note for `API-06d8dcd` at `2026-12-22T09:22:03.808Z`. Existing `API-700fde4`, `API-7f49af2`, and `API-4ff2bc3` entries remain present. The note states that automatic IP detection, remote push, and real media calls remain disabled; no new mobile build was included.
+- Runtime `RTC_PROVIDER=local`; `LIVEKIT_CALL_ROOMS_EXPLICIT_ONLY` and `IP_GEOLOCATION_ENABLED` remain unset and therefore false under application defaults. No real login, OTP, user-row access, user-account mutation, SMS, call, or location lookup was performed.
+- The previously verified protected rollback artifact remained present at `%LOCALAPPDATA%\UOkayRecovery\notes.vhdx`; no new backup was taken in this rollout.
+
+The final source push after this record contains no further mobile changes; the last mobile source changes are those already described above. Root can build both platforms from the final `origin/develop` SHA.
