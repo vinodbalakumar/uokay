@@ -19,3 +19,11 @@ The change is API-only and requires no schema migration. Coordinate its source p
 ## Owner QA credential retrieval
 
 The one configured credential is stored in the ACL-restricted local file under `%LOCALAPPDATA%\UOkayQA\Otp\qa-credential.json`. The owner can run `Show-UOkay-QACode.ps1` from that same directory to display the code in a local dialog. The code is not recorded in this document. Synthetic login verification is possible with the existing disposable QA fixture and generated credential; it does not require a live-account login.
+
+## Auth and Phoenix-time regression evidence
+
+The deployed API image `uokay-api-private-qa:7f49af22642c3140675bf21c4a2bd1d963e8a363` was exercised only against a disposable PostgreSQL 18 database with `TimeZone=America/Phoenix` and a synthetic QA user/credential. All 44 migrations applied to that disposable database. The HTTP flow passed OTP request/verify, same-session refresh rotation, logout followed by refresh denial, a second-device confirmation, denial of the replaced session's refresh, and rejection of a replayed switch confirmation (`SESSION_SWITCH_INVALID`). The OTP request response contained no code. No public account, SMS, live database, or live service was used.
+
+OTP and switch challenge expiries, session revocation timestamps, `User.lastSeenAt`, and call timestamps use PostgreSQL `timestamp(3) without time zone` in this schema. The 5-minute OTP challenge had the expected remaining lifetime after the HTTP sequence, and `lastSeenAt` age matched elapsed wall-clock time in the fixture. Persistent refresh sessions use `expiresAt = NULL`; refresh tokens rotate and are revoked by logout or confirmed takeover. Access tokens remain 15-minute tokens. These auth/presence values did not show the seven-hour shift seen on `timestamptz` release-note fields.
+
+One prior test harness stopped after the old-session refresh returned HTTP 401 because it expected the error code at the wrong JSON level. A corrected focused check confirmed both HTTP 401 and `SESSION_SWITCH_INVALID` on replay. A real two-user call was not exercised; its duration is computed from the difference between application-written `startedAt` and `endedAt` values, so this run does not claim call delivery or media validation.
