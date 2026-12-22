@@ -1,4 +1,4 @@
-import { canIssueQaOtpCodes, isQaOtpAdminTargetSuffix, QA_OTP_ADMIN_TARGET_SUFFIXES } from "./qa-otp-admin-authorization.js";
+import { canIssueQaOtpCodes, getQaOtpAdminTarget, isQaOtpAdminTargetSuffix, QA_OTP_ADMIN_TARGETS, QA_OTP_ADMIN_TARGET_SUFFIXES } from "./qa-otp-admin-authorization.js";
 import { jest } from "@jest/globals";
 import { GUARDS_METADATA, HEADERS_METADATA } from "@nestjs/common/constants";
 import { UnauthorizedException } from "@nestjs/common";
@@ -20,11 +20,16 @@ describe("QA OTP portal authorization", () => {
     expect(canIssueQaOtpCodes("other", "ADMIN", "owner", "development")).toBe(false);
   });
 
-  it("accepts only the three approved suffixes", () => {
-    expect(QA_OTP_ADMIN_TARGET_SUFFIXES).toEqual(["1680", "1681", "1682"]);
+  it("maps only the ten exact approved E.164 targets and rejects suffix collisions", () => {
+    expect(QA_OTP_ADMIN_TARGETS).toEqual(Array.from({ length: 10 }, (_, i) => ({
+      suffix: String(1680 + i), phoneE164: `+167869716${80 + i}`,
+    })));
+    expect(QA_OTP_ADMIN_TARGET_SUFFIXES).toEqual(Array.from({ length: 10 }, (_, i) => String(1680 + i)));
     for (const suffix of QA_OTP_ADMIN_TARGET_SUFFIXES) expect(isQaOtpAdminTargetSuffix(suffix)).toBe(true);
-    expect(isQaOtpAdminTargetSuffix("1683")).toBe(false);
+    expect(isQaOtpAdminTargetSuffix("1679")).toBe(false);
     expect(isQaOtpAdminTargetSuffix("+14155551680")).toBe(false);
+    expect(getQaOtpAdminTarget("1680")?.phoneE164).toBe("+16786971680");
+    expect(getQaOtpAdminTarget("1689")?.phoneE164).toBe("+16786971689");
   });
 
   it("keeps the portal endpoints behind the existing bearer admin guard and marks responses non-cacheable", () => {

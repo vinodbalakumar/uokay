@@ -5,7 +5,7 @@ import { configuration } from "./config.js";
 import { PrismaService } from "./prisma.service.js";
 import { hashOtp } from "./security.js";
 import { readQaOtpCredentials } from "./qa-otp-credentials.js";
-import { canIssueQaOtpCodes, isQaOtpAdminTargetSuffix, QA_OTP_ADMIN_TARGET_SUFFIXES, type QaOtpAdminTargetSuffix } from "./qa-otp-admin-authorization.js";
+import { canIssueQaOtpCodes, getQaOtpAdminTarget, isQaOtpAdminTargetSuffix, QA_OTP_ADMIN_TARGETS, QA_OTP_ADMIN_TARGET_SUFFIXES, type QaOtpAdminTargetSuffix } from "./qa-otp-admin-authorization.js";
 
 type QaOtpAdminActor = { id: string; role: AdminRole };
 type TargetCredential = { phoneE164: string; suffix: QaOtpAdminTargetSuffix; userId: string | null; enrollment: boolean };
@@ -34,7 +34,8 @@ export class QaOtpAdminService {
     this.assertOwner(actor);
     if (!isQaOtpAdminTargetSuffix(suffixInput)) throw new NotFoundException({ code: "QA_OTP_TARGET_UNAVAILABLE", message: "That approved QA account is unavailable." });
 
-    const credential = (await this.readApprovedCredentials()).find((item) => item.suffix === suffixInput);
+    const target = getQaOtpAdminTarget(suffixInput);
+    const credential = target && (await this.readApprovedCredentials()).find((item) => item.phoneE164 === target.phoneE164);
     if (!credential) throw new NotFoundException({ code: "QA_OTP_TARGET_UNAVAILABLE", message: "That approved QA account is unavailable." });
     const currentUser = await this.prisma.user.findUnique({
       where: { phoneE164: credential.phoneE164 },
@@ -93,17 +94,17 @@ export class QaOtpAdminService {
   private async readApprovedCredentials(): Promise<TargetCredential[]> {
     try {
       const credentials = await readQaOtpCredentials(configuration.qaOtpCredentialsFile);
-      const matches = QA_OTP_ADMIN_TARGET_SUFFIXES.flatMap<TargetCredential>((suffix): TargetCredential[] => {
-        const found = credentials.filter((credential) => credential.phoneE164.endsWith(suffix));
+      const matches = QA_OTP_ADMIN_TARGETS.flatMap<TargetCredential>((target): TargetCredential[] => {
+        const found = credentials.filter((credential) => credential.phoneE164 === target.phoneE164);
         if (found.length > 1) throw new Error("Ambiguous approved QA target.");
         if (found.length !== 1 || !found[0]) return [];
         if (found[0].enrollment === true) {
-          return suffix === "1682" && found[0].userId === null
-            ? [{ phoneE164: found[0].phoneE164, suffix, userId: null, enrollment: true }]
+          return found[0].userId === null
+            ? [{ phoneE164: found[0].phoneE164, suffix: target.suffix, userId: null, enrollment: true }]
             : [];
         }
         if (found[0].userId === null) return [];
-        return [{ phoneE164: found[0].phoneE164, suffix, userId: found[0].userId, enrollment: false }];
+        return [{ phoneE164: found[0].phoneE164, suffix: target.suffix, userId: found[0].userId, enrollment: false }];
       });
       return matches;
     } catch {

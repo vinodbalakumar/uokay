@@ -75,9 +75,9 @@ describe("admin API client", () => {
     });
   });
 
-  it("loads only the three approved QA suffixes with no-store requests", async () => {
+  it("loads only the ten approved QA suffixes with no-store requests", async () => {
     const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ data: { items: [
-      { suffix: "1680", available: true }, { suffix: "1681", available: true }, { suffix: "1682", available: false },
+      ...Array.from({ length: 10 }, (_, index) => ({ suffix: String(1680 + index), available: index !== 2 })),
     ] } }));
     vi.stubGlobal("fetch", fetchMock);
 
@@ -87,7 +87,7 @@ describe("admin API client", () => {
     expect(url).toBe("http://localhost:8080/api/v1/admin/qa-otp/targets");
     expect(init.cache).toBe("no-store");
     expect(new Headers(init.headers).get("Authorization")).toBe("Bearer owner-token");
-    expect(result.map((target) => target.suffix)).toEqual(["1680", "1681", "1682"]);
+    expect(result.map((target) => target.suffix)).toEqual(Array.from({ length: 10 }, (_, index) => String(1680 + index)));
   });
 
   it("posts an explicit one-time issue action without putting the code in the request URL", async () => {

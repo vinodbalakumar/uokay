@@ -12,7 +12,7 @@ import type { PrismaService } from "./prisma.service.js";
 jest.unstable_mockModule("@nestjs/jwt", () => ({ JwtService: class {} }));
 const { AuthService } = await import("./auth.service.js");
 
-const targets = ["+14155551680", "+14155551681", "+14155551682"];
+const targets = Array.from({ length: 10 }, (_, index) => `+167869716${80 + index}`);
 const owner = { id: "synthetic-owner-admin", role: AdminRole.ADMIN };
 
 function accountFile() {
@@ -108,7 +108,7 @@ describe("QA OTP admin issuance", () => {
       $transaction: jest.fn(async (work: (value: typeof authTx) => Promise<unknown>) => work(authTx)),
     };
     const auth = new AuthService(authPrisma as never, { signAsync: jest.fn(async () => "synthetic-access") } as never);
-    const input = { countryCode: "+1", phoneNumber: "4155551680", code: issued.code, ageConfirmed: true as const, termsAccepted: true as const, privacyAccepted: true as const };
+    const input = { countryCode: "+1", phoneNumber: "6786971680", code: issued.code, ageConfirmed: true as const, termsAccepted: true as const, privacyAccepted: true as const };
 
     const first = await auth.verifyOtp(input, true);
     expect(first).toMatchObject({ switchRequired: true, deviceLabel: "another device", expiresIn: 180 });
@@ -126,9 +126,45 @@ describe("QA OTP admin issuance", () => {
   it("returns only the fixed suffixes and a boolean account-readiness flag", async () => {
     const { prisma } = makeFixture();
     const rows = await new QaOtpAdminService(prisma).listTargets(owner);
-    expect(rows.map((row) => row.suffix)).toEqual(["1680", "1681", "1682"]);
+    expect(rows.map((row) => row.suffix)).toEqual(Array.from({ length: 10 }, (_, i) => String(1680 + i)));
     expect(rows.every((row) => typeof row.available === "boolean")).toBe(true);
     expect(JSON.stringify(rows)).not.toMatch(/\+\d{7,}/);
+  });
+
+  it("does not match an unapproved number just because its last four digits match", async () => {
+    const nonApprovedPhone = "+14155551680";
+    await writeFile(configuration.qaOtpCredentialsFile!, JSON.stringify({ accounts: [{
+      phoneE164: nonApprovedPhone,
+      userId: "synthetic-qa-non-approved",
+      code: randomBytes(32).toString("base64url"),
+    }] }));
+    const { prisma, tx } = makeFixture();
+    const rows = await new QaOtpAdminService(prisma).listTargets(owner);
+    expect(rows.find((row) => row.suffix === "1680")?.available).toBe(false);
+    await expect(new QaOtpAdminService(prisma).issue(owner, "1680")).rejects.toBeInstanceOf(NotFoundException);
+    expect(tx.otpChallenge.create).not.toHaveBeenCalled();
+  });
+
+  it("does not issue enrollment codes for an existing non-QA account", async () => {
+    const phoneE164 = targets[3]!;
+    await writeFile(configuration.qaOtpCredentialsFile!, JSON.stringify({ accounts: [{
+      phoneE164, userId: null, enrollment: true, code: randomBytes(32).toString("base64url"),
+    }] }));
+    const existingNonQa = { id: "synthetic-existing-user", status: "ACTIVE", qaTestAccount: false, acceptedTermsAt: null };
+    const userLookup = jest.fn(async () => existingNonQa);
+    const tx = {
+      $queryRaw: jest.fn(async (..._args: unknown[]) => []),
+      user: { findUnique: userLookup },
+      otpChallenge: { findFirst: jest.fn(async () => null), create: jest.fn(async (_args: unknown) => undefined) },
+      adminAuditLog: { create: jest.fn(async (_args: unknown) => undefined) },
+    };
+    const prisma = {
+      user: { findUnique: userLookup },
+      $transaction: jest.fn(async (work: (value: typeof tx) => Promise<unknown>) => work(tx)),
+    } as unknown as PrismaService;
+    await expect(new QaOtpAdminService(prisma).issue(owner, "1683")).rejects.toBeInstanceOf(NotFoundException);
+    expect(tx.otpChallenge.create).not.toHaveBeenCalled();
+    expect(tx.adminAuditLog.create).not.toHaveBeenCalled();
   });
 
   it("denies ordinary administrators before reading accounts or creating a challenge", async () => {
@@ -166,11 +202,11 @@ describe("QA OTP admin issuance", () => {
     expect(tx.adminAuditLog.create).not.toHaveBeenCalled();
   });
 
-  it("issues only the explicit 1682 pending-enrollment challenge without creating a user, and verification still requires consent", async () => {
-    const enrollmentCode = randomBytes(32).toString("base64url");
-    await writeFile(configuration.qaOtpCredentialsFile!, JSON.stringify({ accounts: [{
-      phoneE164: targets[2], userId: null, enrollment: true, code: enrollmentCode,
-    }] }));
+  it("issues pending enrollment only to exact approved targets and verification still requires consent", async () => {
+    const enrollmentAccounts = targets.map((phoneE164) => ({
+      phoneE164, userId: null, enrollment: true, code: randomBytes(32).toString("base64url"),
+    }));
+    await writeFile(configuration.qaOtpCredentialsFile!, JSON.stringify({ accounts: enrollmentAccounts }));
     const pendingUserLookup = jest.fn(async () => null);
     const pendingTx = {
       $queryRaw: jest.fn(async (..._args: unknown[]) => []),
@@ -187,16 +223,18 @@ describe("QA OTP admin issuance", () => {
     } as unknown as PrismaService;
     const service = new QaOtpAdminService(pendingPrisma);
     const listed = await service.listTargets(owner);
-    expect(listed).toEqual([
-      { suffix: "1680", available: false },
-      { suffix: "1681", available: false },
-      { suffix: "1682", available: true },
-    ]);
+    expect(listed).toEqual(Array.from({ length: 10 }, (_, index) => ({ suffix: String(1680 + index), available: true })));
 
-    const issued = await service.issue(owner, "1682");
+    const issuedCodes = [];
+    for (let index = 0; index < 10; index += 1) issuedCodes.push(await service.issue(owner, String(1680 + index)));
+    expect(pendingTx.otpChallenge.create).toHaveBeenCalledTimes(10);
+    const createdPhones = (pendingTx.otpChallenge.create as jest.Mock).mock.calls.map((call) => (call[0] as { data: { phoneE164: string } }).data.phoneE164);
+    expect(createdPhones).toEqual(targets);
+
+    const issued = issuedCodes[2]!;
     expect(issued.suffix).toBe("1682");
     expect(issued.code).toMatch(/^\d{6}$/);
-    const challenge = (pendingTx.otpChallenge.create as jest.Mock).mock.calls[0]?.[0] as { data: {
+    const challenge = (pendingTx.otpChallenge.create as jest.Mock).mock.calls[2]?.[0] as { data: {
       id: string; phoneE164: string; codeHash: string; salt: string; expiresAt: Date;
     } };
     expect(challenge.data.phoneE164).toBe(targets[2]);
@@ -210,7 +248,7 @@ describe("QA OTP admin issuance", () => {
       $transaction: authTransaction,
     } as never, { signAsync: jest.fn(async () => "synthetic-access") } as never);
     await expect(auth.verifyOtp({
-      countryCode: "+1", phoneNumber: "4155551682", code: issued.code,
+      countryCode: "+1", phoneNumber: "6786971682", code: issued.code,
       ageConfirmed: true, termsAccepted: false, privacyAccepted: true,
     } as never, true)).rejects.toMatchObject({ response: { code: "LEGAL_CONSENT_REQUIRED" } });
     expect(authTransaction).not.toHaveBeenCalled();

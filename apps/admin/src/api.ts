@@ -91,12 +91,12 @@ export async function getAdminResource(path: string, token: string, page?: numbe
   return {};
 }
 
-export type QaOtpTarget = { suffix: "1680" | "1681" | "1682"; available: boolean };
+export type QaOtpTarget = { suffix: "1680" | "1681" | "1682" | "1683" | "1684" | "1685" | "1686" | "1687" | "1688" | "1689"; available: boolean };
 export type QaOtpIssue = { suffix: QaOtpTarget["suffix"]; code: string; expiresAt: string };
 
 function isQaOtpTarget(value: unknown): value is QaOtpTarget {
   if (!value || typeof value !== "object" || !("suffix" in value) || !("available" in value)) return false;
-  return ["1680", "1681", "1682"].includes(String(value.suffix)) && typeof value.available === "boolean";
+  return ["1680", "1681", "1682", "1683", "1684", "1685", "1686", "1687", "1688", "1689"].includes(String(value.suffix)) && typeof value.available === "boolean";
 }
 
 export async function getQaOtpTargets(token: string): Promise<QaOtpTarget[]> {
@@ -105,7 +105,7 @@ export async function getQaOtpTargets(token: string): Promise<QaOtpTarget[]> {
     throw new AdminApiError("The API returned invalid QA account availability.", 502);
   }
   const items: unknown[] = result.items;
-  if (items.length !== 3 || !items.every(isQaOtpTarget) || new Set(items.map((item) => item.suffix)).size !== 3) {
+  if (items.length !== 10 || !items.every(isQaOtpTarget) || new Set(items.map((item) => item.suffix)).size !== 10) {
     throw new AdminApiError("The API returned invalid QA account availability.", 502);
   }
   return items;
