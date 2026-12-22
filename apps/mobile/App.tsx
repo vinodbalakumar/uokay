@@ -1154,7 +1154,7 @@ export default function App() {
     let timeoutId: ReturnType<typeof setTimeout> | undefined;
     userEndedCallIdRef.current = null;
     try {
-      const request = startMatch(session, { mode, languages: session.user.languages.length ? session.user.languages : ["English", "Hindi"], interests: session.user.interests });
+      const request = startMatch(session, { mode, languages: session.user.languages, interests: session.user.interests });
       const cancelCallWhenAvailable = async (pendingCall: CallSession) => {
         if (cancelledMatchCallIdsRef.current.has(pendingCall.id)) return;
         cancelledMatchCallIdsRef.current.add(pendingCall.id);

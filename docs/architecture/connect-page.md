@@ -6,9 +6,11 @@
 
 - Profiles come from `getRecommended` through the current `loadProfiles` and `loadMoreProfiles` functions. API ranking is preserved among users with the same availability, and available users are shown first.
 - Profile presence, call preferences, approved city text, languages, interests, and fallback avatar are taken from `UserProfile`. The visible call controls are hints; the existing call API remains authoritative for eligibility and blocks.
+- The discovery service excludes the viewer, inactive accounts, accounts younger than 18, and blocked pairs in either direction. It returns available profiles first, followed by busy profiles, and only returns offline profiles to fill a short page. It does not use location as a discovery filter. The profile DTO exposes the approved `locationName`, not phone numbers or precise coordinates.
 - Audio/video permissions are requested before direct or random calls. Random matching is bounded to 30 seconds. If the user cancels while the request is in flight, a late returned call is cancelled or ended through the existing call endpoints.
+- The existing random-match service reserves calls in a transaction, locks participants, and rechecks presence, call mode, active call state, gender preferences, and mutual block restrictions. In this branch base, the call candidate eligibility query does not itself include the explicit adult date-of-birth cutoff that discovery does; the shared call-service owner should close that gap before release.
 - The Connect Spin & Win entry opens the existing Spin screen and uses backend `SpinStatus` for the available/free-spin message. Home's banner is not changed by this worktree.
-- The displayed UCoin value comes from the existing wallet response, which currently identifies itself as `DEMO_UCOINS`, non-purchasable and non-redeemable. The UI labels this as a demo balance and opens the existing wallet screen.
+- The displayed balance comes from authenticated `GET /wallet`. It is a persisted ledger balance (credits less debits) scoped to the signed-in account, but its contract is explicitly `DEMO_UCOINS`, simulated, non-purchasable, and non-redeemable. The UI labels it as demo and opens the existing wallet screen.
 
 ## Shared work dependency
 
