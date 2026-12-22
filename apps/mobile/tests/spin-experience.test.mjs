@@ -57,7 +57,9 @@ test("Spin Now submits the claim on the first tap and keeps the approved screen 
   for (const visibleMockElement of ["SpinTopBar", "SpinCrown", "SpinRewardWheel", "SpinGiftCoins", "Spin Now"]) assert.ok(screen.includes(visibleMockElement));
   assert.match(rules, /Prizes &amp; Rules/);
   assert.match(rules, /weightBasisPoints/);
-  assert.doesNotMatch(screen, /Watch Ad|Unlock extra spins/);
+  assert.match(screen, /Watch Ad & Spin/);
+  assert.match(screen, /Rewarded ads are unavailable/);
+  assert.match(screen, /Spin packages are unavailable/);
 });
 
 test("spin layout keeps the wheel within narrow, landscape, and scaled-text viewports", () => {

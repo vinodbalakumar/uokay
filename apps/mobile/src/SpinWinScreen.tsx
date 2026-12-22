@@ -69,6 +69,10 @@ export function SpinWinScreen({ status, receipt, stage, loading, submitting, err
         <Text style={styles.primaryActionText}>{stage === "intro" ? "Spin Now" : submitting ? "Spinning…" : "Spin Now"}</Text>
       </Pressable> : <View accessibilityLiveRegion="polite" style={styles.revealStatus}><ActivityIndicator color={colors.primaryButton} /><Text style={styles.revealText}>Revealing your reward…</Text></View>}
       {stage === "wheel" && !submitting && !isRevealing ? <Pressable accessibilityRole="button" onPress={() => onStage("intro")} style={styles.backToWheel}><Text style={styles.backToWheelText}>Back to rewards</Text></Pressable> : null}
+      <View style={styles.unavailableRow}>
+        <View style={[styles.unavailableCard, styles.adUnavailable]}><Ionicons name="play-circle-outline" size={24} color={colors.secondaryPressed} /><View style={styles.unavailableCopy}><Text style={styles.unavailableTitle}>Watch Ad & Spin</Text><Text style={styles.unavailableDetail}>Rewarded ads are unavailable</Text></View></View>
+        <View style={[styles.unavailableCard, styles.buyUnavailable]}><Ionicons name="wallet-outline" size={24} color={colors.primaryButton} /><View style={styles.unavailableCopy}><Text style={styles.unavailableTitle}>Buy Spins</Text><Text style={styles.unavailableDetail}>Spin packages are unavailable</Text></View></View>
+      </View>
       <Text style={styles.disclosure}>DEMO UCOINS · NO CASH VALUE</Text>
     </> : null}
 
@@ -88,6 +92,10 @@ export function SpinWinScreen({ status, receipt, stage, loading, submitting, err
         <Pressable accessibilityRole="button" onPress={onHistory} style={[styles.secondaryAction, styles.resultActionButton]}><Ionicons name="time-outline" size={17} color={colors.primaryButton} /><Text style={styles.secondaryActionText}>Spin history</Text></Pressable>
         <Pressable accessibilityRole="button" onPress={() => receipt.credits > 0 ? onBack() : onStage("intro")} style={[styles.primaryAction, styles.resultActionButton]}><Text style={styles.primaryActionText}>{receipt.credits > 0 ? "Continue" : "Back to Spin"}</Text></Pressable>
       </View>
+      <View style={styles.unavailableRow}>
+        <View style={[styles.unavailableCard, styles.adUnavailable]}><Ionicons name="play-circle-outline" size={24} color={colors.secondaryPressed} /><View style={styles.unavailableCopy}><Text style={styles.unavailableTitle}>Watch Ad & Spin</Text><Text style={styles.unavailableDetail}>Rewarded ads are unavailable</Text></View></View>
+        <View style={[styles.unavailableCard, styles.buyUnavailable]}><Ionicons name="wallet-outline" size={24} color={colors.primaryButton} /><View style={styles.unavailableCopy}><Text style={styles.unavailableTitle}>Buy Spins</Text><Text style={styles.unavailableDetail}>Spin packages are unavailable</Text></View></View>
+      </View>
       <Text style={styles.disclosure}>DEMO UCOINS · NO CASH VALUE</Text>
     </View> : null}
 
@@ -99,6 +107,10 @@ export function SpinWinScreen({ status, receipt, stage, loading, submitting, err
       <Text style={styles.cooldownCopy}>{cooldown ? "Your next spin will be ready when the timer ends." : "Spin rewards are temporarily unavailable. Please try again later."}</Text>
       {!cooldown ? <Pressable accessibilityRole="button" onPress={onRetry} style={styles.secondaryAction}><Ionicons name="refresh-outline" size={17} color={colors.primaryButton} /><Text style={styles.secondaryActionText}>Check again</Text></Pressable> : null}
       <Pressable accessibilityRole="button" onPress={onHistory} style={styles.secondaryAction}><Ionicons name="time-outline" size={17} color={colors.primaryButton} /><Text style={styles.secondaryActionText}>View Spin History</Text></Pressable>
+      <View style={styles.unavailableRow}>
+        <View style={[styles.unavailableCard, styles.adUnavailable]}><Ionicons name="play-circle-outline" size={24} color={colors.secondaryPressed} /><View style={styles.unavailableCopy}><Text style={styles.unavailableTitle}>Watch Ad & Spin</Text><Text style={styles.unavailableDetail}>Rewarded ads are unavailable</Text></View></View>
+        <View style={[styles.unavailableCard, styles.buyUnavailable]}><Ionicons name="wallet-outline" size={24} color={colors.primaryButton} /><View style={styles.unavailableCopy}><Text style={styles.unavailableTitle}>Buy Spins</Text><Text style={styles.unavailableDetail}>Spin packages are unavailable</Text></View></View>
+      </View>
       <Text style={styles.disclosure}>DEMO UCOINS · NO CASH VALUE</Text>
     </View> : null}
   </ScrollView>;
@@ -148,6 +160,13 @@ const styles = StyleSheet.create({
   primaryAction: { minHeight: 54, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, paddingHorizontal: 16, borderRadius: 28, borderWidth: 2, borderColor: colors.white, backgroundColor: colors.primaryButton, elevation: 4, shadowColor: colors.primary, shadowOpacity: 0.2, shadowRadius: 8, shadowOffset: { width: 0, height: 3 } },
   primaryActionText: { color: colors.white, fontSize: 18, fontWeight: "900", textAlign: "center" },
   disabledAction: { opacity: 0.7 },
+  unavailableRow: { width: "100%", flexDirection: "row", gap: 8 },
+  unavailableCard: { flex: 1, minHeight: 66, flexDirection: "row", alignItems: "center", gap: 7, paddingHorizontal: 9, paddingVertical: 8, borderRadius: 15, borderWidth: 1 },
+  adUnavailable: { borderColor: colors.blueSurface, backgroundColor: "#F4F8FF" },
+  buyUnavailable: { borderColor: "#F5E4B5", backgroundColor: "#FFFAEE" },
+  unavailableCopy: { flex: 1, minWidth: 0, gap: 2 },
+  unavailableTitle: { color: colors.textPrimary, fontSize: 11, fontWeight: "900" },
+  unavailableDetail: { color: colors.textSecondary, fontSize: 9, lineHeight: 12 },
   disclosure: { marginTop: 2, color: colors.textMuted, fontSize: 8, fontWeight: "900", letterSpacing: 0.65, textAlign: "center" },
   spinStatusText: { color: colors.textSecondary, fontSize: 12, fontWeight: "700", textAlign: "center" },
   backToWheel: { minHeight: 34, alignItems: "center", justifyContent: "center" },
