@@ -5,8 +5,13 @@
 !pnpm-workspace.yaml
 !tsconfig.base.json
 
+!docker/
+docker/*
+!docker/api-entrypoint.mjs
+
 !patches/
 patches/*
+
 !patches/expo-modules-jsi@58.0.24.patch
 
 !packages/

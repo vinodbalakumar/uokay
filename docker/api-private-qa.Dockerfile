@@ -31,8 +31,10 @@ RUN DATABASE_URL=postgresql://qa_build@127.0.0.1:1/unused \
     && test -s apps/api/dist/src/auth.service.js \
     && test -s apps/api/dist/src/release-notes.controller.js
 
+COPY docker/api-entrypoint.mjs ./docker/api-entrypoint.mjs
+
 ENV NODE_ENV=development
 USER node
 EXPOSE 8080
 ENTRYPOINT ["node"]
-CMD ["apps/api/dist/src/main.js"]
+CMD ["docker/api-entrypoint.mjs"]
