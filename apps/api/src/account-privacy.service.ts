@@ -9,7 +9,9 @@ export class AccountPrivacyService {
   async exportAccount(userId: string): Promise<UserDataExport> {
     const user = await this.prisma.user.findFirst({ where: { id: userId, status: "ACTIVE" }, select: {
       id: true, phoneE164: true, countryCode: true, dateOfBirth: true, fullName: true, nickname: true, avatarUrl: true, bio: true,
-      languages: true, locationName: true, interests: true, status: true, lastSeenAt: true, offlineSinceAt: true, acceptedTermsAt: true, acceptedTermsVersion: true,
+      languages: true, locationName: true, autoLocationEnabled: true, showLocation: true, locationCity: true, locationState: true,
+      locationCountry: true, locationCountryCode: true, locationSource: true, locationIsApproximate: true, locationDetectedAt: true, locationUpdatedAt: true,
+      interests: true, status: true, lastSeenAt: true, offlineSinceAt: true, acceptedTermsAt: true, acceptedTermsVersion: true,
       acceptedPrivacyAt: true, acceptedPrivacyVersion: true, ageSelfConfirmedAt: true, createdAt: true, updatedAt: true,
     } });
     if (!user) throw new NotFoundException({ code: "USER_NOT_FOUND", message: "Account was not found." });
@@ -53,6 +55,9 @@ export class AccountPrivacyService {
       account: {
         ...user,
         dateOfBirth: user.dateOfBirth?.toISOString().slice(0, 10) ?? null,
+        manualLocationName: user.locationName?.trim() || null,
+        locationDetectedAt: user.locationDetectedAt?.toISOString() ?? null,
+        locationUpdatedAt: user.locationUpdatedAt?.toISOString() ?? null,
         fullName: user.fullName,
         lastSeenAt: user.lastSeenAt?.toISOString() ?? null,
         offlineSinceAt: user.offlineSinceAt?.toISOString() ?? null,

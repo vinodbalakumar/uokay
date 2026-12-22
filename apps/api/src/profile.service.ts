@@ -1,13 +1,14 @@
-import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, Injectable, NotFoundException, Optional } from "@nestjs/common";
 import type { AuthenticatedUserProfile } from "@uokay/contracts";
 import { PrismaService } from "./prisma.service.js";
 import { toAuthenticatedUserProfile } from "./users.js";
 import { ensureDefaultAvatarAssignment } from "./avatar-assignment.js";
 import { assignNickname, isDefaultNickname } from "./nickname-assignment.js";
+import { IpGeolocationService } from "./ip-geolocation.service.js";
 
 @Injectable()
 export class ProfileService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(private readonly prisma: PrismaService, @Optional() private readonly geolocation?: IpGeolocationService) {}
 
   async disconnectPresence(userId: string): Promise<{ disconnected: true }> {
     // Keep the actual heartbeat timestamp intact. Explicit disconnect gives an
@@ -16,7 +17,7 @@ export class ProfileService {
     return { disconnected: true };
   }
 
-  async get(userId: string): Promise<ProfileResponse> {
+  async get(userId: string, clientIp: string | null = null): Promise<ProfileResponse> {
     const activeAfter = new Date(Date.now() - 30_000);
     const now = new Date();
     await this.prisma.user.updateMany({
@@ -34,6 +35,9 @@ export class ProfileService {
       receivedCalls: { where: { status: { in: ["QUEUED", "RINGING", "ACTIVE"] } }, select: { id: true } },
     } });
     if (!user) throw new NotFoundException({ code: "USER_NOT_FOUND", message: "Profile not found." });
+    if (clientIp && user.presencePreference !== "OFFLINE") {
+      this.geolocation?.detectForOnlineProfile(userId, clientIp, user.autoLocationEnabled);
+    }
     if (isDefaultNickname(user.nickname)) {
       const nickname = assignNickname(user.gender);
       const repaired = await this.prisma.user.updateMany({ where: { id: userId, nickname: user.nickname }, data: { nickname } });
@@ -70,7 +74,20 @@ export class ProfileService {
       if (patch.avatarUrl !== undefined) data.avatarUrl = cleanAvatarUrl(patch.avatarUrl);
       if (patch.bio !== undefined) data.bio = patch.bio?.trim() || null;
       if (patch.languages !== undefined) data.languages = uniqueClean(patch.languages);
-      if (patch.locationName !== undefined) data.locationName = cleanLocationName(patch.locationName);
+      const manualLocationPatch = patch.manualLocationName !== undefined ? patch.manualLocationName : patch.locationName;
+      if (manualLocationPatch !== undefined) {
+        const manualLocationName = cleanLocationName(manualLocationPatch);
+        data.locationName = manualLocationName;
+        data.locationSource = manualLocationName
+          ? (patch.autoLocationEnabled === true || current.autoLocationEnabled ? current.locationSource ?? "MANUAL" : "MANUAL")
+          : (current.locationCity || current.locationState || current.locationCountry) ? "IP_GEOLOCATION" : null;
+        data.locationUpdatedAt = new Date();
+      }
+      if (patch.autoLocationEnabled !== undefined) {
+        data.autoLocationEnabled = patch.autoLocationEnabled;
+        if (!patch.autoLocationEnabled && current.locationName?.trim()) data.locationSource = "MANUAL";
+      }
+      if (patch.showLocation !== undefined) data.showLocation = patch.showLocation;
       if (patch.interests !== undefined) data.interests = uniqueClean(patch.interests);
       if (patch.gender !== undefined) {
         data.gender = patch.gender;
@@ -146,7 +163,7 @@ export class ProfileService {
     return withV2Fields(toAuthenticatedUserProfile(user), user);
   }
 
-  async updatePreferences(userId: string, patch: Pick<ProfilePatch, "gender" | "discoveryPreference" | "audioCallsEnabled" | "videoCallsEnabled">): Promise<ProfileResponse> {
+  async updatePreferences(userId: string, patch: Pick<ProfilePatch, "gender" | "discoveryPreference" | "audioCallsEnabled" | "videoCallsEnabled" | "autoLocationEnabled" | "showLocation">): Promise<ProfileResponse> {
     return this.update(userId, patch);
   }
 
@@ -166,7 +183,7 @@ export class ProfileService {
 
 type ProfilePatch = {
   fullName?: string; nickname?: string; avatarUrl?: string | null; bio?: string | null;
-  languages?: string[]; locationName?: string | null; interests?: string[]; callAvailability?: "AUDIO" | "VIDEO" | null;
+  languages?: string[]; locationName?: string | null; manualLocationName?: string | null; autoLocationEnabled?: boolean; showLocation?: boolean; interests?: string[]; callAvailability?: "AUDIO" | "VIDEO" | null;
   gender?: "MALE" | "FEMALE" | "OTHER"; discoveryPreference?: "WOMEN" | "MEN" | "EVERYONE" | null;
   audioCallsEnabled?: boolean; videoCallsEnabled?: boolean; defaultAvatarId?: string | null;
   presencePreference?: "ONLINE" | "OFFLINE" | "DO_NOT_DISTURB" | "AWAY";

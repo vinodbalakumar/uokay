@@ -1,10 +1,9 @@
 import { Ionicons } from "@expo/vector-icons";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import * as Location from "expo-location";
-import { ActivityIndicator, Alert, BackHandler, Platform, ScrollView, StyleSheet, Switch, useWindowDimensions, View } from "react-native";
+import { ActivityIndicator, Alert, BackHandler, Linking, Platform, ScrollView, StyleSheet, Switch, useWindowDimensions, View } from "react-native";
 import type { AuthSession, AuthenticatedUserProfile, DiscoveryPreference, UserGender } from "@uokay/contracts";
 import { LocalizedPressable as LocalPressable, LocalizedText as Text, LocalizedTextInput } from "./localization";
-import { getInterestCatalogue, getLanguageCatalogue, getV2Profile, updateProfile, updateV2Interests, updateV2Languages, updateV2Preferences, type InterestCatalogueCategory, type LanguageCatalogueEntry } from "./services/api";
+import { getInterestCatalogue, getLanguageCatalogue, getV2Profile, refreshProfileLocation, updateProfile, updateV2Interests, updateV2Languages, updateV2Preferences, type InterestCatalogueCategory, type LanguageCatalogueEntry } from "./services/api";
 import { resolveInterestSelection, resolveLanguageSelection, toggleSelectedId } from "./profile-settings";
 import { colors, spacing, typography } from "./theme";
 
@@ -48,13 +47,16 @@ export function ProfileSettingsScreens({ session, currentProfile, initialScreen,
   const [selectedLanguageIds, setSelectedLanguageIds] = useState<string[]>([]);
   const [selectedInterestIds, setSelectedInterestIds] = useState<string[]>([]);
   const [initialLanguageIds, setInitialLanguageIds] = useState<string[]>([]);
-  const [locationName, setLocationName] = useState(currentProfile.locationName ?? "");
+  const [manualLocationName, setManualLocationName] = useState(currentProfile.manualLocationName ?? "");
+  const [autoLocationEnabled, setAutoLocationEnabled] = useState(currentProfile.autoLocationEnabled);
+  const [showLocation, setShowLocation] = useState(currentProfile.showLocation);
   const [initialInterestIds, setInitialInterestIds] = useState<string[]>([]);
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(false);
   const [catalogueLoading, setCatalogueLoading] = useState(false);
   const [loadError, setLoadError] = useState("");
   const [saveError, setSaveError] = useState("");
+  const [locationNotice, setLocationNotice] = useState("");
   const [retryKey, setRetryKey] = useState(0);
   const saveInFlight = useRef(false);
   const swipeStart = useRef<{ x: number; y: number } | null>(null);
@@ -69,7 +71,9 @@ export function ProfileSettingsScreens({ session, currentProfile, initialScreen,
         const fresh = await getV2Profile(session);
         if (!active) return;
         setProfile(fresh);
-        setLocationName(fresh.locationName ?? "");
+        setManualLocationName(fresh.manualLocationName ?? "");
+        setAutoLocationEnabled(fresh.autoLocationEnabled);
+        setShowLocation(fresh.showLocation);
         setGender(fresh.gender);
         setDiscovery(fresh.discoveryPreference);
         setAudio(fresh.audioCallsEnabled);
@@ -110,7 +114,10 @@ export function ProfileSettingsScreens({ session, currentProfile, initialScreen,
   const dirty = view === "gender" ? gender !== profile.gender
     : view === "discovery" ? discovery !== profile.discoveryPreference
       : view === "calls" ? audio !== profile.audioCallsEnabled || video !== profile.videoCallsEnabled
-      : view === "languages" ? !sameIds(selectedLanguageIds, initialLanguageIds) || locationName.trim() !== (profile.locationName ?? "")
+      : view === "languages" ? !sameIds(selectedLanguageIds, initialLanguageIds)
+        || manualLocationName.trim() !== (profile.manualLocationName ?? "")
+        || autoLocationEnabled !== profile.autoLocationEnabled
+        || showLocation !== profile.showLocation
           : view === "interests" ? !sameIds(selectedInterestIds, initialInterestIds)
             : false;
 
@@ -151,9 +158,11 @@ export function ProfileSettingsScreens({ session, currentProfile, initialScreen,
       } else if (view === "languages") {
         if (selectedLanguageIds.length === 0 && !sameIds(selectedLanguageIds, initialLanguageIds)) { setSaveError("Choose at least one language."); return; }
         updated = sameIds(selectedLanguageIds, initialLanguageIds) ? await getV2Profile(session) : await updateV2Languages(session, selectedLanguageIds);
-        if (locationName.trim() !== (updated.locationName ?? "")) {
-          updated = await updateProfile(session, { locationName: locationName.trim() || null });
-        }
+        updated = await updateProfile(session, {
+          locationName: manualLocationName.trim() || null,
+          autoLocationEnabled,
+          showLocation,
+        });
       } else if (view === "interests") {
         if (selectedInterestIds.length < 3) { setSaveError("Choose at least three interests."); return; }
         updated = await updateV2Interests(session, selectedInterestIds);
@@ -171,20 +180,22 @@ export function ProfileSettingsScreens({ session, currentProfile, initialScreen,
     }
   }
 
-  async function useCurrentLocation() {
+  async function refreshLocation() {
     setSaveError("");
+    setLocationNotice("");
+    if (!profile.autoLocationEnabled) {
+      setSaveError("Turn on automatic location and save first, then refresh the approximate location.");
+      return;
+    }
     setLoading(true);
     try {
-      const permission = await Location.requestForegroundPermissionsAsync();
-      if (!permission.granted) throw new Error("Location permission was not granted.");
-      const position = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
-      const [place] = await Location.reverseGeocodeAsync({ latitude: position.coords.latitude, longitude: position.coords.longitude });
-      const locality = place?.city || place?.district || place?.subregion || place?.region;
-      if (!locality) throw new Error("A city name could not be found for this location.");
-      const region = place?.region && place.region.toLocaleLowerCase() !== locality.toLocaleLowerCase() ? place.region : null;
-      setLocationName([locality, region].filter(Boolean).join(", ").slice(0, 120));
+      const updated = await refreshProfileLocation(session);
+      setProfile(updated);
+      setManualLocationName(updated.manualLocationName ?? "");
+      onSaved(updated);
+      setLocationNotice(updated.locationName ? `Approximate location refreshed: ${updated.locationName}` : "Location is unavailable from this network right now.");
     } catch (error) {
-      setSaveError(error instanceof Error ? error.message : "Could not look up your city. Enter it manually instead.");
+      setSaveError(error instanceof Error ? error.message : "Could not refresh your approximate location. Try again later.");
     } finally {
       setLoading(false);
     }
@@ -215,9 +226,16 @@ export function ProfileSettingsScreens({ session, currentProfile, initialScreen,
       {view === "discovery" ? <View style={styles.card}>{DISCOVERY_OPTIONS.map((option) => <SelectRow key={option.value} title={option.label} selected={discovery === option.value} onPress={() => setDiscovery(option.value)} />)}</View> : null}
       {view === "languages" ? <View style={styles.card}>
         <Text style={styles.listHeading}>Your location</Text>
-        <Text style={styles.rowSubtitle}>Share a city or region on your profile. We save the place name only, never your coordinates.</Text>
-        <LocalizedTextInput accessibilityLabel="Your city or region" value={locationName} onChangeText={setLocationName} placeholder="Add your city or region" placeholderTextColor={colors.textMuted} maxLength={120} style={styles.search} />
-        <LocalPressable accessibilityRole="button" accessibilityState={{ disabled: loading, busy: loading }} disabled={loading} onPress={() => void useCurrentLocation()} style={styles.locationLookup}><Ionicons name="locate-outline" size={19} color={colors.primaryButton} /><Text style={styles.locationLookupText}>Use current location</Text></LocalPressable>
+        <Text style={styles.rowSubtitle}>Optional and approximate. When enabled, UOkay estimates a city from your internet connection. It does not use GPS or store your IP address.</Text>
+        <LocalPressable accessibilityRole="link" onPress={() => void Linking.openURL("https://db-ip.com")}><Text style={styles.locationLookupText}>IP Geolocation by DB-IP</Text></LocalPressable>
+        <PreferenceSwitch title="Detect approximate location" detail="Refresh from your public internet connection when you come online" icon="globe-outline" color={colors.secondary} value={autoLocationEnabled} onChange={setAutoLocationEnabled} />
+        <View style={styles.separator} />
+        <PreferenceSwitch title="Show location on my profile" detail="Allow your approximate city or manual place name on profile cards" icon="location-outline" color={colors.primary} value={showLocation} onChange={setShowLocation} />
+        <Text style={styles.listHeading}>Manual city or region</Text>
+        <LocalizedTextInput accessibilityLabel="Manual public city or region" value={manualLocationName} onChangeText={(value) => { setManualLocationName(value); setLocationNotice(""); }} placeholder="Optional manual location" placeholderTextColor={colors.textMuted} maxLength={120} style={styles.search} />
+        {profile.locationSource === "IP_GEOLOCATION" && profile.locationName ? <Text style={styles.rowSubtitle}>Detected approximately: {profile.locationName}</Text> : null}
+        <LocalPressable accessibilityRole="button" accessibilityState={{ disabled: loading || !profile.autoLocationEnabled, busy: loading }} disabled={loading || !profile.autoLocationEnabled} onPress={() => void refreshLocation()} style={[styles.locationLookup, (!profile.autoLocationEnabled || loading) && styles.buttonDisabled]}><Ionicons name="refresh-outline" size={19} color={colors.primaryButton} /><Text style={styles.locationLookupText}>{loading ? "Refreshing…" : "Refresh approximate location"}</Text></LocalPressable>
+        {locationNotice ? <Text accessibilityRole="text" style={styles.locationNotice}>{locationNotice}</Text> : null}
         <LocalizedTextInput accessibilityLabel="Search languages" value={search} onChangeText={setSearch} placeholder="Search languages, native names or aliases" placeholderTextColor={colors.textMuted} style={styles.search} />
         <Text style={styles.count}>Selected {selectedLanguageIds.length}</Text>
         {catalogueLoading ? <ActivityIndicator color={colors.primaryButton} style={styles.loader} /> : visibleLanguages.length ? <>
@@ -251,7 +269,7 @@ export function ProfileSettingsScreens({ session, currentProfile, initialScreen,
 function summaryFor(key: Exclude<ProfileSettingsView, "menu">, profile: AuthenticatedUserProfile): string {
   if (key === "gender") return profile.gender ? titleCase(profile.gender) : "Choose your gender";
   if (key === "discovery") return profile.discoveryPreference ? titleCase(profile.discoveryPreference) : "Choose who you’d like to meet";
-  if (key === "languages") return [profile.languages.slice(0, 2).join(" · "), profile.locationName].filter(Boolean).join(" · ") || "Add languages and location";
+  if (key === "languages") return [profile.languages.slice(0, 2).join(" · "), profile.showLocation ? profile.locationName ?? "Location unavailable" : "Location hidden"].filter(Boolean).join(" · ") || "Add languages and location";
   if (key === "interests") return `${profile.interests.length} selected`;
   return `${profile.audioCallsEnabled ? "Audio" : ""}${profile.audioCallsEnabled && profile.videoCallsEnabled ? " · " : ""}${profile.videoCallsEnabled ? "Video" : ""}` || "Calls unavailable";
 }
@@ -293,6 +311,7 @@ const styles = StyleSheet.create({
   search: { minHeight: 48, borderWidth: 1, borderColor: colors.inputBorder, borderRadius: 13, paddingHorizontal: spacing.medium, color: colors.textPrimary, ...typography.inputText },
   locationLookup: { minHeight: 44, alignSelf: "flex-start", flexDirection: "row", alignItems: "center", gap: spacing.small, paddingHorizontal: spacing.medium, borderRadius: 13, backgroundColor: colors.pinkSurface },
   locationLookupText: { color: colors.primaryButton, ...typography.fieldLabel },
+  locationNotice: { color: colors.success, ...typography.caption, fontWeight: "700" },
   count: { color: colors.textMuted, ...typography.caption, fontWeight: "700", paddingTop: spacing.small },
   listHeading: { color: colors.textPrimary, fontSize: 14, fontWeight: "800", paddingTop: spacing.medium },
   checkRow: { minHeight: 58, flexDirection: "row", alignItems: "center", gap: spacing.medium, paddingVertical: spacing.small, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.divider },

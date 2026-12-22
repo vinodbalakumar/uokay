@@ -6,10 +6,13 @@ import { AuthService } from "./auth.service.js";
 import { ConfirmSessionSwitchDto, OtpRequestDto, OtpVerifyDto, RefreshDto } from "./dto.js";
 import { data } from "./http.js";
 import { UserAuthGuard } from "./user-auth.guard.js";
+import { IpGeolocationService } from "./ip-geolocation.service.js";
+import { trustedClientIp } from "./trusted-client-ip.js";
+import { configuration } from "./config.js";
 
 @Controller("auth")
 export class AuthController {
-  constructor(private readonly auth: AuthService) {}
+  constructor(private readonly auth: AuthService, private readonly geolocation: IpGeolocationService) {}
 
   @Get("session/switch/capabilities")
   sessionSwitchCapabilities(): { data: { sessionSwitchProtocol: 1 } } {
@@ -24,14 +27,20 @@ export class AuthController {
 
   @Post("otp/verify")
   @HttpCode(HttpStatus.OK)
-  async verifyOtp(@Body() body: OtpVerifyDto, @Headers("x-uokay-session-switch") capability?: string): Promise<{ data: OtpVerifyResult }> {
-    return data(await this.auth.verifyOtp(body, capability === "v1"));
+  async verifyOtp(@Body() body: OtpVerifyDto, @Headers("x-uokay-session-switch") capability: string | undefined, @Req() request: Request): Promise<{ data: OtpVerifyResult }> {
+    const result = await this.auth.verifyOtp(body, capability === "v1");
+    const clientIp = this.resolveClientIp(request);
+    if (!("switchRequired" in result) && clientIp) this.geolocation.detectForLoginProfile(result.user.id, clientIp);
+    return data(result);
   }
 
   @Post("session/switch")
   @HttpCode(HttpStatus.OK)
-  async confirmSessionSwitch(@Body() body: ConfirmSessionSwitchDto): Promise<{ data: AuthSession }> {
-    return data(await this.auth.confirmSessionSwitch(body.confirmationToken));
+  async confirmSessionSwitch(@Body() body: ConfirmSessionSwitchDto, @Req() request: Request): Promise<{ data: AuthSession }> {
+    const session = await this.auth.confirmSessionSwitch(body.confirmationToken);
+    const clientIp = this.resolveClientIp(request);
+    if (clientIp) this.geolocation.detectForLoginProfile(session.user.id, clientIp);
+    return data(session);
   }
 
   @Post("refresh")
@@ -45,5 +54,13 @@ export class AuthController {
   @UseGuards(UserAuthGuard)
   async logout(@CurrentUser() user: UserClaims): Promise<{ data: { revoked: true } }> {
     return data(await this.auth.logout(user.sub, user.sid));
+  }
+
+  private resolveClientIp(request: Request): string | null {
+    return trustedClientIp({
+      remoteAddress: request.socket.remoteAddress ?? null,
+      forwardedFor: request.headers["x-forwarded-for"] ?? null,
+      trustedProxyCidrs: configuration.trustedProxyCidrs,
+    });
   }
 }

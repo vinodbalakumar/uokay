@@ -1,18 +1,28 @@
-import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Patch, Post, Put, UseGuards } from "@nestjs/common";
+import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Patch, Post, Put, Req, UseGuards } from "@nestjs/common";
+import type { Request } from "express";
 import { CurrentUser, type UserClaims } from "./current-user.decorator.js";
 import { SelectedCatalogueIdsDto, UpdateProfileDto, ProfilePreferencesDto } from "./dto.js";
 import { data } from "./http.js";
 import { ProfileService } from "./profile.service.js";
 import { UserAuthGuard } from "./user-auth.guard.js";
 import { AccountPrivacyService } from "./account-privacy.service.js";
+import { IpGeolocationService } from "./ip-geolocation.service.js";
+import { trustedClientIp } from "./trusted-client-ip.js";
+import { configuration } from "./config.js";
 
 @Controller()
 @UseGuards(UserAuthGuard)
 export class ProfileController {
-  constructor(private readonly profiles: ProfileService, private readonly privacy: AccountPrivacyService) {}
+  constructor(private readonly profiles: ProfileService, private readonly privacy: AccountPrivacyService, private readonly geolocation: IpGeolocationService) {}
 
   @Get(["me", "profile/me"])
-  async get(@CurrentUser() user: UserClaims) {
+  async get(@CurrentUser() user: UserClaims, @Req() request: Request) {
+    return data(await this.profiles.get(user.sub, this.resolveClientIp(request)));
+  }
+
+  @Post("profile/me/location/refresh")
+  async refreshLocation(@CurrentUser() user: UserClaims, @Req() request: Request) {
+    await this.geolocation.refreshForUser(user.sub, this.resolveClientIp(request));
     return data(await this.profiles.get(user.sub));
   }
 
@@ -50,5 +60,13 @@ export class ProfileController {
   @HttpCode(HttpStatus.OK)
   async deleteAccount(@CurrentUser() user: UserClaims) {
     return data(await this.privacy.deleteAccount(user.sub));
+  }
+
+  private resolveClientIp(request: Request): string | null {
+    return trustedClientIp({
+      remoteAddress: request.socket.remoteAddress ?? null,
+      forwardedFor: request.headers["x-forwarded-for"] ?? null,
+      trustedProxyCidrs: configuration.trustedProxyCidrs,
+    });
   }
 }

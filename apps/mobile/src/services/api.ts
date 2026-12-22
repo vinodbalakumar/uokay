@@ -403,6 +403,10 @@ export function updateProfile(session: AuthSession, payload: ProfileUpdate) {
   return request<AuthenticatedUserProfile>(API_ROUTES.me, { method: "PATCH", body: JSON.stringify(payload) }, accessToken(session));
 }
 
+export function refreshProfileLocation(session: AuthSession): Promise<AuthenticatedUserProfile> {
+  return request(API_ROUTES.profileLocationRefresh, { method: "POST" }, accessToken(session));
+}
+
 export function getMatrimonyProfile(session: AuthSession) {
   return request<MatrimonyProfileView | null>(API_ROUTES.matrimonyProfile, {}, accessToken(session));
 }

@@ -57,6 +57,15 @@ export class UpdateProfileDto {
   @IsOptional() @IsString() @Length(0, 120)
   locationName?: string | null;
 
+  @IsOptional() @IsString() @Length(0, 120)
+  manualLocationName?: string | null;
+
+  @IsOptional() @IsBoolean()
+  autoLocationEnabled?: boolean;
+
+  @IsOptional() @IsBoolean()
+  showLocation?: boolean;
+
   @IsOptional() @IsArray() @IsString({ each: true }) @Length(1, 32, { each: true })
   interests?: string[];
 
@@ -110,6 +119,12 @@ export class ProfilePreferencesDto {
 
   @IsOptional() @IsBoolean()
   videoCallsEnabled?: boolean;
+
+  @IsOptional() @IsBoolean()
+  autoLocationEnabled?: boolean;
+
+  @IsOptional() @IsBoolean()
+  showLocation?: boolean;
 }
 
 export class SelectedCatalogueIdsDto {

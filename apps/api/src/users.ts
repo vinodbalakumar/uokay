@@ -7,6 +7,16 @@ type ProfileRecord = Pick<User,
   "gender" | "audioCallsEnabled" | "videoCallsEnabled" | "defaultAvatarId"
 > & {
   locationName?: string | null;
+  autoLocationEnabled?: boolean;
+  showLocation?: boolean;
+  locationCity?: string | null;
+  locationState?: string | null;
+  locationCountry?: string | null;
+  locationCountryCode?: string | null;
+  locationSource?: "MANUAL" | "IP_GEOLOCATION" | null;
+  locationIsApproximate?: boolean | null;
+  locationDetectedAt?: Date | null;
+  locationUpdatedAt?: Date | null;
   offlineSinceAt?: Date | null;
   presencePreference?: User["presencePreference"];
   presencePreferenceStartsAt?: Date | null;
@@ -19,6 +29,7 @@ type ProfileRecord = Pick<User,
 export function toUserProfile(user: ProfileRecord, options: { activeCall?: boolean } = {}): UserProfile {
   const presence = resolvePresence(user, options.activeCall);
   const offlineSinceAt = presence === "OFFLINE" ? getOfflineSinceAt(user) : null;
+  const locationName = publicLocationName(user);
   return {
     id: user.id,
     nickname: user.nickname,
@@ -28,7 +39,8 @@ export function toUserProfile(user: ProfileRecord, options: { activeCall?: boole
     avatarUrl: user.avatarUrl,
     bio: user.bio,
     languages: user.languages,
-    locationName: user.locationName ?? null,
+    locationName,
+    showLocation: user.showLocation === true,
     interests: user.interests,
     online: presence === "AVAILABLE" || presence === "BUSY" || presence === "DO_NOT_DISTURB",
     // Legacy single-choice clients get a usable default mode. The separate flags
@@ -86,7 +98,27 @@ export function toAuthenticatedUserProfile(user: ProfileRecord & Pick<User, "ful
     discoveryPreference: user.discoveryPreference,
     onboardingStep: user.onboardingStep,
     onboardingCompleted: user.onboardingCompleted,
+    manualLocationName: user.locationName?.trim() || null,
+    autoLocationEnabled: user.autoLocationEnabled === true,
+    locationCity: user.locationCity ?? null,
+    locationState: user.locationState ?? null,
+    locationCountry: user.locationCountry ?? null,
+    locationCountryCode: user.locationCountryCode ?? null,
+    locationSource: user.locationSource ?? null,
+    locationIsApproximate: user.locationIsApproximate ?? null,
+    locationDetectedAt: user.locationDetectedAt?.toISOString() ?? null,
+    locationUpdatedAt: user.locationUpdatedAt?.toISOString() ?? null,
   };
+}
+
+function publicLocationName(user: ProfileRecord): string | null {
+  if (user.showLocation !== true) return null;
+  if (user.locationSource === "MANUAL") return user.locationName?.trim() || null;
+  const parts = [user.locationCity, user.locationCountry]
+    .map((part) => part?.trim())
+    .filter((part): part is string => Boolean(part));
+  const label = [...new Map(parts.map((part) => [part.toLocaleLowerCase(), part])).values()].join(", ");
+  return label ? `Approx. ${label}` : null;
 }
 
 export function calculateAge(dateOfBirth: Date, now = new Date()): number {

@@ -12,6 +12,12 @@ export const configuration = {
   nodeEnv: process.env.NODE_ENV ?? "development",
   port: Number.parseInt(process.env.API_PORT ?? "8080", 10),
   accessTokenTtlSeconds: 15 * 60,
+  ipGeolocationEnabled: process.env.IP_GEOLOCATION_ENABLED?.trim().toLowerCase() === "true",
+  ipGeolocationProvider: process.env.IP_GEOLOCATION_PROVIDER?.trim().toLowerCase() === "dbip" && process.env.NODE_ENV?.trim().toLowerCase() !== "production" ? "dbip" : "maxmind",
+  geoLite2CityDbPath: (process.env.IP_GEOLOCATION_PROVIDER?.trim().toLowerCase() === "dbip" && process.env.NODE_ENV?.trim().toLowerCase() !== "production"
+    ? process.env.IP_GEOLOCATION_DB_PATH?.trim() || "data/dbip-city-lite-2026-12.mmdb"
+    : process.env.GEOLITE2_CITY_DB_PATH?.trim()) || null,
+  trustedProxyCidrs: (process.env.GEOIP_TRUSTED_PROXY_CIDRS ?? "").split(",").map((value) => value.trim()).filter(Boolean),
   accessSecret:
     configuredSecret && configuredSecret !== DEVELOPMENT_PLACEHOLDER
       ? configuredSecret

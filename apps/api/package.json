@@ -11,6 +11,7 @@
     "lint": "eslint \"src/**/*.ts\"",
     "test": "node --experimental-vm-modules node_modules/jest/bin/jest.js --runInBand",
     "test:integration": "node scripts/local-smoke.mjs",
+    "geoip:update:dbip": "node scripts/update-dbip-city-lite.mjs",
     "test:watch": "jest --watch",
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate dev",
@@ -33,6 +34,7 @@
     "helmet": "^8.1.0",
     "libphonenumber-js": "1.13.18",
     "livekit-server-sdk": "2.20.2",
+    "maxmind": "5.1.1",
     "pg": "^8.16.3",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.2"

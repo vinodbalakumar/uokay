@@ -87,6 +87,28 @@ describe("public profile age", () => {
   });
 });
 
+describe("location privacy in public profiles", () => {
+  const base = {
+    id: "location-user", dateOfBirth: new Date("1990-01-01T00:00:00.000Z"), nickname: "Member", avatarUrl: null,
+    bio: null, languages: [], interests: [], lastSeenAt: new Date(), callAvailability: null, gender: null,
+    audioCallsEnabled: false, videoCallsEnabled: false, defaultAvatarId: null, defaultAvatar: null,
+    initiatedCalls: [], receivedCalls: [], locationCity: "Synthetic City", locationState: "Synthetic State",
+    locationCountry: "Synthetic Country", locationSource: "IP_GEOLOCATION" as const,
+  };
+
+  it("keeps detected location hidden unless the separate sharing control is enabled", () => {
+    expect(toUserProfile(base)).toMatchObject({ locationName: null, showLocation: false });
+    expect(toUserProfile({ ...base, showLocation: true })).toMatchObject({
+      locationName: "Approx. Synthetic City, Synthetic Country", showLocation: true,
+    });
+  });
+
+  it("shows only a user's manual label when they chose a manual location", () => {
+    expect(toUserProfile({ ...base, showLocation: true, locationName: "My Manual City", locationSource: "MANUAL" }))
+      .toMatchObject({ locationName: "My Manual City", showLocation: true });
+  });
+});
+
 describe("account sign-in eligibility", () => {
   it("allows new and active accounts but rejects suspended and deletion-pending accounts", () => {
     expect(() => assertAccountCanSignIn(undefined)).not.toThrow();

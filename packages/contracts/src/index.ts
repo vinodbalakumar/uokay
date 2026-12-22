@@ -44,6 +44,7 @@ export interface UserProfile {
   languages: string[];
   /** Optional user-approved city/region label. Raw coordinates are never stored. */
   locationName: string | null;
+  showLocation: boolean;
   interests: string[];
   online: boolean;
   callAvailability: CallAvailability;
@@ -91,6 +92,16 @@ export interface AuthenticatedUserProfile extends UserProfile {
   discoveryPreference: DiscoveryPreference | null;
   onboardingStep: number;
   onboardingCompleted: boolean;
+  manualLocationName: string | null;
+  autoLocationEnabled: boolean;
+  locationCity: string | null;
+  locationState: string | null;
+  locationCountry: string | null;
+  locationCountryCode: string | null;
+  locationSource: "MANUAL" | "IP_GEOLOCATION" | null;
+  locationIsApproximate: boolean | null;
+  locationDetectedAt: string | null;
+  locationUpdatedAt: string | null;
 }
 
 export interface OtpRequest {
@@ -119,6 +130,9 @@ export interface ProfileUpdate {
   bio?: string | null;
   languages?: string[];
   locationName?: string | null;
+  manualLocationName?: string | null;
+  autoLocationEnabled?: boolean;
+  showLocation?: boolean;
   interests?: string[];
   callAvailability?: CallAvailability;
   defaultAvatarId?: string | null;
@@ -137,6 +151,17 @@ export interface UserDataExport {
     fullName: string | null;
     nickname: string;
     locationName: string | null;
+    autoLocationEnabled: boolean;
+    showLocation: boolean;
+    manualLocationName: string | null;
+    locationCity: string | null;
+    locationState: string | null;
+    locationCountry: string | null;
+    locationCountryCode: string | null;
+    locationSource: "MANUAL" | "IP_GEOLOCATION" | null;
+    locationIsApproximate: boolean | null;
+    locationDetectedAt: string | null;
+    locationUpdatedAt: string | null;
     avatarUrl: string | null;
     bio: string | null;
     languages: string[];
@@ -638,6 +663,7 @@ export const API_ROUTES = {
   refresh: `${API_BASE_PATH}/auth/refresh`,
   logout: `${API_BASE_PATH}/auth/logout`,
   me: `${API_BASE_PATH}/me`,
+  profileLocationRefresh: `${API_BASE_PATH}/profile/me/location/refresh`,
   meExport: `${API_BASE_PATH}/me/export`,
   meAccount: `${API_BASE_PATH}/me/account`,
   creatorApplication: `${API_BASE_PATH}/creators/application`,

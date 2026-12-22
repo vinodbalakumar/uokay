@@ -41,6 +41,11 @@ enum PresencePreference {
   AWAY
 }
 
+enum LocationSource {
+  MANUAL
+  IP_GEOLOCATION
+}
+
 enum DiscoveryPreference {
   WOMEN
   MEN
@@ -183,6 +188,16 @@ model User {
   bio                          String?                       @db.VarChar(240)
   languages                    String[]                      @default([])
   locationName                 String?                       @db.VarChar(120)
+  autoLocationEnabled          Boolean                       @default(false)
+  showLocation                 Boolean                       @default(false)
+  locationCity                 String?                       @db.VarChar(150)
+  locationState                String?                       @db.VarChar(150)
+  locationCountry              String?                       @db.VarChar(150)
+  locationCountryCode          String?                       @db.VarChar(2)
+  locationSource               LocationSource?
+  locationIsApproximate        Boolean?
+  locationDetectedAt           DateTime?                     @db.Timestamptz(3)
+  locationUpdatedAt            DateTime?                     @db.Timestamptz(3)
   interests                    String[]                      @default([])
   callAvailability             CallAvailability?
   gender                       UserGender?
