@@ -23,4 +23,3 @@ test("uses reward id when configured rewards have equal coin values", () => {
     { id: "second", credits: 10, weightBasisPoints: 5000 },
   ], "second", 10), 90);
 });
-
