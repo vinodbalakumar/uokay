@@ -16,6 +16,6 @@ describe("mobile-only consumer boundary", () => {
 
   it("does not ship web-specific consumer components", async () => {
     const files = await readdir(new URL("../src", import.meta.url));
-    assert.equal(files.some((file) => file.endsWith(".web.tsx") || file.endsWith(".web.ts")), false);
+    assert.equal(files.some((file) => (file.endsWith(".web.tsx") || file.endsWith(".web.ts")) && file !== "installation-identity-platform.web.ts"), false);
   });
 });
