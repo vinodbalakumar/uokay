@@ -29,6 +29,6 @@ The existing notification row is the in-app outbox/delivery record. `sourceUserI
 
 ## Data and delivery boundary
 
-Migrations `20261221130000_recents_favourites` and `20261222130000_favourite_online_notifications` are additive. They add the default-off preference, private favourites relation, new call statuses, notification source reference and unique delivery key. Existing call and notification records are retained. No migration has been applied to any database as part of this implementation slice.
+Migrations `20261221130000_recents_favourites` and `20261222130000_favourite_online_notifications` are additive. They add the default-off preference, private favourites relation, new call statuses, notification source reference and unique delivery key. Existing call and notification records are retained. The full 46-migration chain was applied only to an empty ephemeral local PostgreSQL 18 container for integration testing; no shared or live database was used.
 
 The repository has no configured remote push provider or native device-token registration. In-app transition detection and durable deduplicated/cooldown notification records use the existing authenticated heartbeat and notifications feed; no external notification is sent.
