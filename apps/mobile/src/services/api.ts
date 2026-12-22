@@ -55,6 +55,7 @@ import { API_ROUTES } from "@uokay/contracts";
 import { SESSION_REPLACED_MESSAGE } from "../session-switch-copy";
 import Constants from "expo-constants";
 import * as SecureStore from "expo-secure-store";
+import { clearCallHistoryCache, clearCallHistoryCacheForOtherAccount, readCallHistoryCache, saveCallHistoryCache } from "../call-history-cache";
 import { Platform } from "react-native";
 import { resolveApiOrigins } from "../api-origin";
 import { releaseNotesPath, type ReleaseNote, type ReleaseNotePlatform } from "../release-notes";
@@ -323,6 +324,7 @@ export async function confirmSessionSwitch(confirmationToken: string): Promise<A
     body: JSON.stringify({ confirmationToken }),
   });
   if (!sessionGeneration.isCurrent(generation)) throw new ApiRequestError({ statusCode: 401, code: "SESSION_ENDED", message: "Please sign in again." });
+  await clearCallHistoryCacheForOtherAccount(session.user.id);
   memorySession = session;
   await persistSession(session, generation);
   return session;
@@ -391,6 +393,7 @@ export async function clearSession({ preserveReplacementNotice = false }: { pres
     SecureStore.deleteItemAsync(REFRESH_TOKEN_KEY),
     SecureStore.deleteItemAsync(SESSION_INSTALLATION_ID_KEY),
     ...(preserveReplacementNotice ? [] : [SecureStore.deleteItemAsync(SESSION_REPLACED_NOTICE_KEY)]),
+    clearCallHistoryCache(),
   ])).then(() => undefined);
   sessionStorageQueue = removal.catch(() => undefined);
   await removal;
@@ -604,8 +607,58 @@ export function getLiveRoomMediaToken(session: AuthSession, id: string) {
   return request<{ serverUrl: string; participantToken: string; canPublishAudio: boolean; canPublishVideo: boolean; isCreatorHost: boolean }>(`${API_ROUTES.room(id)}/media-token`, {}, accessToken(session));
 }
 
+export interface CallHistoryPageResponse extends PaginatedResponse<CallHistoryItem> {
+  offline?: boolean;
+  cachedAt?: string;
+}
+
+export async function getCallHistoryPage(session: AuthSession, page = 1, limit = 30): Promise<CallHistoryPageResponse> {
+  const query = `?page=${encodeURIComponent(page)}&limit=${encodeURIComponent(limit)}`;
+  try {
+    const response = await request<PaginatedResponse<CallHistoryItem>>(`${API_ROUTES.calls}${query}`, {}, accessToken(session));
+    if (page === 1) await saveCallHistoryCache(session.user.id, response.items);
+    return response;
+  } catch (error) {
+    if (page !== 1) throw error;
+    const cached = await readCallHistoryCache(session.user.id);
+    if (!cached) throw error;
+    return { items: cached.items, page: 1, pageSize: cached.items.length, total: cached.items.length, offline: true, cachedAt: cached.cachedAt };
+  }
+}
+
 export function getCallHistory(session: AuthSession) {
-  return request<PaginatedResponse<CallHistoryItem>>(API_ROUTES.calls, {}, accessToken(session)).then((page) => page.items);
+  return getCallHistoryPage(session).then((page) => page.items);
+}
+
+export interface FavouriteUsersResponse {
+  items: UserProfile[];
+  notifyWhenOnline: boolean;
+}
+
+export function getFavourites(session: AuthSession) {
+  return request<FavouriteUsersResponse>("/api/v1/favourites", {}, accessToken(session));
+}
+
+export function addFavourite(session: AuthSession, userId: string) {
+  return request<{ userId: string; createdAt: string }>(`/api/v1/favourites/${encodeURIComponent(userId)}`, { method: "PUT" }, accessToken(session))
+    .then(() => ({ added: true, alreadyAdded: false }))
+    .catch((error: unknown) => {
+      if (error instanceof ApiRequestError && error.code === "ALREADY_FAVOURITE") return { added: false, alreadyAdded: true };
+      throw error;
+    });
+}
+
+export function removeFavourite(session: AuthSession, userId: string) {
+  return request<{ removed: true }>(`/api/v1/favourites/${encodeURIComponent(userId)}`, { method: "DELETE" }, accessToken(session))
+    .then(() => ({ removed: true, alreadyRemoved: false }))
+    .catch((error: unknown) => {
+      if (error instanceof ApiRequestError && error.code === "FAVOURITE_NOT_FOUND") return { removed: false, alreadyRemoved: true };
+      throw error;
+    });
+}
+
+export function updateFavouriteOnlinePreference(session: AuthSession, enabled: boolean) {
+  return request<{ enabled: boolean }>("/api/v1/favourites/notification-preference", { method: "PUT", body: JSON.stringify({ enabled }) }, accessToken(session));
 }
 
 export function acceptCall(session: AuthSession, id: string) {

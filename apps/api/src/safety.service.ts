@@ -64,6 +64,9 @@ export class SafetyService {
         update: { reason: reason?.trim() || null },
         create: { blockerId, blockedId, reason: reason?.trim() || null },
       });
+      await tx.userFavourite.deleteMany({
+        where: { OR: [{ ownerId: blockerId, targetId: blockedId }, { ownerId: blockedId, targetId: blockerId }] },
+      });
       await tx.callSession.updateMany({
         where: {
           OR: [

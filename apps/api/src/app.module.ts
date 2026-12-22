@@ -45,6 +45,8 @@ import { MatrimonyService } from "./matrimony.service.js";
 import { MatrimonyAdminController } from "./matrimony-admin.controller.js";
 import { MatrimonyEnabledGuard } from "./matrimony-enabled.guard.js";
 import { IpGeolocationService } from "./ip-geolocation.service.js";
+import { FavouritesController } from "./favourites.controller.js";
+import { FavouritesService } from "./favourites.service.js";
 
 @Module({
   imports: [JwtModule.register({ secret: configuration.accessSecret })],
@@ -55,6 +57,7 @@ import { IpGeolocationService } from "./ip-geolocation.service.js";
     MatchesController,
     CallsController,
     SafetyController,
+    FavouritesController,
     FriendsController,
     ConversationsController,
     RoomsController,
@@ -82,6 +85,7 @@ import { IpGeolocationService } from "./ip-geolocation.service.js";
     DiscoveryService,
     CallsService,
     SafetyService,
+    FavouritesService,
     SocialService,
     RoomsService,
     RoomGamesService,

@@ -15,7 +15,7 @@ export interface PaginatedResponse<T> {
 
 export type CallMode = "AUDIO" | "VIDEO";
 export type CallAvailability = CallMode | null;
-export type CallStatus = "QUEUED" | "RINGING" | "ACTIVE" | "ENDED" | "CANCELLED";
+export type CallStatus = "QUEUED" | "RINGING" | "ACTIVE" | "ENDED" | "CANCELLED" | "DECLINED" | "MISSED" | "FAILED";
 export type UserGender = "MALE" | "FEMALE" | "OTHER";
 export type DiscoveryPreference = "WOMEN" | "MEN" | "EVERYONE";
 export type AvatarGenderCategory = "MALE" | "FEMALE" | "NEUTRAL";
@@ -242,6 +242,17 @@ export interface StartCallRequest extends MatchPreferences {}
 export interface CallHistoryItem extends CallSession {
   createdAt: string;
   direction: "INCOMING" | "OUTGOING";
+  /** Actual connected time rounded down from connected/start and end timestamps. Null for calls that never connected. */
+  connectedDurationSeconds: number | null;
+  /** False when either participant has blocked the other; controls must be disabled. */
+  interactionAllowed?: boolean;
+}
+
+export interface FavouriteUser extends UserProfile {}
+
+export interface FavouritesResponse {
+  items: FavouriteUser[];
+  notifyWhenOnline: boolean;
 }
 
 export const CALL_FEEDBACK_TAGS = [

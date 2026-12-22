@@ -47,12 +47,11 @@ export class CallsService {
 
   private async startDirectCallLocked(tx: Prisma.TransactionClient, userId: string, participantId: string, mode: "AUDIO" | "VIDEO"): Promise<CallSession> {
     if (userId === participantId) throw new ForbiddenException({ code: "CALL_NOT_STARTABLE", message: "You cannot call yourself." });
-    if (!await isActiveUser(tx, userId)) throw new ForbiddenException({ code: "CALL_NOT_STARTABLE", message: "This account cannot start a call." });
-    const initiatorAvailability = await tx.user.findFirst({ where: { id: userId, status: "ACTIVE", ...instantCallPresenceFilter(), ...callModeAvailability(mode) }, select: { id: true } });
-    if (!initiatorAvailability) throw new ForbiddenException({ code: "CALL_NOT_STARTABLE", message: "This call type is not enabled for your account." });
+    const now = new Date();
+    if (!await isCurrentCallEligible(tx, userId, mode, now)) throw new ForbiddenException({ code: "CALL_NOT_STARTABLE", message: "This account is not currently available for this call type." });
     if (await hasEngagedCall(tx, userId)) throw new ConflictException({ code: "CALL_ALREADY_ENGAGED", message: "End or cancel your current call before starting another." });
-    const availableSince = new Date(Date.now() - 5 * 60 * 1000);
-    const participant = await tx.user.findFirst({ where: { id: participantId, status: "ACTIVE", ...instantCallPresenceFilter(), lastSeenAt: { gt: availableSince }, ...callModeAvailability(mode) } });
+    const availableSince = new Date(now.getTime() - PRESENCE_TTL_MS);
+    const participant = await tx.user.findFirst({ where: { id: participantId, status: "ACTIVE", dateOfBirth: { lte: adultBirthdateCutoff(now) }, ...instantCallPresenceFilter(now), lastSeenAt: { gt: availableSince }, ...callModeAvailability(mode) } });
     if (!participant) throw new ConflictException({ code: "PARTICIPANT_UNAVAILABLE", message: "This person is no longer online for that call type." });
     if (await hasEngagedCall(tx, participantId)) throw new ConflictException({ code: "PARTICIPANT_UNAVAILABLE", message: "This person is already in a call." });
     const blocked = await tx.userBlock.findFirst({ where: { OR: [{ blockerId: userId, blockedId: participantId }, { blockerId: participantId, blockedId: userId }] }, select: { id: true } });
@@ -65,7 +64,7 @@ export class CallsService {
     return this.prisma.$transaction(async (tx) => {
       const excluded = new Set([userId]);
       const now = new Date();
-      const availableSince = new Date(now.getTime() - 5 * 60 * 1000);
+      const availableSince = new Date(now.getTime() - PRESENCE_TTL_MS);
       const activeCallStatuses = [CallStatus.QUEUED, CallStatus.RINGING, CallStatus.ACTIVE];
       await expireStaleCallSessions(tx, now);
 
@@ -76,7 +75,7 @@ export class CallsService {
       if (await hasEngagedCall(tx, userId)) {
         throw new ConflictException({ code: "CALL_ALREADY_ENGAGED", message: "End or cancel your current call before starting another." });
       }
-      const callerPresence = await tx.user.findFirst({ where: { id: userId, status: "ACTIVE", ...instantCallPresenceFilter() }, select: { id: true } });
+      const callerPresence = await tx.user.findFirst({ where: { id: userId, status: "ACTIVE", dateOfBirth: { lte: adultBirthdateCutoff(now) }, ...instantCallPresenceFilter(now), lastSeenAt: { gt: availableSince }, ...callModeAvailability(preferences.mode) }, select: { id: true } });
       if (!callerPresence) throw new ForbiddenException({ code: "CALL_NOT_STARTABLE", message: "Set your presence to Online before starting a call." });
       const matcher = await tx.user.findUnique({
         where: { id: userId },
@@ -96,6 +95,7 @@ export class CallsService {
           where: {
             id: { notIn: [...excluded] },
             status: "ACTIVE",
+            dateOfBirth: { lte: adultBirthdateCutoff(now) },
             ...instantCallPresenceFilter(now),
             lastSeenAt: { gt: availableSince },
             ...callModeAvailability(preferences.mode),
@@ -129,7 +129,7 @@ export class CallsService {
           return this.toWire(queued, null);
         }
 
-        if (!await isEligibleCandidate(tx, candidate.id, availableSince, preferences)) {
+        if (!await isEligibleCandidate(tx, candidate.id, availableSince, preferences, now)) {
           excluded.add(candidate.id);
           continue;
         }
@@ -176,7 +176,8 @@ export class CallsService {
       where: {
         id: userId,
         status: "ACTIVE",
-            ...instantCallPresenceFilter(),
+        dateOfBirth: { lte: adultBirthdateCutoff() },
+        ...instantCallPresenceFilter(),
         lastSeenAt: { gt: availableSince },
         ...callModeAvailability(preferences.mode),
       },
@@ -192,6 +193,7 @@ export class CallsService {
         createdAt: { gt: new Date(Date.now() - MATCH_REQUEST_TTL_MS) },
         initiator: {
           status: "ACTIVE",
+          dateOfBirth: { lte: adultBirthdateCutoff() },
           ...instantCallPresenceFilter(),
           lastSeenAt: { gt: availableSince },
           ...callModeAvailability(preferences.mode),
@@ -212,6 +214,7 @@ export class CallsService {
         where: {
           id: userId,
           status: "ACTIVE",
+          dateOfBirth: { lte: adultBirthdateCutoff() },
           ...instantCallPresenceFilter(),
           lastSeenAt: { gt: availableSince },
           ...callModeAvailability(preferences.mode),
@@ -230,6 +233,7 @@ export class CallsService {
         where: {
           id: queuedUserId,
           status: "ACTIVE",
+          dateOfBirth: { lte: adultBirthdateCutoff() },
           ...instantCallPresenceFilter(),
           lastSeenAt: { gt: availableSince },
           ...callModeAvailability(preferences.mode),
@@ -298,8 +302,8 @@ export class CallsService {
     }
     if (call.status === CallStatus.RINGING && call.createdAt.getTime() <= Date.now() - RINGING_CALL_TTL_MS) {
       await this.prisma.callSession.updateMany({
-        where: { id: callId, status: CallStatus.RINGING },
-        data: { status: CallStatus.CANCELLED, endedAt: new Date() },
+        where: { id: callId, status: CallStatus.RINGING, receiverId: { not: null } },
+        data: { status: CallStatus.MISSED, endedAt: new Date() },
       });
       call = await this.prisma.callSession.findUnique({ where: { id: callId }, include: { initiator: true, receiver: true } });
       if (!call) throw new NotFoundException({ code: "CALL_NOT_FOUND", message: "Call not found." });
@@ -317,8 +321,8 @@ export class CallsService {
       data: { status: CallStatus.CANCELLED, endedAt: now },
     });
     await this.prisma.callSession.updateMany({
-      where: { status: CallStatus.RINGING, createdAt: { lte: ringingCutoff } },
-      data: { status: CallStatus.CANCELLED, endedAt: now },
+      where: { status: CallStatus.RINGING, receiverId: { not: null }, createdAt: { lte: ringingCutoff } },
+      data: { status: CallStatus.MISSED, endedAt: now },
     });
     await this.prisma.callSession.updateMany({
       where: { status: CallStatus.ACTIVE, lastActivityAt: { lte: activeCutoff } },
@@ -377,18 +381,22 @@ export class CallsService {
       call = await tx.callSession.findUnique({ where: { id: callId } });
       if (!call) throw new NotFoundException({ code: "CALL_NOT_FOUND", message: "Call not found." });
       if (call.status === CallStatus.RINGING && call.createdAt.getTime() <= Date.now() - RINGING_CALL_TTL_MS) {
-        await tx.callSession.updateMany({ where: { id: callId, status: CallStatus.RINGING }, data: { status: CallStatus.CANCELLED, endedAt: new Date() } });
-        throw new ForbiddenException({ code: "CALL_NOT_ACCEPTABLE", message: "This call has expired." });
+        const missed = await tx.callSession.updateMany({ where: { id: callId, status: CallStatus.RINGING, receiverId: userId }, data: { status: CallStatus.MISSED, endedAt: new Date() } });
+        if (missed.count === 1) {
+          const updated = await tx.callSession.findUnique({ where: { id: callId }, include: { initiator: true, receiver: true } });
+          if (!updated) throw new NotFoundException({ code: "CALL_NOT_FOUND", message: "Call not found." });
+          return this.toWire(updated, updated.initiator);
+        }
+        throw new ForbiddenException({ code: "CALL_NOT_ACCEPTABLE", message: "This call can no longer be accepted." });
       }
       if (call.receiverId !== userId || call.status !== "RINGING") {
         throw new ForbiddenException({ code: "CALL_NOT_ACCEPTABLE", message: "This call cannot be accepted by this account." });
       }
-      const availability = await tx.user.findFirst({
-        where: { id: userId, status: "ACTIVE", ...instantCallPresenceFilter(), ...callModeAvailability(call.mode) },
-        select: { id: true },
-      });
-      if (!availability) {
-        throw new ForbiddenException({ code: "CALL_NOT_ACCEPTABLE", message: "Your current presence does not accept calls." });
+      const now = new Date();
+      const receiverEligible = await isCurrentCallEligible(tx, userId, call.mode, now);
+      const initiatorEligible = await isCurrentCallEligible(tx, call.initiatorId, call.mode, now);
+      if (!receiverEligible || !initiatorEligible) {
+        throw new ForbiddenException({ code: "CALL_NOT_ACCEPTABLE", message: "A participant is no longer active, adult, online, or available for this call type." });
       }
       const blocked = await tx.userBlock.findFirst({
         where: { OR: [{ blockerId: call.initiatorId, blockedId: userId }, { blockerId: userId, blockedId: call.initiatorId }] },
@@ -397,7 +405,6 @@ export class CallsService {
       if (blocked) {
         throw new ForbiddenException({ code: "CALL_NOT_ACCEPTABLE", message: "This call cannot be accepted by this account." });
       }
-      const now = new Date();
       const changed = await tx.callSession.updateMany({
         where: { id: callId, receiverId: userId, status: "RINGING" },
         data: { status: "ACTIVE", startedAt: now, lastActivityAt: now },
@@ -461,6 +468,22 @@ export class CallsService {
     return this.toWire(updated, updated.receiver);
   }
 
+  async decline(userId: string, callId: string): Promise<CallSession> {
+    const call = await this.prisma.callSession.findUnique({ where: { id: callId }, include: { initiator: true, receiver: true } });
+    if (!call) throw new NotFoundException({ code: "CALL_NOT_FOUND", message: "Call not found." });
+    if (call.receiverId !== userId || call.status !== CallStatus.RINGING) {
+      throw new ForbiddenException({ code: "CALL_NOT_DECLINABLE", message: "This call cannot be declined by this account." });
+    }
+    const changed = await this.prisma.callSession.updateMany({
+      where: { id: callId, receiverId: userId, status: CallStatus.RINGING },
+      data: { status: CallStatus.DECLINED, endedAt: new Date() },
+    });
+    if (changed.count !== 1) throw new ConflictException({ code: "CALL_NOT_DECLINABLE", message: "This call can no longer be declined." });
+    const updated = await this.prisma.callSession.findUnique({ where: { id: callId }, include: { initiator: true, receiver: true } });
+    if (!updated) throw new NotFoundException({ code: "CALL_NOT_FOUND", message: "Call not found." });
+    return this.toWire(updated, updated.receiver);
+  }
+
   async submitFeedback(userId: string, callId: string, input: SubmitCallFeedbackRequest): Promise<CallFeedback> {
     const target = await this.feedbackTarget(userId, callId);
     const recipientId = target.initiatorId === userId ? target.receiverId : target.initiatorId;
@@ -506,7 +529,7 @@ export class CallsService {
     if (call.initiatorId !== userId && call.receiverId !== userId) {
       throw new ForbiddenException({ code: "CALL_FORBIDDEN", message: "You cannot access feedback for this call." });
     }
-    if (call.status !== CallStatus.ENDED && call.status !== CallStatus.CANCELLED) {
+    if (!([CallStatus.ENDED, CallStatus.CANCELLED, CallStatus.DECLINED, CallStatus.MISSED, CallStatus.FAILED] as CallStatus[]).includes(call.status)) {
       throw new ConflictException({ code: "CALL_FEEDBACK_NOT_TERMINAL", message: "Feedback is available after the call has ended." });
     }
     return call;
@@ -533,16 +556,27 @@ export class CallsService {
     const where = { OR: [{ initiatorId: userId }, { receiverId: userId }] };
     const [items, total] = await this.prisma.$transaction([
       this.prisma.callSession.findMany({
-        where, orderBy: { createdAt: "desc" }, skip: (page - 1) * pageSize, take: pageSize,
-        include: { initiator: true, receiver: true },
+        where, orderBy: [{ createdAt: "desc" }, { id: "desc" }], skip: (page - 1) * pageSize, take: pageSize,
+        include: {
+          initiator: { include: { blocksMade: { where: { blockedId: userId }, select: { id: true } }, blocksReceived: { where: { blockerId: userId }, select: { id: true } } } },
+          receiver: { include: { blocksMade: { where: { blockedId: userId }, select: { id: true } }, blocksReceived: { where: { blockerId: userId }, select: { id: true } } } },
+        },
       }),
       this.prisma.callSession.count({ where }),
     ]);
     return {
-      items: items.map((item) => ({
-        ...this.toWire(item, item.initiatorId === userId ? item.receiver : item.initiator, true),
-        direction: item.receiverId === userId ? "INCOMING" : "OUTGOING",
-      })),
+      items: items.map((item) => {
+        const participant = item.initiatorId === userId ? item.receiver : item.initiator;
+        const blockStatus = participant as unknown as { blocksMade?: unknown[]; blocksReceived?: unknown[] } | null;
+        return {
+          ...this.toWire(item, participant, true),
+          direction: item.receiverId === userId ? "INCOMING" : "OUTGOING",
+          connectedDurationSeconds: item.startedAt && item.endedAt
+            ? Math.max(0, Math.floor((item.endedAt.getTime() - item.startedAt.getTime()) / 1000))
+            : null,
+          interactionAllowed: Boolean(participant && !blockStatus?.blocksMade?.length && !blockStatus?.blocksReceived?.length),
+        };
+      }),
       page,
       pageSize,
       total,
@@ -555,7 +589,7 @@ export class CallsService {
     const result: CallSession = {
       id: call.id,
       mode: call.mode as "AUDIO" | "VIDEO",
-      status: call.status as "QUEUED" | "RINGING" | "ACTIVE" | "ENDED" | "CANCELLED",
+      status: call.status as CallSession["status"],
       participant: participant ? toUserProfile(participant, { activeCall: call.status === CallStatus.QUEUED || call.status === CallStatus.RINGING || call.status === CallStatus.ACTIVE }) : null,
       startedAt: call.startedAt?.toISOString() ?? null,
       endedAt: call.endedAt?.toISOString() ?? null,
@@ -584,6 +618,7 @@ function toCallFeedback(feedback: Prisma.CallFeedbackGetPayload<Record<string, n
 const ENGAGED_CALL_STATUSES = [CallStatus.QUEUED, CallStatus.RINGING, CallStatus.ACTIVE];
 const MATCH_REQUEST_TTL_MS = 2 * 60 * 1000;
 const RINGING_CALL_TTL_MS = 90 * 1000;
+const PRESENCE_TTL_MS = 5 * 60 * 1000;
 const ACTIVE_CALL_ACTIVITY_TTL_MS = 5 * 60 * 1000;
 const CALL_HEARTBEAT_WRITE_INTERVAL_MS = 30 * 1000;
 const MATCH_SEARCH_LIMIT = 50;
@@ -645,8 +680,8 @@ async function expireStaleCallSessions(tx: Prisma.TransactionClient, now: Date, 
     data: { status: CallStatus.CANCELLED, endedAt: now },
   });
   await tx.callSession.updateMany({
-    where: { ...partyScope, status: CallStatus.RINGING, createdAt: { lte: new Date(now.getTime() - RINGING_CALL_TTL_MS) } },
-    data: { status: CallStatus.CANCELLED, endedAt: now },
+    where: { ...partyScope, status: CallStatus.RINGING, receiverId: { not: null }, createdAt: { lte: new Date(now.getTime() - RINGING_CALL_TTL_MS) } },
+    data: { status: CallStatus.MISSED, endedAt: now },
   });
   await tx.callSession.updateMany({
     where: { ...partyScope, status: CallStatus.ACTIVE, lastActivityAt: { lte: new Date(now.getTime() - ACTIVE_CALL_ACTIVITY_TTL_MS) } },
@@ -689,12 +724,14 @@ async function isEligibleCandidate(
   candidateId: string,
   availableSince: Date,
   preferences: MatchPreferences,
+  now = new Date(),
 ): Promise<boolean> {
   return Boolean(await tx.user.findFirst({
     where: {
       id: candidateId,
       status: "ACTIVE",
-      ...instantCallPresenceFilter(),
+      dateOfBirth: { lte: adultBirthdateCutoff(now) },
+      ...instantCallPresenceFilter(now),
       lastSeenAt: { gt: availableSince },
       ...callModeAvailability(preferences.mode),
       initiatedCalls: { none: { status: { in: ENGAGED_CALL_STATUSES } } },
@@ -704,6 +741,29 @@ async function isEligibleCandidate(
     },
     select: { id: true },
   }));
+}
+
+async function isCurrentCallEligible(
+  tx: Prisma.TransactionClient,
+  userId: string,
+  mode: "AUDIO" | "VIDEO",
+  now = new Date(),
+): Promise<boolean> {
+  return Boolean(await tx.user.findFirst({
+    where: {
+      id: userId,
+      status: "ACTIVE",
+      dateOfBirth: { lte: adultBirthdateCutoff(now) },
+      ...instantCallPresenceFilter(now),
+      lastSeenAt: { gt: new Date(now.getTime() - PRESENCE_TTL_MS) },
+      ...callModeAvailability(mode),
+    },
+    select: { id: true },
+  }));
+}
+
+function adultBirthdateCutoff(now = new Date()): Date {
+  return new Date(Date.UTC(now.getUTCFullYear() - 18, now.getUTCMonth(), now.getUTCDate()));
 }
 
 function callModeAvailability(mode: "AUDIO" | "VIDEO"): Prisma.UserWhereInput {
