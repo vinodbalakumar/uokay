@@ -20,6 +20,17 @@ test("wheel renders the server configured outcomes, including zero, in server or
   assert.match(wheel, /reward\.credits === 0 \? \["Better", "Luck"\]/);
   assert.match(wheel, /sweep > 26/);
   assert.match(wheel, /<TSpan/);
+  assert.match(wheel, /premium-gold-rim/);
+  assert.match(wheel, /SEGMENT_COLORS/);
+  assert.match(wheel, /<UOkayLogo/);
+  assert.match(wheel, /reduceMotionChanged/);
+});
+
+test("fixed gold pointer remains outside the rotating SVG and hub uses the brand logo", () => {
+  const pointerAt = wheel.indexOf("styles.pointerOuter");
+  const rotatingAt = wheel.indexOf("<Animated.View");
+  assert.ok(pointerAt >= 0 && pointerAt < rotatingAt);
+  assert.match(wheel, /accessibilityLabel=\{count \? `Prize wheel with \$\{count\} server-configured rewards/);
 });
 
 test("wheel animation follows the exact server reward ID when available", () => {
