@@ -258,6 +258,7 @@ model User {
   conversationsAsB             Conversation[]                @relation("ConversationParticipantB")
   sentMessages                 ChatMessage[]
   notifications                Notification[]
+  presenceNotifications        Notification[]                  @relation("NotificationPresenceSource")
   matrimonyProfile             MatrimonyProfile?
   matrimonyVerificationRequest MatrimonyVerificationRequest?
   matrimonyInterestsSent       MatrimonyInterest[]           @relation("MatrimonyInterestSender")
@@ -617,6 +618,7 @@ enum NotificationKind {
   FRIEND_REQUEST
   FRIEND_ACCEPTED
   DIRECT_MESSAGE
+  FAVOURITE_AVAILABLE
 }
 
 model Notification {
@@ -625,12 +627,16 @@ model Notification {
   kind      NotificationKind
   title     String           @db.VarChar(80)
   body      String           @db.VarChar(240)
+  sourceUserId String?       @db.Uuid
+  dedupeKey String?          @unique @db.VarChar(320)
   readAt    DateTime?
   createdAt DateTime         @default(now())
   user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sourceUser User?           @relation("NotificationPresenceSource", fields: [sourceUserId], references: [id], onDelete: Cascade)
 
   @@index([userId, createdAt])
   @@index([userId, readAt, createdAt])
+  @@index([userId, kind, sourceUserId, createdAt])
   @@map("notifications")
 }
 

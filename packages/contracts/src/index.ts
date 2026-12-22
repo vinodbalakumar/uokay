@@ -307,7 +307,7 @@ export interface FriendRequestView {
   createdAt: string;
 }
 
-export type NotificationKind = "FRIEND_REQUEST" | "FRIEND_ACCEPTED" | "DIRECT_MESSAGE";
+export type NotificationKind = "FRIEND_REQUEST" | "FRIEND_ACCEPTED" | "DIRECT_MESSAGE" | "FAVOURITE_AVAILABLE";
 
 export interface NotificationView {
   id: string;

@@ -13,6 +13,7 @@ export interface NotificationsInboxProps {
   onRefresh: () => void;
   onMarkRead: (notificationId: string) => void;
   onMarkAllRead: () => void;
+  onOpen?: (notification: NotificationView) => void;
 }
 
 export function NotificationsInbox({
@@ -23,6 +24,7 @@ export function NotificationsInbox({
   onRefresh,
   onMarkRead,
   onMarkAllRead,
+  onOpen,
 }: NotificationsInboxProps) {
   const unreadCount = notifications.filter((item) => item.readAt === null).length;
 
@@ -68,36 +70,43 @@ export function NotificationsInbox({
     </View> : notifications.length === 0 ? <View style={styles.state}>
       <Ionicons name="checkmark-circle-outline" size={24} color={colors.primaryButton} />
       <Text style={styles.stateText}>You're all caught up.</Text>
-      <Text style={styles.stateHint}>Friend and direct-message updates appear here.</Text>
+      <Text style={styles.stateHint}>Friend, message and favourite updates appear here.</Text>
     </View> : <View style={styles.list}>
       {notifications.map((item) => <NotificationRow
         key={item.id}
         notification={item}
         disabled={updating}
         onMarkRead={() => onMarkRead(item.id)}
+        onOpen={onOpen ? () => onOpen(item) : undefined}
       />)}
     </View>}
   </View>;
 }
 
-function NotificationRow({ notification, disabled, onMarkRead }: { notification: NotificationView; disabled: boolean; onMarkRead: () => void }) {
+function NotificationRow({ notification, disabled, onMarkRead, onOpen }: { notification: NotificationView; disabled: boolean; onMarkRead: () => void; onOpen?: () => void }) {
   const unread = notification.readAt === null;
   const date = new Date(notification.createdAt);
   const time = Number.isNaN(date.getTime()) ? "Recently" : date.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
-  const icon = notification.kind === "FRIEND_REQUEST" ? "person-add-outline" : notification.kind === "DIRECT_MESSAGE" ? "chatbubble-ellipses-outline" : "people-outline";
+  const icon = notification.kind === "FAVOURITE_AVAILABLE" ? "heart-outline" : notification.kind === "FRIEND_REQUEST" ? "person-add-outline" : notification.kind === "DIRECT_MESSAGE" ? "chatbubble-ellipses-outline" : "people-outline";
 
   return <View style={[styles.row, unread && styles.unreadRow]}>
     <View style={[styles.rowIcon, unread && styles.rowIconUnread]}>
       <Ionicons name={icon} size={17} color={unread ? colors.primaryButton : colors.textMuted} />
     </View>
-    <View style={styles.rowContent}>
+    <Pressable
+      accessibilityRole={onOpen && notification.kind === "FAVOURITE_AVAILABLE" ? "button" : undefined}
+      accessibilityLabel={onOpen && notification.kind === "FAVOURITE_AVAILABLE" ? `${notification.title}. Open Favourites.` : undefined}
+      disabled={!onOpen || notification.kind !== "FAVOURITE_AVAILABLE"}
+      onPress={onOpen}
+      style={styles.rowContent}
+    >
       <View style={styles.titleLine}>
         <Text style={styles.rowTitle}>{notification.title}</Text>
         {unread ? <View accessibilityLabel="Unread" style={styles.unreadDot} /> : null}
       </View>
       <Text style={styles.body}>{notification.body}</Text>
       <Text style={styles.time}>{time}</Text>
-    </View>
+    </Pressable>
     {unread ? <Pressable
       accessibilityRole="button"
       accessibilityLabel={`Mark ${notification.title} as read`}

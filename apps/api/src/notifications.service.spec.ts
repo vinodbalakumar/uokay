@@ -6,6 +6,66 @@ const userId = "d5192b92-d6d8-4f1b-a693-1fc13bb8b5a7";
 const notificationId = "796ea74f-c2b5-4847-9943-49f9883a8a77";
 
 describe("NotificationsService", () => {
+  it("writes deduplicated in-app favourite-online alerts only for eligible, opted-in, unblocked owners outside cooldown", async () => {
+    const owners = [{ ownerId: "owner-a" }, { ownerId: "owner-b" }];
+    let targetWhere: unknown;
+    let favouriteWhere: unknown;
+    let cooldownWhere: unknown;
+    let createArgs: unknown;
+    const tx = {
+      user: { findFirst: async ({ where }: { where: unknown }) => { targetWhere = where; return ({ id: userId, nickname: "Mira" }); } },
+      userFavourite: { findMany: async ({ where }: { where: unknown }) => { favouriteWhere = where; return owners; } },
+      notification: {
+        findMany: async ({ where }: { where: unknown }) => { cooldownWhere = where; return [{ userId: "owner-a" }]; },
+        createMany: async (args: unknown) => { createArgs = args; return { count: 1 }; },
+      },
+    };
+    const prisma = { $transaction: async (operation: (client: typeof tx) => unknown) => operation(tx) };
+    const service = new NotificationsService(prisma as unknown as PrismaService);
+    const eventAt = new Date("2026-12-22T12:00:00Z");
+    await expect(service.recordFavouriteAvailable(userId, "ONLINE:123", eventAt)).resolves.toBe(1);
+    expect(targetWhere).toEqual({
+      id: userId, status: "ACTIVE", presencePreference: "ONLINE", offlineSinceAt: null,
+      lastSeenAt: { gte: new Date(eventAt.getTime() - 5 * 60_000) },
+      initiatedCalls: { none: { status: { in: ["QUEUED", "RINGING", "ACTIVE"] } } },
+      receivedCalls: { none: { status: { in: ["QUEUED", "RINGING", "ACTIVE"] } } },
+    });
+    expect(favouriteWhere).toEqual({ targetId: userId, owner: {
+      status: "ACTIVE", notifyFavouriteOnline: true,
+      blocksMade: { none: { blockedId: userId } }, blocksReceived: { none: { blockerId: userId } },
+    } });
+    expect(cooldownWhere).toEqual({ userId: { in: ["owner-a", "owner-b"] }, kind: "FAVOURITE_AVAILABLE", sourceUserId: userId, createdAt: { gte: new Date(eventAt.getTime() - 30 * 60_000) } });
+    expect(createArgs).toEqual({ skipDuplicates: true, data: [{
+      userId: "owner-b", kind: "FAVOURITE_AVAILABLE", title: "A favourite is available",
+      body: "Mira is back online and available.", sourceUserId: userId,
+      dedupeKey: `favourite-online:owner-b:${userId}:ONLINE:123`, createdAt: new Date("2026-12-22T12:00:00Z"),
+    }] });
+  });
+
+  it("fails closed when the favourite is hidden, stale, or busy", async () => {
+    let favouriteQueries = 0;
+    const tx = {
+      user: { findFirst: async () => null },
+      userFavourite: { findMany: async () => { favouriteQueries += 1; return [{ ownerId: "owner-a" }]; } },
+      notification: { findMany: async () => [], createMany: async () => ({ count: 1 }) },
+    };
+    const prisma = { $transaction: async (operation: (client: typeof tx) => unknown) => operation(tx) };
+    const service = new NotificationsService(prisma as unknown as PrismaService);
+    await expect(service.recordFavouriteAvailable(userId, "OFFLINE:1")).resolves.toBe(0);
+    expect(favouriteQueries).toBe(0);
+  });
+
+  it("uses unique outbox keys to tolerate duplicate event processing", async () => {
+    const tx = {
+      user: { findFirst: async () => ({ id: userId, nickname: "Mira" }) },
+      userFavourite: { findMany: async () => [{ ownerId: "owner-a" }] },
+      notification: { findMany: async () => [], createMany: async ({ skipDuplicates }: { skipDuplicates: boolean }) => { expect(skipDuplicates).toBe(true); return { count: 0 }; } },
+    };
+    const prisma = { $transaction: async (operation: (client: typeof tx) => unknown) => operation(tx) };
+    const service = new NotificationsService(prisma as unknown as PrismaService);
+    await expect(service.recordFavouriteAvailable(userId, "ONLINE:123")).resolves.toBe(0);
+  });
+
   it("lists only the caller's newest 50 notifications", async () => {
     const row = {
       id: notificationId,

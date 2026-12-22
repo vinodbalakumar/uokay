@@ -1,11 +1,12 @@
-import { CanActivate, ExecutionContext, Injectable, UnauthorizedException } from "@nestjs/common";
+import { CanActivate, ExecutionContext, Injectable, Optional, UnauthorizedException } from "@nestjs/common";
 import { JwtService } from "@nestjs/jwt";
 import { PrismaService } from "./prisma.service.js";
 import type { UserClaims } from "./current-user.decorator.js";
+import { NotificationsService } from "./notifications.service.js";
 
 @Injectable()
 export class UserAuthGuard implements CanActivate {
-  constructor(private readonly jwt: JwtService, private readonly prisma: PrismaService) {}
+  constructor(private readonly jwt: JwtService, private readonly prisma: PrismaService, @Optional() private readonly notifications?: NotificationsService) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest<{ headers: Record<string, string | undefined>; user?: UserClaims }>();
@@ -23,11 +24,30 @@ export class UserAuthGuard implements CanActivate {
         throw new UnauthorizedException({ code: "SESSION_REPLACED", message: "Your UOkay account was signed in on another device. You’ve been signed out here." });
       }
       if (!session || session.userId !== claims.sub || session.revokedAt || (session.expiresAt !== null && session.expiresAt <= new Date())) throw new Error("Session is no longer active");
-      const staleBefore = new Date(Date.now() - 60_000);
-      await this.prisma.user.updateMany({
-        where: { id: claims.sub, status: "ACTIVE", OR: [{ lastSeenAt: null }, { lastSeenAt: { lt: staleBefore } }] },
-        data: { lastSeenAt: new Date() },
-      });
+      const now = new Date();
+      try { await this.prisma.$transaction(async (tx) => {
+        const heartbeat = await tx.$queryRaw<Array<{ wasOffline: boolean }>>`
+          WITH candidate AS (
+            SELECT "id",
+              ("presencePreference" <> 'OFFLINE' AND (
+                "lastSeenAt" IS NULL OR "lastSeenAt" <= ${new Date(now.getTime() - 5 * 60_000)} OR "offlineSinceAt" IS NOT NULL
+              )) AS "wasOffline"
+            FROM "users"
+            WHERE "id" = ${claims.sub}::uuid AND "status" = 'ACTIVE'
+              AND ("lastSeenAt" IS NULL OR "lastSeenAt" <= ${new Date(now.getTime() - 60_000)} OR "offlineSinceAt" IS NOT NULL)
+            FOR UPDATE
+          )
+          UPDATE "users" AS target
+          SET "lastSeenAt" = ${now},
+              "offlineSinceAt" = CASE WHEN target."presencePreference" <> 'OFFLINE' THEN NULL ELSE target."offlineSinceAt" END
+          FROM candidate
+          WHERE target."id" = candidate."id"
+          RETURNING candidate."wasOffline"
+        `;
+        if (heartbeat[0]?.wasOffline && this.notifications) {
+          await this.notifications.recordFavouriteAvailableInTransaction(tx, claims.sub, `presence:${now.getTime()}`, now);
+        }
+      }); } catch { /* The atomic heartbeat/outbox can be retried on the next authenticated request. */ }
       request.user = { sub: claims.sub, sid: claims.sid, typ: "user" };
       return true;
     } catch (error) {

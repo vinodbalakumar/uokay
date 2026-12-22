@@ -58,6 +58,7 @@ describe("SafetyService blocked accounts", () => {
   it("removes favourite relationships in both directions inside the successful block transaction", async () => {
     const favouriteDeleteMany = jest.fn<() => Promise<{ count: number }>>().mockResolvedValue({ count: 1 });
     const tx = {
+      $queryRaw: jest.fn(async () => []),
       userBlock: { upsert: async () => ({}) },
       userFavourite: { deleteMany: favouriteDeleteMany },
       callSession: { updateMany: async () => ({ count: 0 }) },
@@ -69,6 +70,7 @@ describe("SafetyService blocked accounts", () => {
     } as unknown as PrismaService);
 
     await expect(transactionalService.block(ownerId, blockedId)).resolves.toEqual({ blocked: true });
+    expect(tx.$queryRaw).toHaveBeenCalledTimes(1);
     expect(favouriteDeleteMany).toHaveBeenCalledWith({ where: { OR: [{ ownerId, targetId: blockedId }, { ownerId: blockedId, targetId: ownerId }] } });
   });
 });

@@ -21,8 +21,14 @@ Mobile keeps one in-memory `FavouritesStore` per active authenticated account an
 
 Blocking uses existing `POST /safety/blocks/:userId` and `DELETE /safety/blocks/:userId` routes. A successful block cancels active/ringing calls, removes favourites in both directions, and remains visible in the existing blocked-account list. Reports use `POST /safety/reports` and remain in the existing admin moderation data model.
 
+## Favourite availability notifications
+
+When the server's authenticated heartbeat atomically observes a stale/disconnected user becoming available, or the owner explicitly changes their presence back to `ONLINE`, it creates a `FAVOURITE_AVAILABLE` notification in the existing `notifications` table. The transaction requires the favourite user to be active, freshly seen within five minutes, explicitly visible as `ONLINE`, and not busy. Only active owners with the default-off preference enabled and a current favourite relationship are recipients. Either-direction blocks exclude a recipient. A 30-minute per-owner/per-favourite cooldown prevents connection flaps from producing repeated items.
+
+The existing notification row is the in-app outbox/delivery record. `sourceUserId` supports cooldown checks; a unique `dedupeKey` makes event inserts idempotent. The Notifications screen lets a user open the Favourites tab from an availability item. This branch does not configure OS notification permission, APNs/FCM, remote push, or native push deep links because the repository has no push provider or device-token registration infrastructure. Items appear when the app refreshes its existing in-app notifications feed.
+
 ## Data and delivery boundary
 
-Migration `20261221130000_recents_favourites` is additive: it adds the default-off preference, the private `user_favourites` relation with cascading foreign keys and a unique owner/target index, and new call status enum values. It does not alter existing call records. No migration has been applied to any database as part of this implementation slice.
+Migrations `20261221130000_recents_favourites` and `20261222130000_favourite_online_notifications` are additive. They add the default-off preference, private favourites relation, new call statuses, notification source reference and unique delivery key. Existing call and notification records are retained. No migration has been applied to any database as part of this implementation slice.
 
-The repository has no configured remote push provider or shared presence-transition event bus. Saving the favourite-online preference does not claim or trigger push delivery. Transition detection, deduplication/cooldown delivery records, native permission handling and deep-link delivery remain unimplemented until a provider and delivery contract exist; the preference remains default-off.
+The repository has no configured remote push provider or native device-token registration. In-app transition detection and durable deduplicated/cooldown notification records use the existing authenticated heartbeat and notifications feed; no external notification is sent.

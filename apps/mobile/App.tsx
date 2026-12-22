@@ -350,6 +350,7 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
   }, []);
   const maxWidth = wide ? 760 : 600;
   const [screen, setScreen] = useState<Screen>("welcome");
+  const [sessionsInitialTab, setSessionsInitialTab] = useState<"recents" | "favourites">("recents");
   const [profileReturnScreen, setProfileReturnScreen] = useState<Screen>("home");
   const [walletReturnScreen, setWalletReturnScreen] = useState<Screen>("home");
   const [settingsReturnScreen, setSettingsReturnScreen] = useState<Screen>("home");
@@ -1664,7 +1665,7 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
       } },
     ],
   ));
-  const historyPage = session ? <SessionsScreen session={session} balance={demoBalance} balanceLoading={balanceLoading} onWallet={openWallet}
+  const historyPage = session ? <SessionsScreen session={session} balance={demoBalance} balanceLoading={balanceLoading} onWallet={openWallet} initialTab={sessionsInitialTab} onTabChange={setSessionsInitialTab}
     onCall={(profile, mode) => void callProfile(profile, mode)}
     onProfile={profile => { setPerson(profile); setScreen("person"); }}
     onReport={startReport}
@@ -2011,7 +2012,7 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
     <ProfileNavigationRow icon="ban-outline" label="Blocked accounts" onPress={() => setScreen("blocked")} />
   </ScrollView> : welcome;
 
-  const notificationsPage = <ScrollView contentContainerStyle={[s.page, centered]}><Pressable accessibilityRole="button" onPress={() => setScreen("settings")} style={s.back}><Ionicons name="chevron-back" size={24} color={colors.textPrimary} /></Pressable><Text style={s.eyebrow}>YOUR ACCOUNT</Text><Text style={s.title}>Updates</Text><NotificationsInbox notifications={notifications} loading={notificationsLoading} updating={notificationsUpdating} error={notificationsError} onRefresh={() => void refreshNotifications()} onMarkRead={(id) => void markOneNotificationRead(id)} onMarkAllRead={() => void markAllNotificationsRead()} /><Notice text="In-app friend updates only. Push notifications are not configured in this local build." /></ScrollView>;
+  const notificationsPage = <ScrollView contentContainerStyle={[s.page, centered]}><Pressable accessibilityRole="button" onPress={() => setScreen("settings")} style={s.back}><Ionicons name="chevron-back" size={24} color={colors.textPrimary} /></Pressable><Text style={s.eyebrow}>YOUR ACCOUNT</Text><Text style={s.title}>Updates</Text><NotificationsInbox notifications={notifications} loading={notificationsLoading} updating={notificationsUpdating} error={notificationsError} onRefresh={() => void refreshNotifications()} onMarkRead={(id) => void markOneNotificationRead(id)} onMarkAllRead={() => void markAllNotificationsRead()} onOpen={(item) => { if (item.kind !== "FAVOURITE_AVAILABLE") return; if (item.readAt === null) void markOneNotificationRead(item.id); setSessionsInitialTab("favourites"); setScreen("history"); }} /><Notice text="In-app friend and favourite updates. Remote push delivery is not configured." /></ScrollView>;
 
   const blockedAccountsPage = <ScrollView contentContainerStyle={[s.page, centered]}><Pressable accessibilityRole="button" accessibilityLabel="Back to Settings" onPress={() => setScreen("settings")} style={s.back}><Ionicons name="chevron-back" size={24} color={colors.textPrimary} /></Pressable><Text style={s.eyebrow}>PRIVACY & SAFETY</Text><Text style={s.title}>Blocked accounts</Text>{message ? <Notice text={message} error={error} /> : null}<BlockedAccounts accounts={blockedAccounts} loading={blockedAccountsLoading} error={blockedAccountsError} unblockingId={blockedAccountsUpdatingId} onRefresh={() => void refreshBlockedAccounts()} onUnblock={(account) => void unblockAccount(account)} /></ScrollView>;
 

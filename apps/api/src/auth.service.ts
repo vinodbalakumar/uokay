@@ -3,6 +3,7 @@ import {
   ConflictException,
   ForbiddenException,
   Injectable,
+  Optional,
   OnModuleInit,
   ServiceUnavailableException,
   UnauthorizedException,
@@ -13,6 +14,8 @@ import type { AuthSession, OtpRequestResult, OtpVerifyResult } from "@uokay/cont
 import type { User } from "@prisma/client";
 import { configuration } from "./config.js";
 import { PrismaService } from "./prisma.service.js";
+import { NotificationsService } from "./notifications.service.js";
+import { offlineTransitionKey } from "./presence-transition.js";
 import { equalHex, hashOtp, hashOpaqueToken } from "./security.js";
 import { assertAccountCanSignIn, calculateAge, parseDateOnly, toAuthenticatedUserProfile } from "./users.js";
 import { normalizePhone } from "./phone.js";
@@ -24,7 +27,7 @@ import type { OtpRequestDto, OtpVerifyDto } from "./dto.js";
 export class AuthService implements OnModuleInit {
   private readonly otpRateLimiter = new LocalOtpRateLimiter();
 
-  constructor(private readonly prisma: PrismaService, private readonly jwt: JwtService) {}
+  constructor(private readonly prisma: PrismaService, private readonly jwt: JwtService, @Optional() private readonly notifications?: NotificationsService) {}
 
   async onModuleInit(): Promise<void> {
     if (configuration.nodeEnv === "production") {
@@ -114,12 +117,14 @@ export class AuthService implements OnModuleInit {
         throw new UnauthorizedException({ code: "OTP_INVALID", message: "The code is invalid or has expired." });
       }
       assertAccountCanSignIn(currentUser?.status);
+      const transitionKey = offlineTransitionKey(currentUser, now);
 
       const user = await tx.user.update({
         where: { id: currentUser.id },
         data: {
           dateOfBirth: currentUser?.dateOfBirth ?? submittedBirthDate,
           lastSeenAt: now,
+          offlineSinceAt: currentUser.presencePreference === "OFFLINE" ? currentUser.offlineSinceAt : null,
           ageSelfConfirmedAt: now,
           acceptedTermsAt: now,
           acceptedTermsVersion: configuration.termsVersion,
@@ -158,6 +163,7 @@ export class AuthService implements OnModuleInit {
           tokenHash: hashOpaqueToken(refreshToken),
         },
       });
+      if (transitionKey) await this.notifications?.recordFavouriteAvailableInTransaction(tx, user.id, transitionKey, now);
       return { user, sessionId: refreshSession.id, refreshToken };
     });
 
@@ -234,8 +240,9 @@ export class AuthService implements OnModuleInit {
     }
 
     const nextRefreshToken = randomBytes(32).toString("base64url");
+    const transitionKey = offlineTransitionKey(existing.user, now);
     const nextSession = await this.prisma.$transaction(async (tx) => {
-      await tx.user.updateMany({ where: { id: existing.userId }, data: { lastSeenAt: now } });
+      await tx.user.updateMany({ where: { id: existing.userId }, data: { lastSeenAt: now, offlineSinceAt: existing.user.presencePreference === "OFFLINE" ? existing.user.offlineSinceAt : null } });
       const revoked = await tx.refreshSession.updateMany({
         where: { id: existing.id, userId: existing.userId, revokedAt: null, OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] },
         data: { revokedAt: now, revokedReason: "REFRESH_ROTATED" },
@@ -249,6 +256,7 @@ export class AuthService implements OnModuleInit {
           tokenHash: hashOpaqueToken(nextRefreshToken),
         },
       });
+      if (transitionKey) await this.notifications?.recordFavouriteAvailableInTransaction(tx, existing.userId, transitionKey, now);
       return created;
     });
 

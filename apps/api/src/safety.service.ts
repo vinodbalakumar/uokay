@@ -59,6 +59,8 @@ export class SafetyService {
     const blocked = await this.prisma.user.findFirst({ where: { id: blockedId, status: "ACTIVE" }, select: { id: true } });
     if (!blocked) throw new NotFoundException({ code: "USER_NOT_FOUND", message: "The account was not found." });
     await this.prisma.$transaction(async (tx) => {
+      // Serialize block creation with server-authoritative favourite availability events.
+      await tx.$queryRaw<Array<{ id: string }>>`SELECT "id" FROM "users" WHERE "id" IN (${blockerId}::uuid, ${blockedId}::uuid) ORDER BY "id" FOR UPDATE`;
       await tx.userBlock.upsert({
         where: { blockerId_blockedId: { blockerId, blockedId } },
         update: { reason: reason?.trim() || null },

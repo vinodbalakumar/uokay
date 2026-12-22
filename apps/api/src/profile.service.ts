@@ -5,10 +5,12 @@ import { toAuthenticatedUserProfile } from "./users.js";
 import { ensureDefaultAvatarAssignment } from "./avatar-assignment.js";
 import { assignNickname, isDefaultNickname } from "./nickname-assignment.js";
 import { IpGeolocationService } from "./ip-geolocation.service.js";
+import { NotificationsService } from "./notifications.service.js";
+import { offlineTransitionKey } from "./presence-transition.js";
 
 @Injectable()
 export class ProfileService {
-  constructor(private readonly prisma: PrismaService, @Optional() private readonly geolocation?: IpGeolocationService) {}
+  constructor(private readonly prisma: PrismaService, @Optional() private readonly geolocation?: IpGeolocationService, @Optional() private readonly notifications?: NotificationsService) {}
 
   async disconnectPresence(userId: string): Promise<{ disconnected: true }> {
     // Keep the actual heartbeat timestamp intact. Explicit disconnect gives an
@@ -58,12 +60,18 @@ export class ProfileService {
     if ((patch.presencePreferenceStartsAt || patch.presencePreferenceExpiresAt) && patch.presencePreference !== "AWAY") {
       throw new BadRequestException({ code: "PRESENCE_SCHEDULE_INVALID", message: "A custom schedule is available only for Away." });
     }
+    let transitionKey: string | null = null;
+    let transitionAt: Date | null = null;
     const user = await this.prisma.$transaction(async (tx) => {
       if (patch.presencePreference !== undefined) {
         await tx.$queryRaw<Array<{ id: string }>>`SELECT "id" FROM "users" WHERE "id" = ${userId}::uuid FOR UPDATE`;
       }
       const current = await tx.user.findUnique({ where: { id: userId }, include: { defaultAvatar: true } });
       if (!current) throw new NotFoundException({ code: "USER_NOT_FOUND", message: "Profile not found." });
+      if (patch.presencePreference === "ONLINE") {
+        transitionAt = new Date();
+        transitionKey = offlineTransitionKey(current, transitionAt);
+      }
 
       const data: Record<string, unknown> = {};
       if (patch.fullName !== undefined) data.fullName = patch.fullName.trim();
@@ -158,6 +166,7 @@ export class ProfileService {
         receivedCalls: { where: { status: { in: ["QUEUED", "RINGING", "ACTIVE"] } }, select: { id: true } },
       } });
       if (!updated) throw new NotFoundException({ code: "USER_NOT_FOUND", message: "Profile not found." });
+      if (transitionKey && transitionAt) await this.notifications?.recordFavouriteAvailableInTransaction(tx, userId, transitionKey, transitionAt);
       return updated;
     });
     return withV2Fields(toAuthenticatedUserProfile(user), user);

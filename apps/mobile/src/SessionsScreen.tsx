@@ -13,7 +13,7 @@ import { callStatusLabel, canStartCall, contextMenuPosition, formatConnectedDura
 type Tab = "recents" | "favourites";
 type MenuTarget = { profile: UserProfile; x: number; y: number };
 
-export function SessionsScreen({ session, balance, balanceLoading, onWallet, onCall, onProfile, onReport, onBlock, active }: {
+export function SessionsScreen({ session, balance, balanceLoading, onWallet, onCall, onProfile, onReport, onBlock, active, initialTab = "recents", onTabChange }: {
   session: AuthSession;
   balance: number | null;
   balanceLoading: boolean;
@@ -23,8 +23,10 @@ export function SessionsScreen({ session, balance, balanceLoading, onWallet, onC
   onReport: (profile: UserProfile) => void;
   onBlock: (profile: UserProfile) => Promise<boolean>;
   active: boolean;
+  initialTab?: "recents" | "favourites";
+  onTabChange?: (tab: "recents" | "favourites") => void;
 }) {
-  const [tab, setTab] = useState<Tab>("recents");
+  const [tab, setTab] = useState<Tab>(initialTab);
   const [history, setHistory] = useState<CallHistoryItem[]>([]);
   const [historyPage, setHistoryPage] = useState(0);
   const [historyHasMore, setHistoryHasMore] = useState(true);
@@ -177,8 +179,8 @@ export function SessionsScreen({ session, balance, balanceLoading, onWallet, onC
       </View>
       <Text style={styles.heading}>Sessions</Text>
       <View style={styles.tabCards}>
-        <SessionTab active={tab === "recents"} label="Recents" icon="time-outline" onPress={() => { setMenu(null); setTab("recents"); }} />
-        <SessionTab active={tab === "favourites"} label="Favourites" icon="heart-outline" onPress={() => { setMenu(null); setTab("favourites"); }} />
+        <SessionTab active={tab === "recents"} label="Recents" icon="time-outline" onPress={() => { setMenu(null); setTab("recents"); onTabChange?.("recents"); }} />
+        <SessionTab active={tab === "favourites"} label="Favourites" icon="heart-outline" onPress={() => { setMenu(null); setTab("favourites"); onTabChange?.("favourites"); }} />
       </View>
       {tab === "recents" ? <SectionList
         style={styles.list}

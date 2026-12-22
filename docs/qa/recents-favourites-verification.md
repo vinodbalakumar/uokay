@@ -11,6 +11,9 @@ This checklist records the evidence required before the Recents and Favourites m
 | Call history | Stable pagination preserves distinct sessions for repeated counterpart; local day grouping and order; duration is null until a connected call ends and then equals connected-to-ended time | Mobile model/cache tests pass; API focused tests pass |
 | Presence/call controls | Derive online and availability from current server state, both users' call preferences, blocks, active calls and presence privacy; fail closed when unavailable | Call eligibility service tests pass; native device calling is unverified |
 | Favourites | Add/remove reconciliation, persistence, no duplicate relation, notification preference defaults off | API uniqueness and service tests pass; mobile handles duplicate add/removal responses and re-reads canonical list |
+| Favourite availability feed | Atomic server-observed offline-to-available edge; active/visible/not-busy target; opted-in owners; block exclusion; 30-minute cooldown; unique event key | Pass: notification service, heartbeat guard, profile, auth and transition policy suites |
+| In-app notification navigation | Favourite availability item opens Favourites and marks unread item read | Pass: mobile notification routing test |
+| Native push | OS permission, APNs/FCM send and platform deep link | Not implemented or verified: no provider or device-token infrastructure exists |
 | Safety | Report persists for admin review; repeated taps cannot submit duplicate reports; blocking denies calls both ways, removes favourites and prevents future alerts | Pending API/mobile tests |
 | Navigation and accessibility | Recents/Favourites tabs retain the navigation stack; menu closes on outside press and Android back; touch targets, labels, font scaling and safe areas work | Pending mobile tests/device evidence |
 | Regression | Existing mobile, API, shared contracts and admin tests continue to pass | Mobile full suite has two pre-existing failures below; complete API suite was not rerun after final eligibility updates |
@@ -35,14 +38,15 @@ Run database integration checks only when `DATABASE_URL` points to a dedicated d
 
 | Check | Result |
 | --- | --- |
-| Mobile sessions and cache model tests | Pass: 10 tests, including calendar grouping/DST, duplicate call preservation, availability gates, duration formatting, menu bounds and offline cache privacy/limits. |
+| Mobile sessions and cache model tests | Pass: 10 tests, including calendar grouping/DST, duplicate call preservation, availability gates, duration formatting, menu bounds and offline cache privacy/limits; notification routing adds 1 passing test. |
 | Mobile typecheck | Pass. |
-| API focused suites (`calls.service`, `favourites.service`, `safety.service`) | Pass: 3 suites, 29 tests. |
-| API and contracts typecheck; API lint | Pass. |
-| Prisma schema validation | Pass with an inert local URL; no database connection or migration was performed. |
+| API focused suites (notifications, presence transition, auth guard, session takeover, profile, safety) | Pass: 6 suites, 36 tests. |
+| API, mobile and contracts typecheck | Pass. |
+| Changed API source/spec lint | Pass. Full API lint still reports baseline `no-explicit-any` errors in `auth-session-takeover.spec.ts` and unused `_input` parameters in `auth.service.spec.ts`. |
+| Prisma schema validation and client generation | Pass with an inert local URL; no database connection or migration was performed. |
 | Full API suite | Earlier baseline run: 27/28 suites and 183/184 tests passed. The single failure is `discovery.service.spec.ts`; the discovery service and spec are unchanged from `origin/develop`. After the eligibility update, the full suite was not rerun. |
 | Full mobile suite | Feature tests pass, but two existing checks fail: the mobile-only boundary test finds the baseline `installation-identity-platform.web.ts`, and the theme test finds baseline literal colors in unrelated portions of `App.tsx`. |
-| Database integration, Android/iOS builds, real-device calls, push delivery and device screenshots | Not run or verified. No isolated PostgreSQL endpoint, Android SDK/ADB, Apple toolchain or push provider is configured in this Windows environment. |
+| Database integration, Android/iOS builds, real-device calls, APNs/FCM delivery and device screenshots | Not run or verified. No isolated PostgreSQL endpoint, Android SDK/ADB, Apple toolchain or push provider is configured in this Windows environment. |
 
 The full-suite failures are recorded rather than fixed here because they are in unchanged baseline discovery and mobile boundary/theme checks outside this module. The failing discovery test expects a stale-presence predicate that the unchanged service does not include. The mobile boundary failure reflects a platform file already present on `origin/develop`; matching literal colors in `App.tsx` also predate this module work.
 
@@ -50,7 +54,7 @@ The full-suite failures are recorded rather than fixed here because they are in 
 
 Capture real screenshots for Recents, the row menu, Favourites and notification settings, report and block confirmation/result states, plus a compact phone and tablet/iPad layout. Exercise Android 10+ and iOS 17+ with accessibility font scaling, portrait, supported landscape and long usernames/history. Record OS/build/device and app commit with each screenshot.
 
-Real audio/video initiation and push delivery must be reported separately from UI/API tests. The baseline API documentation describes `RTC_PROVIDER=local` as signaling-only simulation and has no push delivery provider. A local LiveKit setup may establish an API/media path but does not prove calls on both physical platforms. Native device calling, APNs/FCM delivery, notification tap navigation and provider-side deduplication remain unverified until the configured provider and real devices are available.
+Real audio/video initiation and push delivery must be reported separately from UI/API tests. The baseline API documentation describes `RTC_PROVIDER=local` as signaling-only simulation and has no push delivery provider. A local LiveKit setup may establish an API/media path but does not prove calls on both physical platforms. Native device calling and APNs/FCM delivery remain unverified; in-app Favourites routing is unit tested but has not been exercised on a device.
 
 ## Workflow availability
 

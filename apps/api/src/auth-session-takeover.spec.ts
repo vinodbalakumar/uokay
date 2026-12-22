@@ -51,6 +51,7 @@ function fixture() {
   };
   const prisma:any={
     user:tx.user,refreshSession,
+    async $queryRaw(){return [];},
     otpChallenge:{async findFirst(){return {id:"otp-"+challengeNumber,salt,codeHash:await hashOtp(syntheticQaCode,salt)};},async update(){return {}; }},
     async $transaction(run:any){let release!:()=>void;const prior=transactionTail;transactionTail=new Promise<void>(resolve=>{release=resolve;});await prior;try{return await run(tx);}finally{release();}},
   };
