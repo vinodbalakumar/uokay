@@ -15,6 +15,7 @@
     "geoip:update:dbip": "node scripts/update-dbip-city-lite.mjs",
     "qa:accounts:maintenance": "tsx scripts/qa-account-maintenance.ts",
     "qa:accounts:maintenance:integration": "tsx scripts/qa-account-maintenance.integration.ts",
+    "qa:pending-enrollment:integration": "tsx scripts/qa-pending-enrollment.integration.ts",
     "test:watch": "jest --watch",
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate dev",

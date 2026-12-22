@@ -1,6 +1,6 @@
 import { jest } from "@jest/globals";
 import { hashOtp } from "./security.js";
-import { removeSyntheticQaCredentials, syntheticQaCode, syntheticQaUserId } from "./test-qa-otp.js";
+import { removeSyntheticQaCredentials, syntheticQaCode, syntheticQaEnrollmentCode, syntheticQaEnrollmentPhone, syntheticQaUserId } from "./test-qa-otp.js";
 
 jest.unstable_mockModule("@nestjs/jwt", () => ({ JwtService: class {} }));
 const { AuthService } = await import("./auth.service.js");
@@ -12,7 +12,7 @@ describe("AuthService", () => {
     const create = jest.fn(async (_input: unknown) => ({ id: "synthetic-challenge" }));
     const prisma = {
       user: { findUnique: jest.fn(async () => ({ id: syntheticQaUserId, qaTestAccount: true })) },
-      otpChallenge: { create },
+      otpChallenge: { findFirst: jest.fn(async () => null), create },
     };
     const service = new AuthService(prisma as never, { signAsync: jest.fn(async () => "access-token") } as never);
 
@@ -31,7 +31,7 @@ describe("AuthService", () => {
       const create = jest.fn(async () => ({ id: "unexpected" }));
       const service = new AuthService({
         user: { findUnique: jest.fn(async () => ({ id: syntheticQaUserId, qaTestAccount: true })) },
-        otpChallenge: { create },
+        otpChallenge: { findFirst: jest.fn(async () => null), create },
       } as never, { signAsync: jest.fn(async () => "access-token") } as never);
       await expect(service.requestOtp({ countryCode: "+1", phoneNumber: "2025550123" }, "127.0.0.1"))
         .rejects.toMatchObject({ response: { code: "OTP_DELIVERY_UNAVAILABLE" } });
@@ -45,11 +45,49 @@ describe("AuthService", () => {
     const create = jest.fn(async (_input: unknown) => ({ id: "unexpected" }));
     const service = new AuthService({
       user: { findUnique: jest.fn(async () => ({ id: syntheticQaUserId, qaTestAccount: false })) },
-      otpChallenge: { create },
+      otpChallenge: { findFirst: jest.fn(async () => null), create },
     } as never, { signAsync: jest.fn(async () => "access-token") } as never);
 
     await expect(service.requestOtp({ countryCode: "+1", phoneNumber: "2025550123" }, "127.0.0.1"))
       .rejects.toMatchObject({ response: { code: "OTP_DELIVERY_UNAVAILABLE" } });
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it("issues a challenge for the exact protected enrollment credential only when no account exists", async () => {
+    const create = jest.fn(async (_input: unknown) => ({ id: "enrollment-challenge" }));
+    const service = new AuthService({
+      user: { findUnique: jest.fn(async () => null) },
+      otpChallenge: { findFirst: jest.fn(async () => null), create },
+    } as never, { signAsync: jest.fn(async () => "access-token") } as never);
+    const result = await service.requestOtp({ countryCode: "+1", phoneNumber: syntheticQaEnrollmentPhone.slice(2) }, "127.0.0.1");
+    expect(result).toEqual({ delivery: "QA_SIMULATION", expiresIn: 300 });
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(create.mock.calls[0]?.[0])).not.toContain(syntheticQaEnrollmentCode);
+  });
+
+  it("does not let a pending-enrollment credential issue a challenge for an ordinary existing account", async () => {
+    const create = jest.fn(async (_input: unknown) => ({ id: "unexpected" }));
+    const service = new AuthService({
+      user: { findUnique: jest.fn(async () => ({ id: "ordinary-user", qaTestAccount: false })) },
+      otpChallenge: { create },
+    } as never, { signAsync: jest.fn(async () => "access-token") } as never);
+    await expect(service.requestOtp({ countryCode: "+1", phoneNumber: syntheticQaEnrollmentPhone.slice(2) }, "127.0.0.1"))
+      .rejects.toMatchObject({ response: { code: "OTP_DELIVERY_UNAVAILABLE" } });
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it("does not replace or disclose an operator-preissued temporary challenge", async () => {
+    const create = jest.fn(async (_input: unknown) => ({ id: "unexpected" }));
+    const expiry = new Date(Date.now() + 90_000);
+    const findFirst = jest.fn(async () => ({ id: "operator-challenge", expiresAt: expiry }));
+    const service = new AuthService({
+      user: { findUnique: jest.fn(async () => ({ id: syntheticQaUserId, qaTestAccount: true })) },
+      otpChallenge: { findFirst, create },
+    } as never, { signAsync: jest.fn(async () => "access-token") } as never);
+    const result = await service.requestOtp({ countryCode: "+1", phoneNumber: "2025550123" }, "127.0.0.1");
+    expect(result.delivery).toBe("QA_SIMULATION");
+    expect(result.expiresIn).toBeGreaterThan(0);
+    expect(result.expiresIn).toBeLessThanOrEqual(90);
     expect(create).not.toHaveBeenCalled();
   });
 

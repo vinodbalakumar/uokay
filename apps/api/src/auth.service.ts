@@ -46,7 +46,20 @@ export class AuthService implements OnModuleInit {
     const qaCredential = await this.qaCredentialFor(phoneE164);
     if (!qaCredential) throw this.otpUnavailable();
     const existing = await this.prisma.user.findUnique({ where: { phoneE164 }, select: { id: true, qaTestAccount: true } });
-    if (existing?.id !== qaCredential.userId || existing.qaTestAccount !== true) throw this.otpUnavailable();
+    if (qaCredential.userId !== null) {
+      if (existing?.id !== qaCredential.userId || existing.qaTestAccount !== true) throw this.otpUnavailable();
+    } else if (qaCredential.enrollment !== true || (existing && existing.qaTestAccount !== true)) {
+      throw this.otpUnavailable();
+    }
+
+    // A Windows-local QA operator may already have installed a temporary
+    // six-digit challenge. Never replace or reveal it through this public route.
+    const requestNow = new Date();
+    const operatorChallenge = await this.prisma.otpChallenge.findFirst({
+      where: { phoneE164, consumedAt: null, expiresAt: { gt: requestNow }, attempts: { lt: 5 } },
+      select: { id: true, expiresAt: true },
+    });
+    if (operatorChallenge) return { delivery: "QA_SIMULATION", expiresIn: Math.max(1, Math.ceil((operatorChallenge.expiresAt.getTime() - requestNow.getTime()) / 1000)) };
 
     const salt = randomBytes(16).toString("hex");
     const codeHash = await hashOtp(qaCredential.code, salt);
@@ -60,9 +73,10 @@ export class AuthService implements OnModuleInit {
 
   async verifyOtp(input: OtpVerifyDto, supportsSessionSwitch = false): Promise<OtpVerifyResult> {
     const phoneE164 = normalizePhone(input.countryCode, input.phoneNumber);
-    // The only configured adapter in this build is an explicit QA credential
-    // file. Six-digit codes from old local simulations are never accepted.
-    if (!/^[A-Za-z0-9_-]{43}$/.test(input.code)) {
+    // Only a protected, per-account QA credential can authorize this adapter.
+    // Six-digit values are accepted only when a current salted one-use
+    // challenge exists; the public request route never returns a code.
+    if (!/^(?:\d{6}|[A-Za-z0-9_-]{43})$/.test(input.code)) {
       throw new UnauthorizedException({ code: "OTP_INVALID", message: "The code is invalid or has expired." });
     }
     const qaCredential = await this.qaCredentialFor(phoneE164);
@@ -114,25 +128,45 @@ export class AuthService implements OnModuleInit {
       }
 
       const currentUser = await tx.user.findUnique({ where: { phoneE164 } });
-      if (!currentUser || currentUser.id !== qaCredential.userId || currentUser.qaTestAccount !== true) {
-        throw new UnauthorizedException({ code: "OTP_INVALID", message: "The code is invalid or has expired." });
-      }
-      assertAccountCanSignIn(currentUser?.status);
-      const transitionKey = offlineTransitionKey(currentUser, now);
-
-      const user = await tx.user.update({
-        where: { id: currentUser.id },
-        data: {
-          dateOfBirth: currentUser?.dateOfBirth ?? submittedBirthDate,
+      let user: User;
+      if (!currentUser) {
+        if (qaCredential.userId !== null || qaCredential.enrollment !== true) {
+          throw new UnauthorizedException({ code: "OTP_INVALID", message: "The code is invalid or has expired." });
+        }
+        user = await tx.user.create({ data: {
+          phoneE164,
+          countryCode: input.countryCode,
+          qaTestAccount: true,
+          dateOfBirth: submittedBirthDate,
           lastSeenAt: now,
-          offlineSinceAt: currentUser.presencePreference === "OFFLINE" ? currentUser.offlineSinceAt : null,
           ageSelfConfirmedAt: now,
           acceptedTermsAt: now,
           acceptedTermsVersion: configuration.termsVersion,
           acceptedPrivacyAt: now,
           acceptedPrivacyVersion: configuration.privacyVersion,
-        },
-      });
+        } });
+      } else {
+        if (currentUser.qaTestAccount !== true ||
+            (qaCredential.userId !== null && currentUser.id !== qaCredential.userId) ||
+            (qaCredential.userId === null && qaCredential.enrollment !== true)) {
+          throw new UnauthorizedException({ code: "OTP_INVALID", message: "The code is invalid or has expired." });
+        }
+        assertAccountCanSignIn(currentUser.status);
+        user = await tx.user.update({
+          where: { id: currentUser.id },
+          data: {
+            dateOfBirth: currentUser.dateOfBirth ?? submittedBirthDate,
+            lastSeenAt: now,
+            offlineSinceAt: currentUser.presencePreference === "OFFLINE" ? currentUser.offlineSinceAt : null,
+            ageSelfConfirmedAt: now,
+            acceptedTermsAt: now,
+            acceptedTermsVersion: configuration.termsVersion,
+            acceptedPrivacyAt: now,
+            acceptedPrivacyVersion: configuration.privacyVersion,
+          },
+        });
+      }
+      const transitionKey = offlineTransitionKey(user, now);
       // Updating the account row serializes OTP takeovers against refresh and
       // logout operations for this account. Keep this inside the same transaction.
       await tx.user.updateMany({ where: { id: user.id }, data: { lastSeenAt: now } });

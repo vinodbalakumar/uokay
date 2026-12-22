@@ -1,11 +1,12 @@
 import "reflect-metadata";
 import { execFileSync } from "node:child_process";
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomInt, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { dirname, isAbsolute, resolve } from "node:path";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "@prisma/client";
 import { parseQaOtpCredentials } from "../src/qa-otp-credentials.js";
+import { hashOtp } from "../src/security.js";
 import { applyQaMaintenance, hashQaMaintenanceSummary, inspectQaMaintenance, validateQaMaintenanceTargets, type QaMaintenanceTarget } from "../src/qa-account-maintenance.js";
 
 interface AllowlistFile { accounts: string[] }
@@ -115,14 +116,19 @@ function verifyDevelopmentDatabase(actual: string): void {
 function buildCredentialStoreText(
   originalText: string,
   targets: QaMaintenanceTarget[],
-  users: Array<{ id: string; phoneE164: string; status: string; acceptedTermsAt: Date | null }>,
+  users: Array<{ id: string; phoneE164: string; status: string; qaTestAccount: boolean; acceptedTermsAt: Date | null }>,
   createMissing: boolean,
 ): string {
   const existing = parseQaOtpCredentials(originalText);
   const targetPhones = new Set(targets.map((target) => target.phoneE164));
   if (existing.some((credential) => !targetPhones.has(credential.phoneE164))) throw new Error("The QA credential store contains an out-of-scope entry.");
-  if (existing.some((credential) => !users.some((user) => user.phoneE164 === credential.phoneE164 && user.id === credential.userId))) {
-    throw new Error("A QA credential is not bound to a current approved account.");
+  for (const credential of existing) {
+    const user = users.find((candidate) => candidate.phoneE164 === credential.phoneE164);
+    if (credential.userId === null) {
+      if (credential.enrollment !== true || (user && !user.qaTestAccount)) throw new Error("A pending enrollment credential conflicts with a non-QA account.");
+    } else if (!user || user.id !== credential.userId || !user.qaTestAccount) {
+      throw new Error("A QA credential is not bound to a current approved QA account.");
+    }
   }
   const credentials = [...existing];
   for (const user of users) {
@@ -132,6 +138,12 @@ function buildCredentialStoreText(
       credentials.push({ phoneE164: user.phoneE164, userId: user.id, code: randomBytes(32).toString("base64url") });
     }
   }
+  for (const target of targets) {
+    if (!users.some((user) => user.phoneE164 === target.phoneE164) && !credentials.some((credential) => credential.phoneE164 === target.phoneE164)) {
+      if (!createMissing) throw new Error("A pending QA enrollment credential is missing. No account changes were made.");
+      credentials.push({ phoneE164: target.phoneE164, userId: null, enrollment: true, code: randomBytes(32).toString("base64url") });
+    }
+  }
   return `${JSON.stringify({ accounts: credentials.sort((a, b) => a.phoneE164.localeCompare(b.phoneE164)) }, null, 2)}\n`;
 }
 
@@ -139,6 +151,7 @@ async function main(): Promise<void> {
   const args = new Set(process.argv.slice(2));
   const apply = args.has("--apply");
   const prepare = args.has("--prepare");
+  const issueCode = args.has("--issue-code");
   if (process.platform === "linux" && process.env.UOKAY_QA_MAINTENANCE_WRAPPER === "verified") {
     const url = new URL(process.env.DATABASE_URL ?? "");
     if (url.hostname === "localhost" || url.hostname === "127.0.0.1") url.hostname = "host.docker.internal";
@@ -166,11 +179,53 @@ async function main(): Promise<void> {
     process.env.QA_MAINTENANCE_DOCKER_IMAGE = image;
     verifyDevelopmentDatabase(db[0]?.name ?? "");
     const summary = await inspectQaMaintenance(prisma, targets);
+    if (issueCode) {
+      if (process.env.UOKAY_QA_MAINTENANCE_ISSUE_APPROVED !== "true" || process.platform !== "linux" || process.env.UOKAY_QA_MAINTENANCE_WRAPPER !== "verified") {
+        throw new Error("A Windows-local operator wrapper is required to issue a temporary QA code.");
+      }
+      const suffix = process.env.QA_MAINTENANCE_TARGET_SUFFIX ?? "";
+      const target = targets.find((item) => item.suffix === suffix);
+      if (!target) throw new Error("The requested QA code target is outside the exact approved allowlist.");
+      const credentials = parseQaOtpCredentials(await readFile(storePath, "utf8"));
+      const credential = credentials.find((item) => item.phoneE164 === target.phoneE164);
+      if (!credential) throw new Error("No protected QA credential is configured for this approved target.");
+      const user = await prisma.user.findUnique({ where: { phoneE164: target.phoneE164 }, select: { id: true, status: true, qaTestAccount: true, acceptedTermsAt: true } });
+      if (user) {
+        if (!user.qaTestAccount || user.status !== "ACTIVE" || !user.acceptedTermsAt ||
+            (credential.userId !== null && credential.userId !== user.id) ||
+            (credential.userId === null && credential.enrollment !== true)) {
+          throw new Error("The existing target is not an eligible QA account.");
+        }
+      } else if (credential.userId !== null || credential.enrollment !== true) {
+        throw new Error("An absent account requires an explicit protected pending-enrollment credential.");
+      }
+      const code = randomInt(100_000, 1_000_000).toString();
+      const salt = randomBytes(16).toString("hex");
+      const now = new Date();
+      await prisma.$transaction(async (tx) => {
+        if (user) {
+          const locked = await tx.$queryRaw<Array<{ id: string; status: string; qaTestAccount: boolean }>>`
+            SELECT "id", "status"::text AS "status", "qa_test_account" AS "qaTestAccount"
+            FROM "users" WHERE "phoneE164" = ${target.phoneE164} FOR UPDATE
+          `;
+          if (locked[0]?.id !== user.id || locked[0]?.status !== "ACTIVE" || locked[0]?.qaTestAccount !== true) {
+            throw new Error("The approved QA account changed during code issuance.");
+          }
+        }
+        await tx.otpChallenge.updateMany({ where: { phoneE164: target.phoneE164, consumedAt: null }, data: { expiresAt: new Date(now.getTime() - 1) } });
+        await tx.otpChallenge.create({ data: {
+          id: randomUUID(), phoneE164: target.phoneE164, codeHash: await hashOtp(code, salt), salt,
+          expiresAt: new Date(now.getTime() + 5 * 60 * 1000),
+        } });
+      }, { isolationLevel: "Serializable", timeout: 15_000 });
+      process.stdout.write(`QA_OTP_CODE_B64 ${Buffer.from(code, "utf8").toString("base64")}\n`);
+      return;
+    }
     process.stdout.write(`Dry-run plan (no account changes):\n${formatSummary(summary)}\n`);
     const planHash = hashQaMaintenanceSummary(summary);
     process.stdout.write(`QA_MAINTENANCE_PLAN ${JSON.stringify({ ...summary, planHash })}\n`);
     if (prepare) {
-      const currentUsers = await prisma.user.findMany({ where: { phoneE164: { in: targets.map((item) => item.phoneE164) } }, select: { id: true, phoneE164: true, status: true, acceptedTermsAt: true } });
+      const currentUsers = await prisma.user.findMany({ where: { phoneE164: { in: targets.map((item) => item.phoneE164) } }, select: { id: true, phoneE164: true, status: true, qaTestAccount: true, acceptedTermsAt: true } });
       const content = buildCredentialStoreText(await readFile(storePath, "utf8"), targets, currentUsers, true);
       process.stdout.write(`QA_CREDENTIAL_STORE_B64 ${Buffer.from(content, "utf8").toString("base64")}\n`);
       return;

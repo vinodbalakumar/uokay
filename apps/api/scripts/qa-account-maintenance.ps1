@@ -1,6 +1,7 @@
 param(
   [switch]$Apply,
-  [string]$CopySuffix
+  [string]$CopySuffix,
+  [string]$IssueSuffix
 )
 
 $ErrorActionPreference = "Stop"
@@ -74,6 +75,7 @@ try {
   Assert-PrivateAcl $mount.Source
 
   if ($CopySuffix) {
+    if ($IssueSuffix) { throw "Credential retrieval and temporary code issuance are separate operations." }
     if ($CopySuffix -notmatch '^\d{4}$') { throw "A four-digit suffix is required." }
     $targets = (Get-Content -LiteralPath $allowlistPath -Raw | ConvertFrom-Json).accounts
     $credentials = (Get-Content -LiteralPath $mount.Source -Raw | ConvertFrom-Json).accounts
@@ -85,6 +87,8 @@ try {
     Write-Output "Approved QA credential copied to the Windows clipboard. Paste into the QA sign-in field, then clear the clipboard."
     return
   }
+  if ($IssueSuffix -and $IssueSuffix -notmatch '^\d{4}$') { throw "A four-digit approved suffix is required." }
+  if ($IssueSuffix -and $Apply) { throw "Temporary code issuance and session maintenance are separate operations." }
 
   $databaseUrl = [UriBuilder]$containerEnv["DATABASE_URL"]
   if ($databaseUrl.Host -eq "localhost" -or $databaseUrl.Host -eq "127.0.0.1") { $databaseUrl.Host = "host.docker.internal" }
@@ -130,6 +134,26 @@ try {
   $planLine = @($dryText -split "`r?`n" | Where-Object { $_.StartsWith("QA_MAINTENANCE_PLAN ") }) | Select-Object -Last 1
   if (-not $planLine) { throw "The QA dry-run did not return a validated plan." }
   $plan = $planLine.Substring("QA_MAINTENANCE_PLAN ".Length) | ConvertFrom-Json
+  if ($IssueSuffix) {
+    $confirmation = Read-Host "Type ISSUE QA CODE for approved account ending $IssueSuffix"
+    if ($confirmation -cne "ISSUE QA CODE") { throw "Confirmation did not match; no temporary code was issued." }
+    $issueArgs = $baseArgs + @(
+      "-e", "UOKAY_QA_MAINTENANCE_ISSUE_APPROVED=true",
+      "-e", "QA_MAINTENANCE_TARGET_SUFFIX=$IssueSuffix",
+      $containerName, "node_modules/.bin/tsx", $temporaryScript, "--issue-code"
+    )
+    $issueOutput = & docker @issueArgs 2>&1
+    $issueExitCode = $LASTEXITCODE
+    if ($issueExitCode -ne 0) { throw "Protected temporary QA code issuance failed." }
+    $issueText = ($issueOutput | ForEach-Object { $_.ToString() }) -join [Environment]::NewLine
+    $codeLine = @($issueText -split "`r?`n" | Where-Object { $_.StartsWith("QA_OTP_CODE_B64 ") }) | Select-Object -Last 1
+    if (-not $codeLine) { throw "The operator did not receive a temporary QA code." }
+    $code = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($codeLine.Substring("QA_OTP_CODE_B64 ".Length)))
+    if ($code -notmatch '^\d{6}$') { throw "The temporary QA code format was invalid." }
+    Set-Clipboard -Value $code
+    Write-Output "A six-digit QA code was copied to the Windows clipboard. It expires in five minutes and is usable once; paste it into the QA sign-in field, then clear the clipboard."
+    return
+  }
   if ($Apply) {
     $confirmation = Read-Host "Type RESET QA SESSIONS to apply this scoped plan"
     if ($confirmation -cne "RESET QA SESSIONS") { throw "Confirmation did not match; no account changes were made." }
@@ -149,8 +173,8 @@ try {
     $credentialJson = [Text.Encoding]::UTF8.GetString($credentialBytes)
     $credentialDocument = $credentialJson | ConvertFrom-Json
     $approvedPhones = @((Get-Content -LiteralPath $allowlistPath -Raw | ConvertFrom-Json).accounts)
-    if ($credentialDocument.accounts.Count -ne $plan.existing.Count -or @($credentialDocument.accounts | Where-Object { $approvedPhones -notcontains $_.phoneE164 -or $_.code -notmatch '^[A-Za-z0-9_-]{43}$' }).Count -gt 0) {
-      throw "Prepared QA credential scope did not match the approved existing accounts."
+    if ($credentialDocument.accounts.Count -ne ($plan.existing.Count + $plan.missingSuffixes.Count) -or @($credentialDocument.accounts | Where-Object { $approvedPhones -notcontains $_.phoneE164 -or $_.code -notmatch '^[A-Za-z0-9_-]{43}$' }).Count -gt 0) {
+      throw "Prepared QA credential scope did not match the approved accounts."
     }
     $originalCredentialBytes = [System.IO.File]::ReadAllBytes($mount.Source)
     Write-StoreBytesInPlace $mount.Source $credentialBytes

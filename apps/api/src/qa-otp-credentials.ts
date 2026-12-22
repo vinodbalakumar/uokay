@@ -33,19 +33,22 @@ export function parseQaOtpCredentials(text: string): QaOtpCredential[] {
   for (const value of accounts) {
     if (!value || typeof value !== "object") throw invalidConfiguration();
     const record = value as Record<string, unknown>;
-    const { phoneE164, userId, code } = record;
-    if (Object.keys(record).sort().join(",") !== "code,phoneE164,userId" ||
+    const { phoneE164, userId, code, enrollment } = record;
+    const isEnrollment = enrollment === true && userId === null;
+    if ((isEnrollment
+      ? Object.keys(record).sort().join(",") !== "code,enrollment,phoneE164,userId"
+      : Object.keys(record).sort().join(",") !== "code,phoneE164,userId" || typeof userId !== "string" || !USER_ID_PATTERN.test(userId)) ||
         typeof phoneE164 !== "string" || !E164_PATTERN.test(phoneE164) ||
-        typeof userId !== "string" || !USER_ID_PATTERN.test(userId) ||
         typeof code !== "string" || !SECRET_PATTERN.test(code) ||
         Buffer.from(code, "base64url").length !== 32 || Buffer.from(code, "base64url").toString("base64url") !== code ||
-        phones.has(phoneE164) || users.has(userId) || secrets.has(code)) {
+        phones.has(phoneE164) || (typeof userId === "string" && users.has(userId)) || secrets.has(code) ||
+        (enrollment !== undefined && enrollment !== true)) {
       throw invalidConfiguration();
     }
     phones.add(phoneE164);
-    users.add(userId);
+    if (typeof userId === "string") users.add(userId);
     secrets.add(code);
-    result.push({ phoneE164, userId, code });
+    result.push({ phoneE164, userId: typeof userId === "string" ? userId : null, code, ...(isEnrollment ? { enrollment: true as const } : {}) });
   }
   return result;
 }

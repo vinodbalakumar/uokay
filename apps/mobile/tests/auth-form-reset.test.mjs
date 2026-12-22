@@ -7,7 +7,7 @@ const login = readFileSync(new URL("../src/LoginScreen.tsx", import.meta.url), "
 
 test("new authentication and successful logout clear login fields and retain device region defaults", () => {
   const reset = app.split("const resetAuthForm = useCallback(() => {")[1].split("}, []);")[0];
-  for (const call of ['setPhone("");', 'setOtp("");', "setPending(null);", "setDevCode(null);", "setAgeOK(false);", "setTermsOK(false);", "setPrivacyOK(false);", "setRegionCode(getDeviceRegionCode());", 'setMessage("");', "setError(false);"]) {
+  for (const call of ['setPhone("");', 'setOtp("");', "setPending(null);", "setQaCredentialMode(false);", "setAgeOK(false);", "setTermsOK(false);", "setPrivacyOK(false);", "setRegionCode(getDeviceRegionCode());", 'setMessage("");', "setError(false);"]) {
     assert.ok(reset.includes(call), call);
   }
   assert.match(app, /await clearSession\(\);[\s\S]{0,180}resetAuthForm\(\);\s*setSession\(null\)/);
