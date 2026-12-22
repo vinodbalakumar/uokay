@@ -12,6 +12,9 @@ $checks = [Collections.Generic.List[string]]::new()
 $safe = Assert-QaPathWithinRoot -Path 'C:\uqqa\android-test\out' -Root 'C:\uqqa'
 if ($safe -cne 'C:\uqqa\android-test\out') { throw 'Path normalization failed.' }
 $checks.Add('QA path containment accepts an in-root path')
+$trimmed = Assert-QaPathWithinRoot -Path "C:\uqqa\android-test\out`r`n" -Root 'C:\uqqa'
+if ($trimmed -cne 'C:\uqqa\android-test\out') { throw 'Path containment did not normalize CRLF metadata.' }
+$checks.Add('QA path containment normalizes CRLF CMake cache paths')
 try { Assert-QaPathWithinRoot -Path 'C:\uqqa-escape\out' -Root 'C:\uqqa' | Out-Null; throw 'Path containment accepted a sibling escape.' } catch { if ($_.Exception.Message -eq 'Path containment accepted a sibling escape.') { throw } }
 $checks.Add('QA path containment rejects a sibling escape')
 
@@ -34,8 +37,12 @@ if (-not $wrongAbiRejected) { throw 'APK report accepted a mismatched ABI.' }
 $checks.Add('APK report rejects an ABI mismatch')
 
 $workflow = Get-Content (Join-Path $PSScriptRoot 'Invoke-AndroidQa.ps1') -Raw
-if ($workflow -notmatch 'CMAKE_SUPPRESS_REGENERATION=ON' -or $workflow -notmatch 'RERUN_CMAKE' -or $workflow -notmatch 'WipeOnlyUOkayAndroid10QA') { throw 'CMake recovery or explicit wipe guard is missing.' }
-$checks.Add('ARM64 CMake recovery and explicit wipe gate are present')
+if ($workflow -notmatch 'CMAKE_SUPPRESS_REGENERATION:\(BOOL\|UNINITIALIZED\)=ON' -or $workflow -notmatch 'RERUN_CMAKE' -or $workflow -notmatch "architecture -in @\('arm64-v8a','x86_64'\)" -or $workflow -notmatch 'WipeOnlyUOkayAndroid10QA') { throw 'Both-ABI CMake recovery or explicit wipe guard is missing.' }
+$checks.Add('both-ABI CMake recovery and explicit wipe gate are present')
+if (-not $workflow.Contains('$stageRoot = ''C:\t''') -or -not $workflow.Contains('Substring(0,6)')) { throw 'Short generated-code staging path is missing.' }
+$checks.Add('Android generated-code staging uses a short unique path')
+if (-not $workflow.Contains("arguments '-DCMAKE_OBJECT_PATH_MAX=225'")) { throw 'CMake object path cap is missing for Windows generated code.' }
+$checks.Add('generated CMake object paths are capped below Windows MAX_PATH')
 if ($workflow -match '(?im)(storePassword|keyPassword|BEGIN (RSA|EC|OPENSSH) PRIVATE KEY)') { throw 'Possible secret material found in workflow source.' }
 $checks.Add('workflow source has no embedded signing secrets')
 

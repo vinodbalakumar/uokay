@@ -18,9 +18,10 @@ $commit = $Matches[1]
 if ($commit -cne $ExpectedDevelopCommit) { throw "origin/develop is $commit, expected $ExpectedDevelopCommit; refusing to build." }
 
 $buildId = "android-$($commit.Substring(0,12))-$(Get-Date -Format yyyyMMdd-HHmmss)"
-$stage = "C:\uqqa\$buildId"
-New-Item -ItemType Directory -Force -Path 'C:\uqqa' | Out-Null
-$stage = Assert-QaPathWithinRoot -Path $stage -Root 'C:\uqqa'
+$stageRoot = 'C:\t'
+New-Item -ItemType Directory -Force -Path $stageRoot | Out-Null
+$stage = Join-Path $stageRoot ($commit.Substring(0,6))
+$stage = Assert-QaPathWithinRoot -Path $stage -Root $stageRoot
 if (Test-Path -LiteralPath $stage) { throw "Stage already exists: $stage" }
 & git -C $Repository worktree add --detach $stage $commit
 if ($LASTEXITCODE -ne 0) { throw 'Could not create clean detached worktree.' }
@@ -51,13 +52,26 @@ try {
     Copy-Item "$nativeTemplate\res\values\colors.xml", "$nativeTemplate\res\values\strings.xml", "$nativeTemplate\res\values\styles.xml" "$nativeApp\res\values" -Force
     if (-not (Test-Path 'android\app\src\main\java\com\uokay\app\MainActivity.kt')) { throw 'Generated MainActivity is missing at the app namespace path.' }
     $styles = Get-Content 'android\app\src\main\res\values\styles.xml' -Raw
-    if ($styles -notmatch 'splashScreenIconSize') { throw 'Generated splash theme lacks splashScreenIconSize; stopping before Gradle packaging.' }
+    if ($styles -notmatch 'windowSplashScreenAnimatedIcon' -or $styles -notmatch 'postSplashScreenTheme') { throw 'Generated splash theme is missing its Android 12 icon or post-splash theme; stopping before Gradle packaging.' }
+    $generatedAppGradle = Assert-QaPathWithinRoot -Path (Join-Path $stage 'apps\mobile\android\app\build.gradle') -Root $stage
+    @'
+
+android {
+  defaultConfig {
+    externalNativeBuild {
+      cmake {
+        arguments '-DCMAKE_OBJECT_PATH_MAX=225'
+      }
+    }
+  }
+}
+'@ | Add-Content -LiteralPath $generatedAppGradle -Encoding ascii
     Push-Location android
     try {
       & .\gradlew.bat --no-daemon generateCodegenArtifactsFromSchema
       if ($LASTEXITCODE -ne 0) { throw 'React Native codegen failed.' }
       foreach ($architecture in $Architectures) {
-        if ($architecture -eq 'arm64-v8a') {
+        if ($architecture -in @('arm64-v8a','x86_64')) {
           # Expo Modules Core's generated Ninja graph can keep rerunning CMake
           # on Windows even when generated source lists and inputs are stable.
           # Configure only the fresh staging graph, then suppress its automatic
@@ -65,7 +79,11 @@ try {
           $configureTask = ":expo-modules-core:configureCMakeRelWithDebInfo[$architecture]"
           & .\gradlew.bat --no-daemon $configureTask "-PreactNativeArchitectures=$architecture"
           if ($LASTEXITCODE -ne 0) { throw "Expo Modules Core CMake configure failed for $architecture." }
-          $cmakeRoots = @((Join-Path $stage 'apps\mobile\android'), (Join-Path $stage 'apps\mobile\node_modules\expo-modules-core\android'))
+          $cmakeRoots = @((Join-Path $stage 'apps\mobile\android'))
+          $pnpmModules = Assert-QaPathWithinRoot -Path (Join-Path $stage 'node_modules\.pnpm') -Root $stage
+          $corePackages = @(Get-ChildItem -LiteralPath $pnpmModules -Directory -Filter 'expo-modules-core@*' -ErrorAction SilentlyContinue)
+          if ($corePackages.Count -ne 1) { throw "Expected one locked Expo Modules Core package in pnpm store; found $($corePackages.Count)." }
+          $cmakeRoots += Join-Path $corePackages[0].FullName 'node_modules\expo-modules-core\android'
           $ninjaFiles = @()
           foreach ($root in $cmakeRoots) {
             $safeRoot = Assert-QaPathWithinRoot -Path $root -Root $stage
@@ -91,8 +109,8 @@ try {
           if ($LASTEXITCODE -ne 0) { throw 'Fresh Expo Modules Core CMake suppression configure failed.' }
           $cacheText = Get-Content -LiteralPath (Join-Path $coreCandidates[0].Build 'CMakeCache.txt') -Raw
           $manifestText = Get-Content -LiteralPath $coreCandidates[0].Ninja -Raw
-          if ($cacheText -notmatch 'CMAKE_SUPPRESS_REGENERATION:BOOL=ON' -or $manifestText -match '(?m)^build build\.ninja: RERUN_CMAKE') { throw 'CMake regeneration suppression did not update the generated Ninja graph.' }
-          Add-Content -LiteralPath (Join-Path $out 'release-note.txt') -Value "ARM64 CMake recovery: fresh generated Expo Modules Core graph under stage; CMAKE_SUPPRESS_REGENERATION=ON; verified no RERUN_CMAKE rule. No source or dependency changes."
+          if ($cacheText -notmatch 'CMAKE_SUPPRESS_REGENERATION:(BOOL|UNINITIALIZED)=ON' -or $manifestText -match '(?m)^build build\.ninja: RERUN_CMAKE') { throw 'CMake regeneration suppression did not update the generated Ninja graph.' }
+          Add-Content -LiteralPath (Join-Path $out 'release-note.txt') -Value "CMake recovery: fresh generated Expo Modules Core graph under stage; CMAKE_SUPPRESS_REGENERATION=ON; verified no RERUN_CMAKE rule. No source or dependency changes."
         }
         & .\gradlew.bat --no-daemon assembleRelease "-PreactNativeArchitectures=$architecture"
         if ($LASTEXITCODE -ne 0) { throw "Gradle release packaging failed for $architecture." }

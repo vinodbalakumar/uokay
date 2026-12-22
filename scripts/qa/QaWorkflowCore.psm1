@@ -2,7 +2,7 @@ Set-StrictMode -Version Latest
 
 function Assert-QaPathWithinRoot {
   param([Parameter(Mandatory)][string]$Path, [Parameter(Mandatory)][string]$Root)
-  $fullPath = [IO.Path]::GetFullPath($Path).TrimEnd('\')
+  $fullPath = [IO.Path]::GetFullPath($Path.Trim()).TrimEnd('\')
   $fullRoot = [IO.Path]::GetFullPath($Root).TrimEnd('\')
   if (-not $fullPath.StartsWith($fullRoot + '\', [StringComparison]::OrdinalIgnoreCase)) {
     throw "Path is outside its QA root: $fullPath"
