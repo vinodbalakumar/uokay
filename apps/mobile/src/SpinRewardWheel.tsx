@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef } from "react";
 import { Animated, Easing, StyleSheet, View, useWindowDimensions } from "react-native";
 import Svg, { Circle, Line, Path, Text as SvgText, TSpan } from "react-native-svg";
 import { colors } from "./theme";
+import { getWheelTargetRotation } from "./spin-wheel-target";
 
 export type SpinRewardWheelOption = { id?: string; credits: number; weightBasisPoints: number; displayName?: string; color?: string; sortOrder?: number };
 export type SpinWheelClaimResult = { id: string; rewardId?: string | null; credits: number };
@@ -36,11 +37,8 @@ export function SpinRewardWheel({ rewards, result, onAnimationComplete, maxSize 
       ? safeRewards.findIndex(reward => reward.id === result.rewardId)
       : safeRewards.findIndex(reward => reward.credits === result.credits);
     if (selectedIndex < 0) { onAnimationComplete(); return; }
-    const totalWeight = safeRewards.reduce((sum, reward) => sum + reward.weightBasisPoints, 0);
-    const before = safeRewards.slice(0, selectedIndex).reduce((sum, reward) => sum + reward.weightBasisPoints, 0);
-    const selected = safeRewards[selectedIndex];
-    const selectedCenter = ((before + selected.weightBasisPoints / 2) / totalWeight) * 360;
-    const finalOffset = (360 - selectedCenter % 360) % 360;
+    const finalOffset = getWheelTargetRotation(safeRewards, result.rewardId, result.credits);
+    if (finalOffset === null) { onAnimationComplete(); return; }
     rotation.setValue(0);
     const animation = Animated.timing(rotation, {
       toValue: 360 * 5 + finalOffset,
