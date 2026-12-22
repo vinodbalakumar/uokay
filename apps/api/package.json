@@ -13,6 +13,8 @@
     "test:integration": "node scripts/local-smoke.mjs",
     "test:favourite-notifications:integration": "tsx scripts/favourite-notifications-integration.ts",
     "geoip:update:dbip": "node scripts/update-dbip-city-lite.mjs",
+    "qa:accounts:maintenance": "tsx scripts/qa-account-maintenance.ts",
+    "qa:accounts:maintenance:integration": "tsx scripts/qa-account-maintenance.integration.ts",
     "test:watch": "jest --watch",
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate dev",
