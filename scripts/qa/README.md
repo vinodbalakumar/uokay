@@ -16,13 +16,17 @@ Pass `-Architectures arm64-v8a,x86_64` to request both artifacts. Builds run in 
 
 The ARM64 and x86_64 recoveries diagnosed Expo Modules Core's generated Ninja graphs repeatedly rerunning CMake even though generated source lists and source/dependency timestamps were stable. After locked codegen, the workflow runs the generated configure task for each requested ABI, locates its unique Expo Modules Core `build.ninja` and `CMakeCache.txt` under the new isolated worktree, reads the generated `CMAKE_HOME_DIRECTORY`, and reruns the SDK CMake executable on that exact source/build pair with `-DCMAKE_SUPPRESS_REGENERATION=ON`. It verifies the cache setting and absence of the `RERUN_CMAKE` rule before Gradle packaging. All paths are checked to stay under the fresh staging worktree. This changes generated CMake staging only; it does not edit app source, dependency files, or shared caches. Both final ARM64 and x86_64 QA packages passed signature, manifest, ABI, and approved API checks after this sequence.
 
-Run the artifact-backed workflow checks without rebuilding:
+Run the 10 artifact-backed workflow checks without rebuilding. Pass the retained APK paths and their independently recorded SHA-256 values; the test has no dependency on an archived build directory:
 
 ```powershell
-pwsh -File scripts/qa/Test-AndroidQaWorkflow.ps1 -ArtifactDirectory C:\Users\HP\uqp1860715958\b9de54a-android-qa
+pwsh -File scripts/qa/Test-AndroidQaWorkflow.ps1 `
+  -Arm64Apk <private-output-dir>\uokay-android-qa-arm64-v8a.apk `
+  -X86Apk <private-output-dir>\uokay-android-qa-x86_64.apk `
+  -ExpectedArm64Sha256 <64-character-sha256> `
+  -ExpectedX86Sha256 <64-character-sha256>
 ```
 
-These checks cover path containment, emulator targeting, signature/hash/manifest/ABI/API validation against recorded QA APKs, CMake recovery presence, and secret-free workflow source. They do not build or install an APK. The full build script remains a local QA workflow; run it only with the exact current `origin/develop` SHA.
+These checks cover path containment, emulator targeting, signature/hash/manifest/ABI/API validation against the selected QA APKs, CMake recovery presence, and secret-free workflow source. They do not build or install an APK. The full build script remains a local QA workflow; run it only with the exact current `origin/develop` SHA.
 
 Install and run the signed-out smoke on an already running `UOkayAndroid10QA` AVD (API 29):
 

@@ -1,5 +1,10 @@
 [CmdletBinding()]
-param([string]$ArtifactDirectory = 'C:\Users\HP\uqp1860715958\b9de54a-android-qa')
+param(
+  [Parameter(Mandatory = $true)][string]$Arm64Apk,
+  [Parameter(Mandatory = $true)][string]$X86Apk,
+  [Parameter(Mandatory = $true)][ValidatePattern('^[0-9a-fA-F]{64}$')][string]$ExpectedArm64Sha256,
+  [Parameter(Mandatory = $true)][ValidatePattern('^[0-9a-fA-F]{64}$')][string]$ExpectedX86Sha256
+)
 $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $PSScriptRoot 'QaWorkflowCore.psm1') -Force
 $sdk = if ($env:ANDROID_HOME) { $env:ANDROID_HOME } else { $env:LOCALAPPDATA + '\Android\Sdk' }
@@ -27,10 +32,10 @@ foreach ($rows in @(@('emulator-5556 device'), @('emulator-5554 device','emulato
 }
 $checks.Add('device guard accepts only the named QA emulator')
 
-$arm = Get-QaApkReport -Apk (Join-Path $ArtifactDirectory 'uokay-b9de54a-arm64-qa.apk') -Signer $signer -Aapt $aapt -Architecture arm64-v8a
-$x86 = Get-QaApkReport -Apk (Join-Path $ArtifactDirectory 'uokay-b9de54a-x86_64-qa.apk') -Signer $signer -Aapt $aapt -Architecture x86_64
-if ($arm.SHA256 -cne '082E58F0BAEF3633574F8880681C780CAFEC8829E55670EAE8347440C65F3A30' -or $x86.SHA256 -cne 'B23D8B7D059A6509BA83B79EEB03FD6DC827F09090DC28C37216B37F3A109525') { throw 'Existing signed artifacts do not match recorded evidence.' }
-$checks.Add('existing signed ARM64 and x86_64 APKs pass signature, API, manifest, ABI, and SHA checks')
+$arm = Get-QaApkReport -Apk $Arm64Apk -Signer $signer -Aapt $aapt -Architecture arm64-v8a
+$x86 = Get-QaApkReport -Apk $X86Apk -Signer $signer -Aapt $aapt -Architecture x86_64
+if ($arm.SHA256 -cne $ExpectedArm64Sha256.ToUpperInvariant() -or $x86.SHA256 -cne $ExpectedX86Sha256.ToUpperInvariant()) { throw 'Signed APK hash does not match the caller-supplied evidence.' }
+$checks.Add('caller-selected signed ARM64 and x86_64 APKs pass signature, API, manifest, ABI, and SHA checks')
 $wrongAbiRejected = $false
 try { Get-QaApkReport -Apk $arm.Path -Signer $signer -Aapt $aapt -Architecture x86_64 | Out-Null } catch { $wrongAbiRejected = $true }
 if (-not $wrongAbiRejected) { throw 'APK report accepted a mismatched ABI.' }
