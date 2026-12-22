@@ -21,3 +21,15 @@ Mobile source changes are limited to `apps/mobile/App.tsx`, `apps/mobile/src/Not
 - Mobile TypeScript typecheck and a new native build were not run; the isolated API-only candidate does not include mobile dependencies. Existing recorded mobile suite limitations remain in `recents-favourites-verification.md`.
 - No live migration, API deployment, external push, real call/media, or notification delivery while the app is backgrounded was attempted.
 - Do not push or deploy this candidate until the separate RTC worker result is reconciled.
+
+## Combined RTC integration handoff
+
+The RTC hardening commit `b8ad86564104ea1096b4e21192cf6a9efe5e5874` was integrated locally as `229f1ab952cf772011766f1239db289acf0e8287`. The safety-service overlap preserves the transaction row lock used by favourite notifications and defers LiveKit room cleanup until after the database transaction commits. The blocked-call test fixture now models that lock.
+
+- Combined focused API suites passed: 10 suites, 81 tests, covering RTC, calls, safety, notifications, presence, auth/session takeover, profile, and release notes.
+- Focused mobile tests passed: 5 tests covering favourite notification routing and native media cleanup. A frozen-lockfile, offline pnpm install and mobile TypeScript check also completed in this isolated worktree.
+- The candidate API image built successfully with the pinned Node 24, pnpm 11.25.0, and Prisma Client 7.10.1 toolchain. Image: `uokay-api-private-qa:candidate-rtc-229f1ab`; digest `sha256:3f47e67dc40c6eca1f017b117b8b44690e61f4b7e7a370e363101dfb0bf69c62`. The only source adjustment after this image build is a test-only mock correction; test files are excluded from the API image build context.
+- The RTC worker's isolated evidence records 120 signaling checks, including strict LiveKit replay rejection. No new schema migration is required for RTC; the sole migration in this candidate remains the additive favourite-notification migration.
+- `.env.example` retains `RTC_PROVIDER=local` and `LIVEKIT_CALL_ROOMS_EXPLICIT_ONLY=false`; runtime RTC provider/configuration was not changed. No live call, external push, APNs/FCM delivery, deployment, or shared database operation was attempted.
+
+Remote `origin/develop` remains `fd63c976d47ef5daeb94d0d6a5fc6a11e952ec7f` as of this handoff. This is a local QA candidate; push and API rollout are still pending review and coordination of a combined Android/iOS build.

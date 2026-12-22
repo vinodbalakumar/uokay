@@ -95,7 +95,7 @@ describe("call media grants and cleanup", () => {
 
   it("cleans up a blocked call only after the DB transaction returns", async () => {
     let committed = false;
-    const tx = { userBlock: { upsert: async () => ({}) }, userFavourite: { deleteMany: async () => ({ count: 1 }) }, callSession: { updateManyAndReturn: async () => [room] }, roomParticipant: { findMany: async () => [] } };
+    const tx = { $queryRaw: jest.fn(async () => []), userBlock: { upsert: async () => ({}) }, userFavourite: { deleteMany: async () => ({ count: 1 }) }, callSession: { updateManyAndReturn: async () => [room] }, roomParticipant: { findMany: async () => [] } };
     const svc = new SafetyService({
       user: { findFirst: async () => ({ id: receiverId }) },
       $transaction: async (operation: (transaction: typeof tx) => Promise<unknown>) => { const result = await operation(tx); committed = true; return result; },
