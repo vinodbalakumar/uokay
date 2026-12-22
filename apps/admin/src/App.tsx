@@ -2,6 +2,7 @@ import { FormEvent, Fragment, useEffect, useMemo, useState } from "react";
 import { AdminApiError, getAdminResource, getAdminUserDetails, getSpinClaims, getSpinRewardConfig, reviewCreatorApplication, reviewSafetyReport, signIn, updateAdminUserAccess, updatePublicRequestStatus, updateSpinRewardConfig, type AdminMemberFilters, type AdminSafetyReportStatus, type AdminSession, type ApiPayload, type PublicSupportStatus, type SpinClaim, type SpinClaimsPage, type SpinRewardConfig, type SpinRewardOption } from "./api";
 import { canViewAdminSection, type AdminSectionId } from "./access";
 import { getOverviewMetricCards } from "./overview-metrics";
+import { QaOtpAdminSection } from "./QaOtpAdminSection";
 
 type SectionId = AdminSectionId;
 type Section = { id: SectionId; label: string; icon: string; endpoint?: string; description: string };
@@ -18,6 +19,7 @@ const sections: Section[] = [
   { id: "audit", label: "Audit log", icon: "▤", endpoint: "/admin/audit-logs", description: "Review recorded administrator decisions." },
   { id: "contact", label: "Contact inquiries", icon: "✉", endpoint: "/admin/contact-inquiries", description: "Manage messages sent from the public UOkay website." },
   { id: "deletions", label: "Account deletion", icon: "⌫", endpoint: "/admin/account-deletion-requests", description: "Review public account deletion requests and verify identity before action." },
+  { id: "qa-codes", label: "QA sign-in codes", icon: "⌁", description: "Issue short-lived codes for approved development QA accounts." },
 ];
 
 function unwrapRows(payload: ApiPayload): Record<string, unknown>[] {
@@ -118,7 +120,7 @@ function AdminApp({ session, onSignOut }: { session: AdminSession; onSignOut: ()
   const [refreshRevision, setRefreshRevision] = useState(0);
   const [memberFilters, setMemberFilters] = useState<AdminMemberFilters>({});
   const role = session.admin?.role;
-  const visibleSections = sections.filter((section) => canViewAdminSection(role, section.id));
+  const visibleSections = sections.filter((section) => canViewAdminSection(role, section.id, session.admin?.canIssueQaOtpCodes));
   const activeSection = visibleSections.find((section) => section.id === active) ?? visibleSections[0] ?? sections[0]!;
   const visibleIds = new Set(visibleSections.map((section) => section.id));
   const rows = useMemo(() => payload ? unwrapRows(payload) : [], [payload]);
@@ -132,6 +134,8 @@ function AdminApp({ session, onSignOut }: { session: AdminSession; onSignOut: ()
     setPayload(null);
     const loadResource = active === "spin"
       ? getSpinRewardConfig(session.accessToken).then((config) => config as unknown as ApiPayload)
+      : active === "qa-codes"
+        ? Promise.resolve({ items: [] } as ApiPayload)
       : getAdminResource(activeSection.endpoint!, session.accessToken, resourcePage, active === "users" ? memberFilters : undefined);
     loadResource
       .then((data) => { if (alive) setPayload(data); })
@@ -168,7 +172,7 @@ function AdminApp({ session, onSignOut }: { session: AdminSession; onSignOut: ()
       </header>
       <div className="page-content">
         <div className="page-heading"><div><span className="eyebrow">UOKAY OPERATIONS</span><h1>{activeSection.label}</h1><p>{activeSection.description}</p></div><button className="button button-quiet" onClick={() => setRefreshRevision((value) => value + 1)} aria-label="Refresh section">↻ <span>Refresh</span></button></div>
-        {active === "overview" ? <Overview stats={stats} loading={loading} error={error} rows={rows} visibleIds={visibleIds} onNavigate={(id) => { if (!visibleIds.has(id)) return; setPage(1); setActive(id); }} /> : active === "spin" ? <SpinAdminSection config={loading || error ? null : record as unknown as SpinRewardConfig} configLoading={loading} configError={error} token={session.accessToken} page={page} refreshRevision={refreshRevision} onPage={setPage} onRefresh={() => setRefreshRevision((value) => value + 1)} onSignOut={onSignOut} /> : <DataSection section={activeSection} loading={loading} error={error} rows={rows} page={Number(record.page ?? page)} pageSize={Number(record.pageSize ?? 20)} total={Number(record.total ?? rows.length)} totals={isRecord(record.totals) ? record.totals : {}} onPage={setPage} token={session.accessToken} canReview={session.admin?.role === "ADMIN" || session.admin?.role === "MODERATOR"} canManageSupport={session.admin?.role === "ADMIN" || session.admin?.role === "SUPPORT"} memberFilters={memberFilters} onMemberFilters={(filters) => { setPage(1); setMemberFilters(filters); }} onRefresh={() => setRefreshRevision((value) => value + 1)} />}
+        {active === "overview" ? <Overview stats={stats} loading={loading} error={error} rows={rows} visibleIds={visibleIds} onNavigate={(id) => { if (!visibleIds.has(id)) return; setPage(1); setActive(id); }} /> : active === "spin" ? <SpinAdminSection config={loading || error ? null : record as unknown as SpinRewardConfig} configLoading={loading} configError={error} token={session.accessToken} page={page} refreshRevision={refreshRevision} onPage={setPage} onRefresh={() => setRefreshRevision((value) => value + 1)} onSignOut={onSignOut} /> : active === "qa-codes" ? <QaOtpAdminSection token={session.accessToken} onSignOut={onSignOut} /> : <DataSection section={activeSection} loading={loading} error={error} rows={rows} page={Number(record.page ?? page)} pageSize={Number(record.pageSize ?? 20)} total={Number(record.total ?? rows.length)} totals={isRecord(record.totals) ? record.totals : {}} onPage={setPage} token={session.accessToken} canReview={session.admin?.role === "ADMIN" || session.admin?.role === "MODERATOR"} canManageSupport={session.admin?.role === "ADMIN" || session.admin?.role === "SUPPORT"} memberFilters={memberFilters} onMemberFilters={(filters) => { setPage(1); setMemberFilters(filters); }} onRefresh={() => setRefreshRevision((value) => value + 1)} />}
         <footer className="page-footer"><span>UOkay · Let's Talk.</span><span>Data shown here comes from the secured admin API. Empty or unavailable data is never filled with sample values.</span></footer>
       </div>
     </main>

@@ -4,6 +4,7 @@ import { AdminRole } from "@prisma/client";
 import { configuration } from "./config.js";
 import { PrismaService } from "./prisma.service.js";
 import { hashPassword, verifyPassword } from "./security.js";
+import { canIssueQaOtpCodes } from "./qa-otp-admin-authorization.js";
 
 @Injectable()
 export class AdminAuthService implements OnModuleInit {
@@ -40,7 +41,7 @@ export class AdminAuthService implements OnModuleInit {
     }
   }
 
-  async login(emailInput: string, password: string, clientKey: string): Promise<{ accessToken: string; expiresIn: number; admin: { id: string; email: string; displayName: string; role: AdminRole } }> {
+  async login(emailInput: string, password: string, clientKey: string): Promise<{ accessToken: string; expiresIn: number; admin: { id: string; email: string; displayName: string; role: AdminRole; canIssueQaOtpCodes: boolean } }> {
     const key = `${clientKey}:${emailInput.trim().toLowerCase()}`;
     const now = Date.now();
     const recent = (this.attempts.get(key) ?? []).filter((at) => now - at < 10 * 60 * 1000);
@@ -64,7 +65,13 @@ export class AdminAuthService implements OnModuleInit {
     return {
       accessToken,
       expiresIn: 15 * 60,
-      admin: { id: admin.id, email: admin.email, displayName: admin.displayName, role: admin.role },
+      admin: {
+        id: admin.id,
+        email: admin.email,
+        displayName: admin.displayName,
+        role: admin.role,
+        canIssueQaOtpCodes: canIssueQaOtpCodes(admin.id, admin.role, configuration.qaOtpOwnerAdminId, configuration.nodeEnv),
+      },
     };
   }
 }

@@ -20,6 +20,13 @@ describe("admin section visibility", () => {
     expect(canViewAdminSection("ADMIN", "deletions")).toBe(true);
   });
 
+  it("shows QA code controls only to the configured owner admin", () => {
+    expect(canViewAdminSection("ADMIN", "qa-codes")).toBe(false);
+    expect(canViewAdminSection("ADMIN", "qa-codes", true)).toBe(true);
+    expect(canViewAdminSection("MODERATOR", "qa-codes", true)).toBe(false);
+    expect(canViewAdminSection("SUPPORT", "qa-codes", true)).toBe(false);
+  });
+
   it("limits support navigation to overview, member records, and public support", () => {
     expect(allSections.filter((section) => canViewAdminSection("SUPPORT", section))).toEqual(["overview", "users", "contact", "deletions"]);
   });

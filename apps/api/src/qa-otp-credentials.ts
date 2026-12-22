@@ -58,10 +58,15 @@ export async function readQaOtpCredential(
   phoneE164: string,
 ): Promise<QaOtpCredential | null> {
   if (!filePath) return null;
+  return (await readQaOtpCredentials(filePath)).find((account) => account.phoneE164 === phoneE164) ?? null;
+}
+
+export async function readQaOtpCredentials(filePath: string | null): Promise<QaOtpCredential[]> {
+  if (!filePath) return [];
   if (!isAbsolute(filePath)) throw invalidConfiguration();
   try {
     const text = await readFile(filePath, { encoding: "utf8" });
-    return parseQaOtpCredentials(text).find((account) => account.phoneE164 === phoneE164) ?? null;
+    return parseQaOtpCredentials(text);
   } catch {
     throw invalidConfiguration();
   }

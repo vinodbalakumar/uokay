@@ -47,6 +47,8 @@ import { MatrimonyEnabledGuard } from "./matrimony-enabled.guard.js";
 import { IpGeolocationService } from "./ip-geolocation.service.js";
 import { FavouritesController } from "./favourites.controller.js";
 import { FavouritesService } from "./favourites.service.js";
+import { QaOtpAdminController } from "./qa-otp-admin.controller.js";
+import { QaOtpAdminService } from "./qa-otp-admin.service.js";
 
 @Module({
   imports: [JwtModule.register({ secret: configuration.accessSecret })],
@@ -77,6 +79,7 @@ import { FavouritesService } from "./favourites.service.js";
     HealthController,
     ReleaseNotesController,
     AdminReleaseNotesController,
+    QaOtpAdminController,
   ],
   providers: [
     PrismaService,
@@ -102,6 +105,7 @@ import { FavouritesService } from "./favourites.service.js";
     MatrimonyEnabledGuard,
     IpGeolocationService,
     AdminAuthService,
+    QaOtpAdminService,
     UserAuthGuard,
     AdminAuthGuard,
   ],

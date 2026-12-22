@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { AdminApiError, getAdminResource, getAdminUserDetails, getSpinRewardConfig, reviewCreatorApplication, reviewSafetyReport, signIn, updateAdminUserAccess, updateSpinRewardConfig } from "./api";
+import { AdminApiError, getAdminResource, getAdminUserDetails, getQaOtpTargets, getSpinRewardConfig, issueQaOtpCode, reviewCreatorApplication, reviewSafetyReport, signIn, updateAdminUserAccess, updateSpinRewardConfig } from "./api";
 
 const jsonResponse = (body: unknown, status = 200) => new Response(JSON.stringify(body), {
   status,
@@ -14,7 +14,7 @@ afterEach(() => {
 describe("admin API client", () => {
   it("sends credentials and returns the API-issued admin session", async () => {
     const fetchMock = vi.fn().mockResolvedValue(jsonResponse({
-      data: { accessToken: "signed-token", expiresIn: 900, admin: { id: "admin-1", email: "ops@example.test", role: "ADMIN" } },
+      data: { accessToken: "signed-token", expiresIn: 900, admin: { id: "admin-1", email: "ops@example.test", role: "ADMIN", canIssueQaOtpCodes: true } },
     }));
     vi.stubGlobal("fetch", fetchMock);
 
@@ -27,6 +27,7 @@ describe("admin API client", () => {
     expect(JSON.parse(String(init.body))).toEqual({ email: "ops@example.test", password: "strong-password" });
     expect(session.accessToken).toBe("signed-token");
     expect(session.admin?.role).toBe("ADMIN");
+    expect(session.admin?.canIssueQaOtpCodes).toBe(true);
   });
 
   it("requests an authenticated page and unwraps list data", async () => {
@@ -72,6 +73,46 @@ describe("admin API client", () => {
       name: "AdminApiError",
       status: 502,
     });
+  });
+
+  it("loads only the three approved QA suffixes with no-store requests", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ data: { items: [
+      { suffix: "1680", available: true }, { suffix: "1681", available: true }, { suffix: "1682", available: false },
+    ] } }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await getQaOtpTargets("owner-token");
+
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe("http://localhost:8080/api/v1/admin/qa-otp/targets");
+    expect(init.cache).toBe("no-store");
+    expect(new Headers(init.headers).get("Authorization")).toBe("Bearer owner-token");
+    expect(result.map((target) => target.suffix)).toEqual(["1680", "1681", "1682"]);
+  });
+
+  it("posts an explicit one-time issue action without putting the code in the request URL", async () => {
+    const syntheticCode = String(Math.floor(Math.random() * 1_000_000)).padStart(6, "0");
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ data: {
+      suffix: "1680", code: syntheticCode, expiresAt: "2026-12-22T21:00:00.000Z",
+    } }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await issueQaOtpCode("1680", "owner-token");
+
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe("http://localhost:8080/api/v1/admin/qa-otp/1680/issue");
+    expect(init.method).toBe("POST");
+    expect(init.cache).toBe("no-store");
+    expect(init.body).toBeUndefined();
+    expect(new Headers(init.headers).get("Authorization")).toBe("Bearer owner-token");
+    expect(result).toEqual({ suffix: "1680", code: syntheticCode, expiresAt: "2026-12-22T21:00:00.000Z" });
+  });
+
+  it("rejects a malformed code response", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(jsonResponse({ data: {
+      suffix: "1680", code: "not-a-code", expiresAt: "2026-12-22T21:00:00.000Z",
+    } })));
+    await expect(issueQaOtpCode("1680", "owner-token")).rejects.toMatchObject<Partial<AdminApiError>>({ status: 502 });
   });
 
   it("records a creator review decision with the admin session", async () => {

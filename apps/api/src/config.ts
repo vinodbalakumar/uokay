@@ -23,6 +23,7 @@ export const configuration = {
       ? configuredSecret
       : randomBytes(48).toString("base64url"),
   qaOtpCredentialsFile: process.env.QA_OTP_CREDENTIALS_FILE?.trim() || null,
+  qaOtpOwnerAdminId: process.env.QA_OTP_OWNER_ADMIN_ID?.trim() || null,
   termsVersion: process.env.TERMS_VERSION?.trim() || "local-draft",
   privacyVersion: process.env.PRIVACY_VERSION?.trim() || "local-draft",
   adminEmail: process.env.ADMIN_EMAIL?.trim().toLowerCase(),

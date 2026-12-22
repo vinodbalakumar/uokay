@@ -5,7 +5,7 @@ const API_BASE = (import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8080/ap
 export type AdminSession = {
   accessToken: string;
   expiresIn?: number;
-  admin?: { id?: string; email?: string; displayName?: string; role?: string };
+  admin?: { id?: string; email?: string; displayName?: string; role?: string; canIssueQaOtpCodes?: boolean };
 };
 
 export type ApiPayload = Record<string, unknown> | unknown[];
@@ -41,6 +41,7 @@ async function request<T>(path: string, token?: string, init?: RequestInit): Pro
   try {
     response = await fetch(`${API_BASE}${path}`, {
       ...init,
+      cache: init?.cache ?? "no-store",
       headers: {
         Accept: "application/json",
         ...(init?.body ? { "Content-Type": "application/json" } : {}),
@@ -88,6 +89,35 @@ export async function getAdminResource(path: string, token: string, page?: numbe
   if (Array.isArray(body)) return body;
   if (body && typeof body === "object") return body as ApiPayload;
   return {};
+}
+
+export type QaOtpTarget = { suffix: "1680" | "1681" | "1682"; available: boolean };
+export type QaOtpIssue = { suffix: QaOtpTarget["suffix"]; code: string; expiresAt: string };
+
+function isQaOtpTarget(value: unknown): value is QaOtpTarget {
+  if (!value || typeof value !== "object" || !("suffix" in value) || !("available" in value)) return false;
+  return ["1680", "1681", "1682"].includes(String(value.suffix)) && typeof value.available === "boolean";
+}
+
+export async function getQaOtpTargets(token: string): Promise<QaOtpTarget[]> {
+  const result = unwrapData(await request<unknown>("/admin/qa-otp/targets", token));
+  if (!result || typeof result !== "object" || !("items" in result) || !Array.isArray(result.items)) {
+    throw new AdminApiError("The API returned invalid QA account availability.", 502);
+  }
+  const items: unknown[] = result.items;
+  if (items.length !== 3 || !items.every(isQaOtpTarget) || new Set(items.map((item) => item.suffix)).size !== 3) {
+    throw new AdminApiError("The API returned invalid QA account availability.", 502);
+  }
+  return items;
+}
+
+export async function issueQaOtpCode(suffix: QaOtpTarget["suffix"], token: string): Promise<QaOtpIssue> {
+  const result = unwrapData(await request<unknown>(`/admin/qa-otp/${suffix}/issue`, token, { method: "POST" }));
+  const valid = Boolean(result && typeof result === "object" && "suffix" in result && result.suffix === suffix &&
+    "code" in result && typeof result.code === "string" && /^\d{6}$/.test(result.code) &&
+    "expiresAt" in result && typeof result.expiresAt === "string" && Number.isFinite(Date.parse(result.expiresAt)));
+  if (!valid) throw new AdminApiError("The API returned an invalid temporary QA code.", 502);
+  return result as QaOtpIssue;
 }
 
 function unwrapData(payload: unknown): unknown {
