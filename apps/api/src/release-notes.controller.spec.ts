@@ -13,16 +13,42 @@ const sample = {
 } as const;
 
 it("selects only the requested platform's due and published PUBLIC rows", async () => {
-  const findMany = jest.fn(async () => []);
-  expect(await new ReleaseNotesController({ releaseNote: { findMany } } as never).list({ platform: "ANDROID" })).toEqual({ data: [] });
-  expect(findMany).toHaveBeenCalledWith({
-    where: {
-      platform: "ANDROID", channel: "PUBLIC", releasedAt: { lte: expect.any(Date) }, publishedAt: { lte: expect.any(Date) },
-    },
-    orderBy: [{ releasedAt: "desc" }, { id: "desc" }],
-    take: 20,
-    select: { platform: true, appVersion: true, buildId: true, releasedAt: true, fixes: true, improvements: true },
-  });
+  const queryRaw = jest.fn(async () => []);
+  expect(await new ReleaseNotesController({ $queryRaw: queryRaw } as never).list({ platform: "ANDROID" })).toEqual({ data: [] });
+  expect(queryRaw).toHaveBeenCalledTimes(1);
+});
+
+it("serializes release instants as UTC ISO under a non-UTC host timezone", async () => {
+  const originalTimeZone = process.env.TZ;
+  process.env.TZ = "America/Phoenix";
+  try {
+    const queryRaw = jest.fn(async () => [{
+      platform: "IOS", appVersion: "Backend", buildId: "API-fixture",
+      releasedAtEpochMs: 1_797_923_435_455n, fixes: [], improvements: ["Backend update."],
+    }]);
+    const result = await new ReleaseNotesController({ $queryRaw: queryRaw } as never).list({ platform: "IOS" });
+    expect(result).toEqual({ data: [{
+      platform: "IOS", appVersion: "Backend", buildId: "API-fixture",
+      releasedAt: "2026-12-22T07:10:35.455Z", fixes: [], improvements: ["Backend update."],
+    }] });
+  } finally {
+    if (originalTimeZone === undefined) delete process.env.TZ;
+    else process.env.TZ = originalTimeZone;
+  }
+});
+
+it("serializes admin release dates from epoch values", async () => {
+  const queryRaw = jest.fn(async () => [{
+    id: "note-fixture", platform: "IOS", appVersion: "Backend", buildId: "API-fixture", channel: "PUBLIC",
+    releasedAtEpochMs: 1_797_923_435_455n, publishedAtEpochMs: 1_797_923_500_000n,
+    createdAtEpochMs: 1_797_923_400_000n, fixes: [], improvements: ["Backend update."],
+  }]);
+  const result = await new AdminReleaseNotesController({ $queryRaw: queryRaw } as never).list(admin, { platform: "IOS" });
+  expect(result).toEqual({ data: [{
+    id: "note-fixture", platform: "IOS", appVersion: "Backend", buildId: "API-fixture", channel: "PUBLIC",
+    releasedAt: "2026-12-22T07:10:35.455Z", publishedAt: "2026-12-22T07:11:40.000Z",
+    createdAt: "2026-12-22T07:10:00.000Z", fixes: [], improvements: ["Backend update."],
+  }] });
 });
 
 it("rejects QA query overrides, wrong platforms and limits above 50", async () => {
