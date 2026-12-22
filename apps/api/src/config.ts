@@ -22,11 +22,9 @@ export const configuration = {
     configuredSecret && configuredSecret !== DEVELOPMENT_PLACEHOLDER
       ? configuredSecret
       : randomBytes(48).toString("base64url"),
-  localOtpCode: "123456",
+  qaOtpCredentialsFile: process.env.QA_OTP_CREDENTIALS_FILE?.trim() || null,
   termsVersion: process.env.TERMS_VERSION?.trim() || "local-draft",
   privacyVersion: process.env.PRIVACY_VERSION?.trim() || "local-draft",
-  exposeLocalOtpCode:
-    process.env.NODE_ENV === "development" && process.env.LOCAL_OTP_EXPOSE_CODE === "true",
   adminEmail: process.env.ADMIN_EMAIL?.trim().toLowerCase(),
   adminPassword: process.env.ADMIN_PASSWORD,
   adminDisplayName: process.env.ADMIN_DISPLAY_NAME?.trim() || "UOkay Development Admin",

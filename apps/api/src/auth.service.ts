@@ -4,6 +4,7 @@ import {
   ForbiddenException,
   Injectable,
   OnModuleInit,
+  ServiceUnavailableException,
   UnauthorizedException,
 } from "@nestjs/common";
 import { JwtService } from "@nestjs/jwt";
@@ -14,8 +15,9 @@ import { configuration } from "./config.js";
 import { PrismaService } from "./prisma.service.js";
 import { equalHex, hashOtp, hashOpaqueToken } from "./security.js";
 import { assertAccountCanSignIn, calculateAge, parseDateOnly, toAuthenticatedUserProfile } from "./users.js";
-import { normalizePhone, normalizeCountryCode } from "./phone.js";
+import { normalizePhone } from "./phone.js";
 import { LocalOtpRateLimiter } from "./auth-rate-limit.js";
+import { readQaOtpCredential } from "./qa-otp-credentials.js";
 import type { OtpRequestDto, OtpVerifyDto } from "./dto.js";
 
 @Injectable()
@@ -37,20 +39,32 @@ export class AuthService implements OnModuleInit {
       throw new BadRequestException({ code: "OTP_RATE_LIMITED", message: "Please wait before requesting another code." });
     }
 
+    const qaCredential = await this.qaCredentialFor(phoneE164);
+    if (!qaCredential) throw this.otpUnavailable();
+    const existing = await this.prisma.user.findUnique({ where: { phoneE164 }, select: { id: true, qaTestAccount: true } });
+    if (existing?.id !== qaCredential.userId || existing.qaTestAccount !== true) throw this.otpUnavailable();
+
     const salt = randomBytes(16).toString("hex");
-    const codeHash = await hashOtp(configuration.localOtpCode, salt);
+    const codeHash = await hashOtp(qaCredential.code, salt);
     const expiresAt = new Date(Date.now() + 5 * 60 * 1000);
     await this.prisma.otpChallenge.create({
       data: { id: randomUUID(), phoneE164, codeHash, salt, expiresAt },
     });
 
-    const result: OtpRequestResult = { delivery: "LOCAL_SIMULATION", expiresIn: 300 };
-    if (configuration.exposeLocalOtpCode) result.developmentCode = configuration.localOtpCode;
-    return result;
+    return { delivery: "QA_SIMULATION", expiresIn: 300 };
   }
 
   async verifyOtp(input: OtpVerifyDto, supportsSessionSwitch = false): Promise<OtpVerifyResult> {
     const phoneE164 = normalizePhone(input.countryCode, input.phoneNumber);
+    // The only configured adapter in this build is an explicit QA credential
+    // file. Six-digit codes from old local simulations are never accepted.
+    if (!/^[A-Za-z0-9_-]{43}$/.test(input.code)) {
+      throw new UnauthorizedException({ code: "OTP_INVALID", message: "The code is invalid or has expired." });
+    }
+    const qaCredential = await this.qaCredentialFor(phoneE164);
+    if (!qaCredential) {
+      throw new UnauthorizedException({ code: "OTP_INVALID", message: "The code is invalid or has expired." });
+    }
     const now = new Date();
     const challenge = await this.prisma.otpChallenge.findFirst({
       where: { phoneE164, consumedAt: null, expiresAt: { gt: now }, attempts: { lt: 5 } },
@@ -96,11 +110,14 @@ export class AuthService implements OnModuleInit {
       }
 
       const currentUser = await tx.user.findUnique({ where: { phoneE164 } });
+      if (!currentUser || currentUser.id !== qaCredential.userId || currentUser.qaTestAccount !== true) {
+        throw new UnauthorizedException({ code: "OTP_INVALID", message: "The code is invalid or has expired." });
+      }
       assertAccountCanSignIn(currentUser?.status);
 
-      const user = await tx.user.upsert({
-        where: { phoneE164 },
-        update: {
+      const user = await tx.user.update({
+        where: { id: currentUser.id },
+        data: {
           dateOfBirth: currentUser?.dateOfBirth ?? submittedBirthDate,
           lastSeenAt: now,
           ageSelfConfirmedAt: now,
@@ -108,17 +125,6 @@ export class AuthService implements OnModuleInit {
           acceptedTermsVersion: configuration.termsVersion,
           acceptedPrivacyAt: now,
           acceptedPrivacyVersion: configuration.privacyVersion,
-        },
-        create: {
-          phoneE164,
-          countryCode: normalizeCountryCode(input.countryCode),
-          dateOfBirth: submittedBirthDate,
-          ageSelfConfirmedAt: now,
-          acceptedTermsAt: now,
-          acceptedTermsVersion: configuration.termsVersion,
-          acceptedPrivacyAt: now,
-          acceptedPrivacyVersion: configuration.privacyVersion,
-          lastSeenAt: now,
         },
       });
       // Updating the account row serializes OTP takeovers against refresh and
@@ -157,6 +163,21 @@ export class AuthService implements OnModuleInit {
 
     if ("switchRequired" in outcome) return outcome;
     return this.makeSession(outcome.user, outcome.sessionId, outcome.refreshToken);
+  }
+
+  private async qaCredentialFor(phoneE164: string) {
+    if (configuration.nodeEnv !== "development" && configuration.nodeEnv !== "test") return null;
+    const credentialsFile = process.env.QA_OTP_CREDENTIALS_FILE?.trim() || configuration.qaOtpCredentialsFile;
+    if (!credentialsFile) return null;
+    try {
+      return await readQaOtpCredential(credentialsFile, phoneE164);
+    } catch {
+      throw this.otpUnavailable();
+    }
+  }
+
+  private otpUnavailable() {
+    return new ServiceUnavailableException({ code: "OTP_DELIVERY_UNAVAILABLE", message: "Sign-in codes are unavailable right now." });
   }
 
   async confirmSessionSwitch(confirmationToken: string): Promise<AuthSession> {

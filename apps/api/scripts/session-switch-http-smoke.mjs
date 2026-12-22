@@ -1,3 +1,5 @@
+throw new Error("This legacy session-switch smoke generated arbitrary accounts through a shared OTP. It is disabled until it can use a dedicated disposable database and pre-provisioned synthetic QA accounts.");
+
 import assert from "node:assert/strict";
 import { NestFactory } from "@nestjs/core";
 import { RequestMethod, ValidationPipe } from "@nestjs/common";
@@ -9,10 +11,6 @@ const databaseName = decodeURIComponent(databaseUrl.pathname.slice(1));
 if (!new Set(["localhost", "127.0.0.1", "::1", "[::1]"]).has(databaseUrl.hostname) || databaseName !== "uokay_session_switch_test") {
   throw new Error("Refusing the session-switch HTTP test outside the dedicated loopback synthetic database.");
 }
-if (process.env.NODE_ENV !== "development" || process.env.LOCAL_OTP_EXPOSE_CODE !== "true") {
-  throw new Error("The HTTP test requires the explicit local-only OTP simulation.");
-}
-
 async function startApi() {
   const app = await NestFactory.create(AppModule, { logger: false });
   app.setGlobalPrefix("api/v1", { exclude: [{ path: "health", method: RequestMethod.GET }] });
@@ -49,10 +47,10 @@ async function startOldSession(phoneNumber) {
       method: "POST",
       body: { countryCode: "+1", phoneNumber },
     });
-    assert.equal(requested.delivery, "LOCAL_SIMULATION");
+    assert.equal(requested.delivery, "QA_SIMULATION");
     const session = await call(server.base, "/auth/otp/verify", {
       method: "POST",
-      body: { countryCode: "+1", phoneNumber, code: requested.developmentCode, dateOfBirth: "1990-01-01", ageConfirmed: true, termsAccepted: true, privacyAccepted: true },
+      body: { countryCode: "+1", phoneNumber, code: "", dateOfBirth: "1990-01-01", ageConfirmed: true, termsAccepted: true, privacyAccepted: true },
     });
     assert.ok(session.accessToken && session.refreshToken, "first sign-in should create a session");
     return session;
@@ -66,7 +64,7 @@ async function requestSecondOtp(server, phoneNumber) {
     method: "POST",
     body: { countryCode: "+1", phoneNumber },
   });
-  return requested.developmentCode;
+  return "";
 }
 
 const syntheticSuffix = `${Date.now().toString().slice(-7)}${Math.floor(Math.random() * 1000).toString().padStart(3, "0")}`;

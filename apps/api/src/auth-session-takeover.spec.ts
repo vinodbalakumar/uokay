@@ -1,5 +1,6 @@
 import { jest } from "@jest/globals";
 import { hashOtp } from "./security.js";
+import { removeSyntheticQaCredentials, syntheticQaCode, syntheticQaUserId } from "./test-qa-otp.js";
 
 jest.unstable_mockModule("@nestjs/jwt", () => ({ JwtService: class {} }));
 const { AuthService } = await import("./auth.service.js");
@@ -7,7 +8,7 @@ const { UserAuthGuard } = await import("./user-auth.guard.js");
 
 const now = () => new Date();
 const user = {
-  id: "synthetic-user", phoneE164: "+12025550123", countryCode: "+1",
+  id: syntheticQaUserId, qaTestAccount: true, phoneE164: "+12025550123", countryCode: "+1",
   dateOfBirth: new Date("1990-01-01"), nickname: "Synthetic", avatarUrl: null,
   bio: null, languages: [], interests: [], status: "ACTIVE", lastSeenAt: now(),
   callAvailability: { audio: false, video: false },
@@ -40,7 +41,7 @@ function fixture() {
   };
   const tx:any = {
     otpChallenge:{async updateMany(){return {count:1};}},
-    user:{async findUnique(){return user;},async upsert(){return user;},async updateMany(){return {count:1};}},
+    user:{async findUnique(){return user;},async update(){return user;},async updateMany(){return {count:1};}},
     refreshSession,
     sessionSwitchChallenge:{
       async create({data}:any){const row={id:"switch-"+(++challengeNumber),consumedAt:null,...data};challenges.push(row);return row;},
@@ -50,14 +51,16 @@ function fixture() {
   };
   const prisma:any={
     user:tx.user,refreshSession,
-    otpChallenge:{async findFirst(){return {id:"otp-"+challengeNumber,salt,codeHash:await hashOtp("654321",salt)};},async update(){return {}; }},
+    otpChallenge:{async findFirst(){return {id:"otp-"+challengeNumber,salt,codeHash:await hashOtp(syntheticQaCode,salt)};},async update(){return {}; }},
     async $transaction(run:any){let release!:()=>void;const prior=transactionTail;transactionTail=new Promise<void>(resolve=>{release=resolve;});await prior;try{return await run(tx);}finally{release();}},
   };
   const jwt:any={async signAsync(claims:any){return claims.sid;},async verifyAsync(sid:string){return {sub:user.id,sid,typ:"user"};}};
   return {service:new AuthService(prisma,jwt),guard:new UserAuthGuard(jwt,prisma),sessions,challenges,active};
 }
-const input={countryCode:"+1",phoneNumber:"2025550123",code:"654321",ageConfirmed:true,termsAccepted:true,privacyAccepted:true} as const;
+const input={countryCode:"+1",phoneNumber:"2025550123",code:syntheticQaCode,ageConfirmed:true,termsAccepted:true,privacyAccepted:true} as const;
 const check=(guard:any,token:string)=>guard.canActivate({switchToHttp:()=>({getRequest:()=>({headers:{authorization:"Bearer "+token}})})} as never);
+
+afterAll(() => removeSyntheticQaCredentials());
 
 it("requires the versioned switch capability for old clients and preserves their old session",async()=>{
  const f=fixture();const old=await f.service.verifyOtp(input);if("switchRequired" in old)throw Error("unexpected switch");

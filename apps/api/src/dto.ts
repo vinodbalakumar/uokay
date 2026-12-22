@@ -12,7 +12,7 @@ export class OtpRequestDto {
 }
 
 export class OtpVerifyDto extends OtpRequestDto {
-  @IsString() @Matches(/^\d{6}$/)
+  @IsString() @Matches(/^(?:\d{6}|[A-Za-z0-9_-]{43})$/)
   code!: string;
 
   @IsOptional() @IsDateString({ strict: true }) @Matches(/^\d{4}-\d{2}-\d{2}$/)

@@ -1,3 +1,5 @@
+throw new Error("This legacy integration smoke provisions arbitrary users and relied on a shared OTP. It is disabled until it can use a dedicated disposable database and pre-provisioned synthetic QA accounts.");
+
 import dotenv from "dotenv";
 import { fileURLToPath } from "node:url";
 import pg from "pg";
@@ -47,7 +49,7 @@ async function createLocalUser(phoneNumber) {
     body: {
       countryCode: "+1",
       phoneNumber,
-      code: challenge?.developmentCode ?? "123456",
+      code: "",
       dateOfBirth: "1990-01-01",
       ageConfirmed: true,
       termsAccepted: true,
@@ -132,7 +134,7 @@ const ageGate = await request("/auth/otp/verify", {
   body: {
     countryCode: "+1",
     phoneNumber: underagePhone,
-    code: underageChallenge?.developmentCode ?? "123456",
+    code: "",
     dateOfBirth: underageBirthDate,
     ageConfirmed: true,
     termsAccepted: true,

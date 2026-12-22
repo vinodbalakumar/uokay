@@ -23,7 +23,7 @@
 | `VITE_API_BASE_URL` | Admin | API base URL | URL | No | local UOkay API | No | local | UI shows connection errors |
 | `MOBILE_API_URL` | API/docs | Mobile client API URL | URL | No | `http://localhost:8080` | No | local | Use LAN URL for physical device |
 | `EXPO_PUBLIC_API_URL` | Mobile | Public API base URL | URL | No | `http://localhost:8080` | No | local | Publicly bundled; never put secrets here |
-| `LOCAL_OTP_EXPOSE_CODE` | API | Allow local OTP display in local-only flows | boolean | No | `false` | No | local | Must be rejected outside development |
+| `QA_OTP_CREDENTIALS_FILE` | API | Path to separately provisioned per-account QA credentials | protected file path | No | unset | No | development/test only | Absent or invalid configuration makes OTP requests fail closed; credentials must be outside the repository and ACL-protected |
 | `PAYMENTS_MODE` | API | Select payment adapter | enum | Yes | `local` | No | local | Production mode disabled |
 | `RTC_PROVIDER` | API/mobile | Select RTC adapter | enum | Yes | `local` | No | local | `local` is simulation, not verified media calling |
 | `MATRIMONY_ENABLED` | API | Enable Matrimony endpoints | boolean | No | `false` | No | local only | Keep false until product approval; disabled routes return `FEATURE_DISABLED` |

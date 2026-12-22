@@ -87,6 +87,7 @@ function errorText(error: unknown) {
 function authRequestErrorText(error: unknown) {
   if (error instanceof ApiRequestError) {
     if (error.code === "OTP_RATE_LIMITED") return "Please wait a little before requesting another code.";
+    if (error.code === "OTP_DELIVERY_UNAVAILABLE") return "Sign-in codes are unavailable right now. Please try again later.";
     if (error.code === "SESSION_SWITCH_UPDATE_REQUIRED") return error.message;
     if (error.code === "PHONE_INVALID") return "Enter a valid mobile number for the selected country.";
     if (error.code === "NETWORK_UNAVAILABLE" || error.code === "API_NOT_CONFIGURED") return "We couldn’t connect. Check your connection and try again.";
@@ -372,7 +373,7 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
   const sessionRef = useRef(session);
   sessionRef.current = session;
   const [pending, setPending] = useState<PendingAuth | null>(null);
-  const [devCode, setDevCode] = useState<string | null>(null);
+  const [qaCredentialMode, setQaCredentialMode] = useState(false);
   const [phone, setPhone] = useState("");
   const [regionCode, setRegionCode] = useState(() => getDeviceRegionCode());
   const [legalDocument, setLegalDocument] = useState<LegalDocument | null>(null);
@@ -1104,7 +1105,7 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
     setBusy(true); setMessage(""); const next = { countryCode: parsed.countryCode, phoneNumber: parsed.e164 };
     try {
       const result = await requestOtp({ countryCode: next.countryCode, phoneNumber: next.phoneNumber });
-      setPending(next); setDevCode(result.developmentCode ?? null); setScreen("verify");
+      setPending(next); setQaCredentialMode(result.delivery === "QA_SIMULATION"); setScreen("verify");
     } catch (e) { notify(authRequestErrorText(e), true); } finally { otpRequestInFlight.current = false; setBusy(false); }
   };
 
@@ -1436,7 +1437,7 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
     setPhone("");
     setOtp("");
     setPending(null);
-    setDevCode(null);
+    setQaCredentialMode(false);
     setAgeOK(false);
     setTermsOK(false);
     setPrivacyOK(false);
@@ -1498,8 +1499,8 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
   />;
 
   const verify = <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}><ScrollView contentContainerStyle={[s.form, wide && { maxWidth: 550, alignSelf: "center" }]} keyboardShouldPersistTaps="handled">
-    <Pressable accessibilityRole="button" accessibilityLabel="Change number" onPress={() => { setOtp(""); setScreen("auth"); }} style={s.back}><Ionicons name="chevron-back" size={24} color={colors.textPrimary} /></Pressable><Brand /><Text style={s.eyebrow}>PHONE VERIFICATION</Text><Text style={s.title}>Enter the OTP received</Text><Text style={s.body}>Enter the 6-digit code sent to {pending?.phoneNumber}.</Text>
-    <Card><Field label="6-digit verification code" value={otp} onChangeText={value => setOtp(value.replace(/\D/g, "").slice(0, 6))} placeholder="Enter 6-digit code" keyboardType="numeric" />{devCode ? <Notice text={`Development code: ${devCode} · Local testing only. SMS delivery is simulated.`} /> : <Notice text="SMS delivery is a local simulation. The development code is configured by the API." />}{message ? <Notice text={message} error={error} /> : null}<Button label="Verify and continue" icon="checkmark" onPress={() => void verifyCode()} loading={busy} /></Card>
+    <Pressable accessibilityRole="button" accessibilityLabel="Change number" onPress={() => { setOtp(""); setScreen("auth"); }} style={s.back}><Ionicons name="chevron-back" size={24} color={colors.textPrimary} /></Pressable><Brand /><Text style={s.eyebrow}>PHONE VERIFICATION</Text><Text style={s.title}>{qaCredentialMode ? "Enter QA credential" : "Enter the OTP received"}</Text><Text style={s.body}>{qaCredentialMode ? "Enter the private QA credential supplied for this test account." : `Enter the 6-digit code sent to ${pending?.phoneNumber}.`}</Text>
+    <Card><Field label={qaCredentialMode ? "QA verification credential" : "6-digit verification code"} value={otp} onChangeText={value => setOtp(qaCredentialMode ? value.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 43) : value.replace(/\D/g, "").slice(0, 6))} placeholder={qaCredentialMode ? "Enter private QA credential" : "Enter 6-digit code"} keyboardType={qaCredentialMode ? "default" : "numeric"} />{qaCredentialMode ? <Notice text="QA-only credential. No code is sent or displayed by the API." /> : null}{message ? <Notice text={message} error={error} /> : null}<Button label="Verify and continue" icon="checkmark" onPress={() => void verifyCode()} loading={busy} /></Card>
   </ScrollView></KeyboardAvoidingView>;
 
   const onboarding = session ? <OnboardingFlow

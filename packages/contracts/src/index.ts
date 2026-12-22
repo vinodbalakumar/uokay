@@ -117,10 +117,8 @@ export interface OtpVerification extends OtpRequest {
 }
 
 export interface OtpRequestResult {
-  delivery: "LOCAL_SIMULATION";
+  delivery: "QA_SIMULATION";
   expiresIn: number;
-  /** Only emitted by the local development adapter. Never returned in production. */
-  developmentCode?: string;
 }
 
 export interface ProfileUpdate {

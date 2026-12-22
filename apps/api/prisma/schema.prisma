@@ -182,6 +182,7 @@ enum MatrimonyVerificationReviewStatus {
 
 model User {
   id                           String                        @id @default(uuid()) @db.Uuid
+  qaTestAccount                Boolean                       @default(false)
   phoneE164                    String                        @unique
   countryCode                  String                        @db.VarChar(4)
   dateOfBirth                  DateTime?                     @db.Date

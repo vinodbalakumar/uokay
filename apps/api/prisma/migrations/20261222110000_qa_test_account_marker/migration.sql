@@ -1,0 +1,2 @@
+ALTER TABLE "users"
+ADD COLUMN "qa_test_account" BOOLEAN NOT NULL DEFAULT FALSE;

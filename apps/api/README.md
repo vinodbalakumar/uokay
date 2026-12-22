@@ -27,9 +27,10 @@ The API listens on `http://localhost:8080`; health is at `/health` and OpenAPI U
 
 ## Authentication behavior
 
-- OTP is a local simulation. Its fixed test code is `123456`; no SMS is sent. The API returns it only when `NODE_ENV=development` and `LOCAL_OTP_EXPOSE_CODE=true`.
-- The response has `delivery: "LOCAL_SIMULATION"`. It includes `developmentCode` only when `NODE_ENV=development` and `LOCAL_OTP_EXPOSE_CODE=true`.
-- OTP expires after five minutes, is single-use, and is limited to four requests per phone in 15 minutes plus a 30-second resend delay. Rate state is process-local, so this is not a distributed production limiter.
+- No SMS delivery provider is implemented. OTP requests fail closed with `OTP_DELIVERY_UNAVAILABLE` unless an owner explicitly supplies a protected `QA_OTP_CREDENTIALS_FILE` for `NODE_ENV=development`.
+- A QA credentials file may contain at most 20 entries, each binding one existing QA phone number and exact user ID to a distinct 32-byte random Base64URL credential. The database user must also have `qaTestAccount=true`; new accounts and ordinary accounts are refused. The credential is never returned by the API. Keep this file outside the repository, readable only by the API service identity, and provision it through an approved secret-handling process; never put codes in `.env`, command arguments, logs, or chat.
+- QA credentials are accepted by the mobile QA form only when the API returns `QA_SIMULATION`; normal OTP remains six digits. The legacy broad integration scripts that create random users from a shared code are disabled and need synthetic fixtures before they can be used again.
+- A QA challenge expires after five minutes, is single-use, and permits at most five guesses. Requests retain the local limiter of four per phone in 15 minutes plus a 30-second resend delay. Limiter state is process-local, so it is not suitable as a distributed production limiter.
 - Age is checked on the server using UTC calendar dates. The exact date of birth and phone number are never returned in user profile DTOs.
 - Access tokens last 15 minutes. Refresh tokens are random opaque values, stored only as HMAC hashes, rotate on use, and can be revoked by logout. Each API request confirms the session remains active.
 - Development access-token signing keys are process-random when `JWT_ACCESS_SECRET` is missing or left at the example placeholder; tokens then become invalid after an API restart.
