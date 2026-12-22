@@ -22,7 +22,7 @@ export class UserAuthGuard implements CanActivate {
       if (session?.userId === claims.sub && session.revokedReason === "SESSION_SWITCH") {
         throw new UnauthorizedException({ code: "SESSION_REPLACED", message: "Your UOkay account was signed in on another device. You’ve been signed out here." });
       }
-      if (!session || session.userId !== claims.sub || session.revokedAt || session.expiresAt <= new Date()) throw new Error("Session is no longer active");
+      if (!session || session.userId !== claims.sub || session.revokedAt || (session.expiresAt !== null && session.expiresAt <= new Date())) throw new Error("Session is no longer active");
       const staleBefore = new Date(Date.now() - 60_000);
       await this.prisma.user.updateMany({
         where: { id: claims.sub, status: "ACTIVE", OR: [{ lastSeenAt: null }, { lastSeenAt: { lt: staleBefore } }] },

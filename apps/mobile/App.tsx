@@ -52,7 +52,7 @@ import { UOkayLogo } from "./src/UOkayLogo";
 import { LiveMediaCall } from "./src/LiveMediaCall";
 import { DEFAULT_LANGUAGE_PREFERENCES, UI_LANGUAGE_OPTIONS, CONVERSATION_LANGUAGE_OPTIONS, getSettingsCopy, mergeConversationLanguage, type LanguagePreferences, type UiLanguage } from "./src/language-preferences";
 import { loadLanguagePreferences, saveLanguagePreferences } from "./src/language-preference-storage";
-import { acceptCall, acceptFriendRequest, ApiRequestError, blockUser, cancelCall, claimSpinReward, clearSession, confirmSessionSwitch, consumeSessionReplacedNotice, createConversation, createFriendRequest, createLiveRoom, disconnectPresence, endCall, endLiveRoom, getBlockedAccounts, getCall, getCallHistory, getCurrentCall, getConversationMessages, getConversations, getCreatorApplication, getCreatorDiscovery, getDemoWallet, getFriends, getLiveRoom, getLiveRooms, getNotifications, getOnboardingStatus, getRecommended, getSpinHistory, getSpinStatus, joinLiveRoom, leaveLiveRoom, markAllNotificationsRead as markAllNotificationsReadApi, markNotificationRead, promoteLiveRoomSpeaker, refreshPresence, removeFriendRequest, requestOtp, restoreSession, sendConversationMessage, startDirectCall, startMatch, submitReport, subscribeSessionInvalidated, unblockUser, updateProfile, verifyOtp } from "./src/services/api";
+import { acceptCall, acceptFriendRequest, ApiRequestError, blockUser, cancelCall, claimSpinReward, clearSession, confirmSessionSwitch, consumeSessionReplacedNotice, createConversation, createFriendRequest, createLiveRoom, disconnectPresence, endCall, endLiveRoom, getBlockedAccounts, getCall, getCallHistory, getCurrentCall, getConversationMessages, getConversations, getCreatorApplication, getCreatorDiscovery, getDemoWallet, getFriends, getLiveRoom, getLiveRooms, getNotifications, getOnboardingStatus, getRecommended, getSpinHistory, getSpinStatus, joinLiveRoom, leaveLiveRoom, markAllNotificationsRead as markAllNotificationsReadApi, markNotificationRead, promoteLiveRoomSpeaker, refreshPresence, revalidateSession, removeFriendRequest, requestOtp, restoreSession, sendConversationMessage, startDirectCall, startMatch, submitReport, subscribeSessionInvalidated, unblockUser, updateProfile, verifyOtp } from "./src/services/api";
 import { colors, radius, roomCategorySurfaces } from "./src/theme";
 import { needsProfileOnboarding } from "./src/onboarding";
 import { scheduleSplashCompletion } from "./src/splash-layout";
@@ -514,6 +514,7 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
       setAppIsForeground(foreground);
       if (!session) return;
       if (foreground) {
+        void revalidateSession().catch(() => undefined);
         void reconcileCurrentCall(session);
       } else {
         const hasActiveCall = callRef.current && ["QUEUED", "RINGING", "ACTIVE"].includes(callRef.current.status);

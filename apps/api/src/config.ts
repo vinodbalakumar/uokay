@@ -12,7 +12,6 @@ export const configuration = {
   nodeEnv: process.env.NODE_ENV ?? "development",
   port: Number.parseInt(process.env.API_PORT ?? "8080", 10),
   accessTokenTtlSeconds: 15 * 60,
-  refreshTokenTtlSeconds: Number.parseInt(process.env.JWT_REFRESH_TTL_SECONDS ?? `${30 * 24 * 60 * 60}`, 10),
   accessSecret:
     configuredSecret && configuredSecret !== DEVELOPMENT_PLACEHOLDER
       ? configuredSecret
@@ -41,10 +40,6 @@ export function assertDevelopmentOnlyConfiguration(): void {
 
   if (!Number.isInteger(configuration.port) || configuration.port < 1 || configuration.port > 65535) {
     throw new Error("API_PORT must be a valid TCP port.");
-  }
-
-  if (!Number.isInteger(configuration.refreshTokenTtlSeconds) || configuration.refreshTokenTtlSeconds < 60) {
-    throw new Error("JWT_REFRESH_TTL_SECONDS must be an integer of at least 60 seconds.");
   }
 
   if (configuredSecret && configuredSecret !== DEVELOPMENT_PLACEHOLDER && configuredSecret.length < 32) {

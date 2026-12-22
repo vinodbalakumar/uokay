@@ -125,7 +125,7 @@ export class AuthService implements OnModuleInit {
       // logout operations for this account. Keep this inside the same transaction.
       await tx.user.updateMany({ where: { id: user.id }, data: { lastSeenAt: now } });
       const activeSessions = await tx.refreshSession.findMany({
-        where: { userId: user.id, revokedAt: null, expiresAt: { gt: now } },
+        where: { userId: user.id, revokedAt: null, OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] },
         orderBy: [{ createdAt: "desc" }, { id: "desc" }],
         take: 2,
         select: { id: true },
@@ -150,7 +150,6 @@ export class AuthService implements OnModuleInit {
         data: {
           userId: user.id,
           tokenHash: hashOpaqueToken(refreshToken),
-          expiresAt: new Date(now.getTime() + configuration.refreshTokenTtlSeconds * 1000),
         },
       });
       return { user, sessionId: refreshSession.id, refreshToken };
@@ -175,7 +174,7 @@ export class AuthService implements OnModuleInit {
       // and a second switch confirmation for the same account.
       await tx.user.updateMany({ where: { id: challenge.userId }, data: { lastSeenAt: now } });
       const active = await tx.refreshSession.findMany({
-        where: { userId: challenge.userId, revokedAt: null, expiresAt: { gt: now } },
+        where: { userId: challenge.userId, revokedAt: null, OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] },
         take: 2,
         select: { id: true },
       });
@@ -189,14 +188,13 @@ export class AuthService implements OnModuleInit {
       });
       if (consumed.count !== 1) throw new UnauthorizedException({ code: "SESSION_SWITCH_INVALID", message: "This sign-in confirmation was already used." });
       const revoked = await tx.refreshSession.updateMany({
-        where: { id: challenge.observedSessionId, userId: challenge.userId, revokedAt: null, expiresAt: { gt: now } },
+        where: { id: challenge.observedSessionId, userId: challenge.userId, revokedAt: null, OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] },
         data: { revokedAt: now, revokedReason: "SESSION_SWITCH" },
       });
       if (revoked.count !== 1) throw new UnauthorizedException({ code: "SESSION_SWITCH_STALE", message: "The other sign-in changed. Verify your code again." });
       const created = await tx.refreshSession.create({ data: {
         userId: challenge.userId,
         tokenHash: hashOpaqueToken(refreshToken),
-        expiresAt: new Date(now.getTime() + configuration.refreshTokenTtlSeconds * 1000),
       } });
       return { user, sessionId: created.id };
     });
@@ -210,7 +208,7 @@ export class AuthService implements OnModuleInit {
     if (existing?.revokedReason === "SESSION_SWITCH") {
       throw new UnauthorizedException({ code: "SESSION_REPLACED", message: "Your UOkay account was signed in on another device. You’ve been signed out here." });
     }
-    if (!existing || existing.revokedAt || existing.expiresAt <= now || existing.user.status !== "ACTIVE") {
+    if (!existing || existing.revokedAt || (existing.expiresAt !== null && existing.expiresAt <= now) || existing.user.status !== "ACTIVE") {
       throw new UnauthorizedException({ code: "REFRESH_INVALID", message: "Your session expired. Sign in again." });
     }
 
@@ -218,7 +216,7 @@ export class AuthService implements OnModuleInit {
     const nextSession = await this.prisma.$transaction(async (tx) => {
       await tx.user.updateMany({ where: { id: existing.userId }, data: { lastSeenAt: now } });
       const revoked = await tx.refreshSession.updateMany({
-        where: { id: existing.id, userId: existing.userId, revokedAt: null, expiresAt: { gt: now } },
+        where: { id: existing.id, userId: existing.userId, revokedAt: null, OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] },
         data: { revokedAt: now, revokedReason: "REFRESH_ROTATED" },
       });
       if (revoked.count !== 1) {
@@ -228,7 +226,6 @@ export class AuthService implements OnModuleInit {
         data: {
           userId: existing.userId,
           tokenHash: hashOpaqueToken(nextRefreshToken),
-          expiresAt: new Date(now.getTime() + configuration.refreshTokenTtlSeconds * 1000),
         },
       });
       return created;

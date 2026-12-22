@@ -20,10 +20,12 @@ function fixture() {
   let challengeNumber = 0;
   let sessionNumber = 0;
   let transactionTail = Promise.resolve();
-  const active = () => sessions.filter(s => !s.revokedAt && s.expiresAt > now());
+  const active = () => sessions.filter(s => !s.revokedAt && (s.expiresAt === null || s.expiresAt > now()));
+  const unexpired = (s:any, where:any) => !where.OR || where.OR.some((condition:any) =>
+    condition.expiresAt === null ? s.expiresAt === null : Boolean(condition.expiresAt?.gt && s.expiresAt && s.expiresAt > condition.expiresAt.gt));
   const refreshSession = {
     async findMany({ where }: any) {
-      return sessions.filter(s => s.userId === where.userId && s.revokedAt === where.revokedAt && s.expiresAt > where.expiresAt.gt)
+      return sessions.filter(s => s.userId === where.userId && s.revokedAt === where.revokedAt && unexpired(s,where))
         .sort((a,b) => b.createdAt.getTime()-a.createdAt.getTime()).slice(0,2).map(s=>({id:s.id}));
     },
     async findUnique({ where }: any) {
@@ -31,10 +33,10 @@ function fixture() {
       return found ? {...found,user} : null;
     },
     async updateMany({where,data}:any) {
-      const found=sessions.filter(s=>(!where.id||s.id===where.id)&&s.userId===where.userId&&s.revokedAt===where.revokedAt&&(!where.expiresAt||s.expiresAt>where.expiresAt.gt));
+      const found=sessions.filter(s=>(!where.id||s.id===where.id)&&s.userId===where.userId&&s.revokedAt===where.revokedAt&&unexpired(s,where));
       found.forEach(s=>Object.assign(s,data));return {count:found.length};
     },
-    async create({data}:any) {const row={id:"session-"+(++sessionNumber),createdAt:now(),revokedAt:null,revokedReason:null,...data};sessions.push(row);return row;},
+    async create({data}:any) {const row={id:"session-"+(++sessionNumber),createdAt:now(),expiresAt:null,revokedAt:null,revokedReason:null,...data};sessions.push(row);return row;},
   };
   const tx:any = {
     otpChallenge:{async updateMany(){return {count:1};}},
@@ -70,6 +72,27 @@ it("rejects a bad OTP before session switching and leaves the incumbent session 
  await expect(f.service.verifyOtp({...input,code:"000000"},true)).rejects.toMatchObject({response:{code:"OTP_INVALID"}});
  expect(f.active().map(s=>s.id)).toEqual([f.sessions[0].id]);
  await expect(check(f.guard,old.accessToken)).resolves.toBe(true);
+});
+
+it("keeps a rotating refresh session valid beyond the former 30-day lifetime",async()=>{
+ const f=fixture();const initial=await f.service.verifyOtp(input);if("switchRequired" in initial)throw Error("unexpected switch");
+ expect(f.sessions[0].expiresAt).toBeNull();
+ jest.useFakeTimers().setSystemTime(new Date(Date.now()+45*24*60*60*1000));
+ try {
+   const renewed=await f.service.refresh(initial.refreshToken);
+   expect(renewed.refreshToken).not.toBe(initial.refreshToken);
+   expect(f.active()).toHaveLength(1);
+   expect(f.active()[0].expiresAt).toBeNull();
+   await expect(check(f.guard,renewed.accessToken)).resolves.toBe(true);
+ } finally { jest.useRealTimers(); }
+});
+
+it("serializes concurrent refresh attempts and rejects reuse of the rotated credential",async()=>{
+ const f=fixture();const initial=await f.service.verifyOtp(input);if("switchRequired" in initial)throw Error("unexpected switch");
+ const results=await Promise.allSettled([f.service.refresh(initial.refreshToken),f.service.refresh(initial.refreshToken)]);
+ expect(results.filter(x=>x.status==="fulfilled")).toHaveLength(1);
+ expect(results.filter(x=>x.status==="rejected")).toHaveLength(1);
+ expect(f.active()).toHaveLength(1);
 });
 
 it("keeps the old session until Switch, then atomically replaces it and rejects replay",async()=>{

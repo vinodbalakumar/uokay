@@ -60,8 +60,10 @@ import { resolveApiOrigins } from "../api-origin";
 import { releaseNotesPath, type ReleaseNote, type ReleaseNotePlatform } from "../release-notes";
 import { buildRecommendedPageQuery, buildRecommendedQuery, type RecommendedFilters } from "../discovery-filters";
 import { buildRoomFilterQuery } from "../room-filters";
-import { createSessionGeneration, handleRefreshFailure } from "../session-generation";
+import { createSessionGeneration, createSingleFlight, handleRefreshFailure } from "../session-generation";
 import { afterSessionSwitchProtocol, SessionSwitchCapabilityUnavailableError, SessionSwitchUnsupportedError, type SessionSwitchCapabilities } from "../session-switch-compat";
+import { currentInstallationId } from "../installation-identity-platform";
+import { installationSessionDecision } from "../session-install-binding";
 
 const configuredApiPort = Number.parseInt(process.env.EXPO_PUBLIC_API_PORT ?? "8080", 10);
 const API_ORIGINS = resolveApiOrigins({
@@ -74,6 +76,7 @@ const API_ORIGINS = resolveApiOrigins({
 const ACCESS_TOKEN_KEY = "uokay.access-token";
 const REFRESH_TOKEN_KEY = "uokay.refresh-token";
 const SESSION_REPLACED_NOTICE_KEY = "uokay.session-replaced-notice";
+const SESSION_INSTALLATION_ID_KEY = "uokay.session-installation-id";
 
 let memorySession: AuthSession | null = null;
 const sessionGeneration = createSessionGeneration();
@@ -83,9 +86,11 @@ const sessionInvalidationListeners = new Set<() => void>();
 function persistSession(session: AuthSession, generation: number) {
   const write = sessionStorageQueue.then(async () => {
     if (!sessionGeneration.isCurrent(generation)) return;
+    const installationId = await currentInstallationId();
     await Promise.all([
       SecureStore.setItemAsync(ACCESS_TOKEN_KEY, session.accessToken),
       SecureStore.setItemAsync(REFRESH_TOKEN_KEY, session.refreshToken),
+      SecureStore.setItemAsync(SESSION_INSTALLATION_ID_KEY, installationId),
     ]);
   });
   sessionStorageQueue = write.catch(() => undefined);
@@ -110,7 +115,7 @@ function notifySessionInvalidated() {
   for (const listener of sessionInvalidationListeners) listener();
 }
 
-let refreshInFlight: Promise<AuthSession | null> | null = null;
+const refreshFlight = createSingleFlight<AuthSession | null>();
 let presenceRequestQueue: Promise<unknown> = Promise.resolve();
 
 function enqueuePresenceRequest<T>(operation: () => Promise<T>): Promise<T> {
@@ -220,9 +225,8 @@ async function fetchResponse(path: string, init: RequestInit, token?: string): P
 }
 
 async function refreshSavedSession(signal?: AbortSignal): Promise<AuthSession | null> {
-  if (refreshInFlight) return refreshInFlight;
-  const generation = sessionGeneration.capture();
-  refreshInFlight = (async () => {
+  return refreshFlight.run(async () => {
+    const generation = sessionGeneration.capture();
     const refreshToken = memorySession?.refreshToken ?? await SecureStore.getItemAsync(REFRESH_TOKEN_KEY);
     if (!refreshToken || !sessionGeneration.isCurrent(generation)) return null;
     try {
@@ -248,11 +252,8 @@ async function refreshSavedSession(signal?: AbortSignal): Promise<AuthSession | 
         });
       }
       return null;
-    } finally {
-      if (sessionGeneration.isCurrent(generation)) refreshInFlight = null;
     }
-  })();
-  return refreshInFlight;
+  });
 }
 
 async function request<T>(path: string, init: RequestInit = {}, token?: string): Promise<T> {
@@ -334,11 +335,19 @@ export async function consumeSessionReplacedNotice(): Promise<string | null> {
 export async function restoreSession(signal?: AbortSignal): Promise<AuthSession | null> {
   if (memorySession) return memorySession;
   const generation = sessionGeneration.capture();
+  const installationId = await currentInstallationId();
+  const storedInstallationId = await SecureStore.getItemAsync(SESSION_INSTALLATION_ID_KEY);
+  const installationDecision = installationSessionDecision(storedInstallationId, installationId);
+  if (installationDecision === "clear") {
+    await clearSession();
+    return null;
+  }
   const [accessToken, refreshToken] = await Promise.all([
     SecureStore.getItemAsync(ACCESS_TOKEN_KEY),
     SecureStore.getItemAsync(REFRESH_TOKEN_KEY),
   ]);
   if (!accessToken || !refreshToken || !sessionGeneration.isCurrent(generation)) return null;
+  if (installationDecision === "bind-current-install") await SecureStore.setItemAsync(SESSION_INSTALLATION_ID_KEY, installationId);
 
   try {
     const user = await request<AuthenticatedUserProfile>(API_ROUTES.me, { signal }, accessToken);
@@ -359,9 +368,14 @@ export async function restoreSession(signal?: AbortSignal): Promise<AuthSession 
   return refreshSavedSession(signal);
 }
 
+export async function revalidateSession(): Promise<void> {
+  if (!memorySession) return;
+  await request(API_ROUTES.me, {}, memorySession.accessToken);
+}
+
 export async function clearSession({ preserveReplacementNotice = false }: { preserveReplacementNotice?: boolean } = {}) {
   sessionGeneration.end();
-  refreshInFlight = null;
+  refreshFlight.clear();
   const current = memorySession;
   memorySession = null;
   if (current) {
@@ -373,6 +387,7 @@ export async function clearSession({ preserveReplacementNotice = false }: { pres
   const removal = sessionStorageQueue.then(() => Promise.all([
     SecureStore.deleteItemAsync(ACCESS_TOKEN_KEY),
     SecureStore.deleteItemAsync(REFRESH_TOKEN_KEY),
+    SecureStore.deleteItemAsync(SESSION_INSTALLATION_ID_KEY),
     ...(preserveReplacementNotice ? [] : [SecureStore.deleteItemAsync(SESSION_REPLACED_NOTICE_KEY)]),
   ])).then(() => undefined);
   sessionStorageQueue = removal.catch(() => undefined);

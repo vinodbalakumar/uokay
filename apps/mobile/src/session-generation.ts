@@ -7,6 +7,23 @@ export function createSessionGeneration() {
   };
 }
 
+export function createSingleFlight<T>() {
+  let pending: Promise<T> | null = null;
+  return {
+    run(operation: () => Promise<T>): Promise<T> {
+      if (pending) return pending;
+      const current = Promise.resolve().then(operation);
+      pending = current;
+      void current.then(
+        () => { if (pending === current) pending = null; },
+        () => { if (pending === current) pending = null; },
+      );
+      return current;
+    },
+    clear() { pending = null; },
+  };
+}
+
 export async function handleRefreshFailure(
   gate: ReturnType<typeof createSessionGeneration>,
   generation: number,
