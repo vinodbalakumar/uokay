@@ -30,6 +30,8 @@ export const configuration = {
   adminDisplayName: process.env.ADMIN_DISPLAY_NAME?.trim() || "UOkay Development Admin",
   rtcProvider: process.env.RTC_PROVIDER?.trim() || "local",
   matrimonyEnabled: process.env.MATRIMONY_ENABLED?.trim().toLowerCase() === "true",
+  // Operator opt-in after proving server room.auto_create=false and explicit room provisioning.
+  livekitCallRoomsExplicitOnly: process.env.LIVEKIT_CALL_ROOMS_EXPLICIT_ONLY?.trim().toLowerCase() === "true",
   livekitUrl: process.env.LIVEKIT_URL?.trim(),
   livekitApiKey: process.env.LIVEKIT_API_KEY?.trim(),
   livekitApiSecret: process.env.LIVEKIT_API_SECRET,

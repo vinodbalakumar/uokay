@@ -1,7 +1,8 @@
-import { ConflictException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
+import { ConflictException, ForbiddenException, Injectable, NotFoundException, ServiceUnavailableException } from "@nestjs/common";
 import type { CallFeedback, CallFeedbackTag as ContractCallFeedbackTag, CallHistoryItem, CallSession, MatchPreferences, SubmitCallFeedbackRequest } from "@uokay/contracts";
 import { CallMode, CallStatus, Prisma } from "@prisma/client";
-import { AccessToken } from "livekit-server-sdk";
+import { AccessToken, RoomServiceClient, TrackSource } from "livekit-server-sdk";
+import { closeLiveKitCallRooms, liveKitCallMediaConfigured, terminateCallsAndCollectMedia, type CallMediaRoom } from "./call-media-rtc.js";
 import { configuration } from "./config.js";
 import { PrismaService } from "./prisma.service.js";
 import { calculateAge, toUserProfile } from "./users.js";
@@ -11,15 +12,19 @@ export class CallsService {
   constructor(private readonly prisma: PrismaService) {}
 
   async startDirectCall(userId: string, participantId: string, mode: "AUDIO" | "VIDEO"): Promise<CallSession> {
-    return this.prisma.$transaction(async (tx) => {
+    let endedRooms: CallMediaRoom[] = [];
+    const result = await this.prisma.$transaction(async (tx) => {
       await lockMatchmakingUsers(tx, [userId, participantId]);
-      await expireStaleCallSessions(tx, new Date(), [userId, participantId]);
+      endedRooms = await expireStaleCallSessions(tx, new Date(), [userId, participantId]);
       return this.startDirectCallLocked(tx, userId, participantId, mode);
     });
+    await closeLiveKitCallRooms(endedRooms);
+    return result;
   }
 
   async startMatrimonyIntroductionCall(userId: string, interestId: string, mode: "AUDIO" | "VIDEO"): Promise<CallSession> {
-    return this.prisma.$transaction(async (tx) => {
+    let endedRooms: CallMediaRoom[] = [];
+    const result = await this.prisma.$transaction(async (tx) => {
       const interest = await tx.matrimonyInterest.findFirst({
         where: { id: interestId, status: "ACCEPTED", OR: [{ senderId: userId }, { receiverId: userId }] },
         select: { senderId: true, receiverId: true },
@@ -27,7 +32,7 @@ export class CallsService {
       if (!interest) throw new ForbiddenException({ code: "MATRIMONY_MUTUAL_CONSENT_REQUIRED", message: "Accepting a Matrimony interest is required before an introduction call." });
       const participantId = interest.senderId === userId ? interest.receiverId : interest.senderId;
       await lockMatchmakingUsers(tx, [userId, participantId]);
-      await expireStaleCallSessions(tx, new Date(), [userId, participantId]);
+      endedRooms = await expireStaleCallSessions(tx, new Date(), [userId, participantId]);
       await tx.$queryRaw<Array<{ userId: string }>>(Prisma.sql`
         SELECT "userId" FROM "matrimony_profiles"
         WHERE "userId" IN (${Prisma.join([userId, participantId])})
@@ -43,6 +48,8 @@ export class CallsService {
       }
       return this.startDirectCallLocked(tx, userId, participantId, mode);
     });
+    await closeLiveKitCallRooms(endedRooms);
+    return result;
   }
 
   private async startDirectCallLocked(tx: Prisma.TransactionClient, userId: string, participantId: string, mode: "AUDIO" | "VIDEO"): Promise<CallSession> {
@@ -61,12 +68,13 @@ export class CallsService {
   }
 
   async startMatch(userId: string, preferences: MatchPreferences): Promise<CallSession> {
-    return this.prisma.$transaction(async (tx) => {
+    let endedRooms: CallMediaRoom[] = [];
+    const result = await this.prisma.$transaction(async (tx) => {
       const excluded = new Set([userId]);
       const now = new Date();
       const availableSince = new Date(now.getTime() - PRESENCE_TTL_MS);
       const activeCallStatuses = [CallStatus.QUEUED, CallStatus.RINGING, CallStatus.ACTIVE];
-      await expireStaleCallSessions(tx, now);
+      endedRooms = await expireStaleCallSessions(tx, now);
 
       await lockMatchmakingUsers(tx, [userId]);
       if (!await isActiveUser(tx, userId)) {
@@ -163,6 +171,8 @@ export class CallsService {
         return this.toWire(call, call.receiver);
       }
     });
+    await closeLiveKitCallRooms(endedRooms);
+    return result;
   }
 
   private async matchQueuedRequest(
@@ -280,7 +290,10 @@ export class CallsService {
         where: { id: callId, status: CallStatus.ACTIVE, lastActivityAt: { lte: new Date(endedAt.getTime() - ACTIVE_CALL_ACTIVITY_TTL_MS) } },
         data: { status: CallStatus.ENDED, endedAt },
       });
-      if (changed.count) call = { ...call, status: CallStatus.ENDED, endedAt };
+      if (changed.count) {
+        call = { ...call, status: CallStatus.ENDED, endedAt };
+        await closeLiveKitCallRooms([call]);
+      }
     } else if (call.status === CallStatus.ACTIVE && call.lastActivityAt.getTime() <= Date.now() - CALL_HEARTBEAT_WRITE_INTERVAL_MS) {
       const activityAt = new Date();
       const touched = await this.prisma.callSession.updateMany({
@@ -324,10 +337,10 @@ export class CallsService {
       where: { status: CallStatus.RINGING, receiverId: { not: null }, createdAt: { lte: ringingCutoff } },
       data: { status: CallStatus.MISSED, endedAt: now },
     });
-    await this.prisma.callSession.updateMany({
-      where: { status: CallStatus.ACTIVE, lastActivityAt: { lte: activeCutoff } },
-      data: { status: CallStatus.ENDED, endedAt: now },
-    });
+    await closeLiveKitCallRooms(await terminateCallsAndCollectMedia(this.prisma,
+      { status: CallStatus.ACTIVE, lastActivityAt: { lte: activeCutoff } },
+      { status: CallStatus.ENDED, endedAt: now },
+    ));
     const mayReceiveCalls = await this.prisma.user.findFirst({
       where: { id: userId, status: "ACTIVE", ...instantCallPresenceFilter(now) },
       select: { id: true },
@@ -353,22 +366,42 @@ export class CallsService {
   }
 
   async getMediaToken(userId: string, callId: string): Promise<{ serverUrl: string; participantToken: string }> {
-    if (configuration.rtcProvider !== "livekit-local" || !configuration.livekitUrl || !configuration.livekitApiKey || !configuration.livekitApiSecret) {
+    if (!configuration.livekitCallRoomsExplicitOnly || !liveKitCallMediaConfigured() || !configuration.livekitUrl || !configuration.livekitApiKey || !configuration.livekitApiSecret) {
       throw new ForbiddenException({ code: "RTC_NOT_CONFIGURED", message: "Live audio and video are not configured for this local server." });
     }
     const call = await this.prisma.callSession.findUnique({
       where: { id: callId },
-      select: { initiatorId: true, receiverId: true, status: true },
+      select: { initiatorId: true, receiverId: true, status: true, provider: true, mode: true, lastActivityAt: true },
     });
     if (!call) throw new NotFoundException({ code: "CALL_NOT_FOUND", message: "Call not found." });
-    if ((call.initiatorId !== userId && call.receiverId !== userId) || call.status !== "ACTIVE") {
+    if ((call.initiatorId !== userId && call.receiverId !== userId) || call.status !== "ACTIVE"
+      || call.provider !== "LIVEKIT_LOCAL" || call.lastActivityAt.getTime() <= Date.now() - ACTIVE_CALL_ACTIVITY_TTL_MS) {
       throw new ForbiddenException({ code: "RTC_NOT_ALLOWED", message: "Only participants in an active call can join its media session." });
+    }
+    // Provision the exact two-person room explicitly. The recommended secure
+    // self-hosted RTC profile disables automatic room creation for client JWTs.
+    try {
+      const url = configuration.livekitUrl.replace(/^wss:/i, "https:").replace(/^ws:/i, "http:");
+      const rtc = new RoomServiceClient(url, configuration.livekitApiKey, configuration.livekitApiSecret, { requestTimeout: 3 });
+      await rtc.createRoom({ name: callId, maxParticipants: 2 });
+    } catch {
+      throw new ServiceUnavailableException({ code: "RTC_UNAVAILABLE", message: "The call media service is unavailable. Please retry." });
+    }
+    // A call may have ended or been blocked while room provisioning was in flight.
+    const current = await this.prisma.callSession.findUnique({ where: { id: callId }, select: { status: true, lastActivityAt: true } });
+    if (!current || current.status !== "ACTIVE" || current.lastActivityAt.getTime() <= Date.now() - ACTIVE_CALL_ACTIVITY_TTL_MS) {
+      await closeLiveKitCallRooms([{ ...call, id: callId }]);
+      throw new ForbiddenException({ code: "RTC_NOT_ALLOWED", message: "This call is no longer active." });
     }
     const token = new AccessToken(configuration.livekitApiKey, configuration.livekitApiSecret, {
       identity: userId,
-      ttl: "2h",
+      ttl: "2m",
     });
-    token.addGrant({ roomJoin: true, room: callId, canPublish: true, canSubscribe: true });
+    token.addGrant({
+      roomJoin: true, room: callId, canPublish: true, canSubscribe: true,
+      canPublishSources: call.mode === "VIDEO" ? [TrackSource.MICROPHONE, TrackSource.CAMERA] : [TrackSource.MICROPHONE],
+      canPublishData: false,
+    });
     return { serverUrl: configuration.livekitUrl, participantToken: await token.toJwt() };
   }
 
@@ -438,6 +471,7 @@ export class CallsService {
     if (changed.count !== 1) {
       throw new ForbiddenException({ code: "CALL_NOT_ACTIVE", message: "This call is no longer active." });
     }
+    if (call.status === "ACTIVE") await closeLiveKitCallRooms([call]);
     const updated = await this.prisma.callSession.findUnique({
       where: { id: callId }, include: { initiator: true, receiver: true },
     });
@@ -601,7 +635,7 @@ export class CallsService {
 }
 
 function rtcProvider(): string {
-  return configuration.rtcProvider === "livekit-local" ? "LIVEKIT_LOCAL" : "LOCAL_SIMULATION";
+  return configuration.livekitCallRoomsExplicitOnly && liveKitCallMediaConfigured() ? "LIVEKIT_LOCAL" : "LOCAL_SIMULATION";
 }
 
 function toCallFeedback(feedback: Prisma.CallFeedbackGetPayload<Record<string, never>>): CallFeedback {
@@ -673,7 +707,7 @@ async function hasEngagedCallExcept(tx: Prisma.TransactionClient, userId: string
   }));
 }
 
-async function expireStaleCallSessions(tx: Prisma.TransactionClient, now: Date, userIds?: string[]): Promise<void> {
+async function expireStaleCallSessions(tx: Prisma.TransactionClient, now: Date, userIds?: string[]): Promise<CallMediaRoom[]> {
   const partyScope = userIds ? { OR: [{ initiatorId: { in: userIds } }, { receiverId: { in: userIds } }] } : {};
   await tx.callSession.updateMany({
     where: { ...partyScope, status: CallStatus.QUEUED, createdAt: { lte: new Date(now.getTime() - MATCH_REQUEST_TTL_MS) } },
@@ -683,10 +717,10 @@ async function expireStaleCallSessions(tx: Prisma.TransactionClient, now: Date, 
     where: { ...partyScope, status: CallStatus.RINGING, receiverId: { not: null }, createdAt: { lte: new Date(now.getTime() - RINGING_CALL_TTL_MS) } },
     data: { status: CallStatus.MISSED, endedAt: now },
   });
-  await tx.callSession.updateMany({
-    where: { ...partyScope, status: CallStatus.ACTIVE, lastActivityAt: { lte: new Date(now.getTime() - ACTIVE_CALL_ACTIVITY_TTL_MS) } },
-    data: { status: CallStatus.ENDED, endedAt: now },
-  });
+  return terminateCallsAndCollectMedia(tx,
+    { ...partyScope, status: CallStatus.ACTIVE, lastActivityAt: { lte: new Date(now.getTime() - ACTIVE_CALL_ACTIVITY_TTL_MS) } },
+    { status: CallStatus.ENDED, endedAt: now },
+  );
 }
 
 function matchesRequestedProfile(

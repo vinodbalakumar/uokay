@@ -26,6 +26,7 @@
 | `QA_OTP_CREDENTIALS_FILE` | API | Path to separately provisioned per-account QA credentials | protected file path | No | unset | No | development/test only | Absent or invalid configuration makes OTP requests fail closed; credentials must be outside the repository and ACL-protected |
 | `PAYMENTS_MODE` | API | Select payment adapter | enum | Yes | `local` | No | local | Production mode disabled |
 | `RTC_PROVIDER` | API/mobile | Select RTC adapter | enum | Yes | `local` | No | local | `local` is simulation, not verified media calling |
+| `LIVEKIT_CALL_ROOMS_EXPLICIT_ONLY` | API | Explicit operator opt-in for private call media after strict server/room compatibility verification | boolean | No | false | No | false | Leave false until [RTC QA gates](../qa/call-media-rtc-hardening.md) pass |
 | `MATRIMONY_ENABLED` | API | Enable Matrimony endpoints | boolean | No | `false` | No | local only | Keep false until product approval; disabled routes return `FEATURE_DISABLED` |
 
 No actual secret values are documented here. Source-level config validation remains to be verified.

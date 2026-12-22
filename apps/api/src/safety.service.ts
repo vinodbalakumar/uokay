@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
 import type { BlockedAccountView, SafetyReport } from "@uokay/contracts";
 import { PrismaService } from "./prisma.service.js";
+import { closeLiveKitCallRooms, terminateCallsAndCollectMedia } from "./call-media-rtc.js";
 
 @Injectable()
 export class SafetyService {
@@ -58,7 +59,7 @@ export class SafetyService {
     }
     const blocked = await this.prisma.user.findFirst({ where: { id: blockedId, status: "ACTIVE" }, select: { id: true } });
     if (!blocked) throw new NotFoundException({ code: "USER_NOT_FOUND", message: "The account was not found." });
-    await this.prisma.$transaction(async (tx) => {
+    const endedRooms = await this.prisma.$transaction(async (tx) => {
       // Serialize block creation with server-authoritative favourite availability events.
       await tx.$queryRaw<Array<{ id: string }>>`SELECT "id" FROM "users" WHERE "id" IN (${blockerId}::uuid, ${blockedId}::uuid) ORDER BY "id" FOR UPDATE`;
       await tx.userBlock.upsert({
@@ -69,16 +70,16 @@ export class SafetyService {
       await tx.userFavourite.deleteMany({
         where: { OR: [{ ownerId: blockerId, targetId: blockedId }, { ownerId: blockedId, targetId: blockerId }] },
       });
-      await tx.callSession.updateMany({
-        where: {
+      const roomsToClose = await terminateCallsAndCollectMedia(tx,
+        {
           OR: [
             { initiatorId: blockerId, receiverId: blockedId },
             { initiatorId: blockedId, receiverId: blockerId },
           ],
           status: { in: ["QUEUED", "RINGING", "ACTIVE"] },
         },
-        data: { status: "CANCELLED", endedAt: new Date() },
-      });
+        { status: "CANCELLED", endedAt: new Date() },
+      );
       const now = new Date();
       const sharedRooms = await tx.roomParticipant.findMany({
         where: {
@@ -92,7 +93,9 @@ export class SafetyService {
       if (roomIds.length) {
         await tx.roomParticipant.updateMany({ where: { roomId: { in: roomIds }, userId: { in: [blockerId, blockedId] }, leftAt: null }, data: { leftAt: now } });
       }
+      return roomsToClose;
     });
+    await closeLiveKitCallRooms(endedRooms);
     return { blocked: true };
   }
 }

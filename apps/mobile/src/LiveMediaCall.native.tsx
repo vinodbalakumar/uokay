@@ -14,6 +14,7 @@ export function LiveMediaCall({ session, callId, mode }: { session: AuthSession;
   const [credentials, setCredentials] = useState<{ serverUrl: string; participantToken: string } | null>(null);
   const [sdk, setSdk] = useState<{ native: LiveKitNative; client: LiveKitClient } | null>(null);
   const [error, setError] = useState("");
+  const [credentialAttempt, setCredentialAttempt] = useState(0);
   const isExpoGo = Constants.appOwnership === "expo";
 
   useEffect(() => {
@@ -37,17 +38,21 @@ export function LiveMediaCall({ session, callId, mode }: { session: AuthSession;
       .then(value => { if (active) setCredentials(value); })
       .catch(value => { if (active) setError(value instanceof Error ? value.message : "Could not connect to the call."); });
     return () => { active = false; };
-  }, [session, callId, isExpoGo]);
+  }, [session, callId, isExpoGo, credentialAttempt]);
 
   if (isExpoGo) return <Text style={s.message}>Audio and video calls need the UOkay development build. Expo Go does not include the call module.</Text>;
   if (error) return <Text style={s.error}>{error}</Text>;
   if (!sdk || !credentials) return <ActivityIndicator color={colors.primary} />;
-  return <NativeRoom {...credentials} mode={mode} sdk={sdk} />;
+  return <NativeRoom {...credentials} mode={mode} sdk={sdk} onRetry={() => {
+    setCredentials(null);
+    setError("");
+    setCredentialAttempt(value => value + 1);
+  }} />;
 }
 
-function NativeRoom({ serverUrl, participantToken, mode, sdk }: { serverUrl: string; participantToken: string; mode: CallMode; sdk: { native: LiveKitNative; client: LiveKitClient } }) {
-  const [attempt, setAttempt] = useState(0);
-  const room = useMemo(() => new sdk.client.Room(), [sdk, attempt]);
+function NativeRoom({ serverUrl, participantToken, mode, sdk, onRetry }: { serverUrl: string; participantToken: string; mode: CallMode; sdk: { native: LiveKitNative; client: LiveKitClient }; onRetry: () => void }) {
+  const room = useMemo(() => new sdk.client.Room(), [sdk]);
+  const [retrying, setRetrying] = useState(false);
   const [connectionError, setConnectionError] = useState("");
   const [audioReady, setAudioReady] = useState(false);
   const mediaLifecycle = useMemo(() => {
@@ -95,10 +100,13 @@ function NativeRoom({ serverUrl, participantToken, mode, sdk }: { serverUrl: str
 
   if (connectionError) return <View style={s.failure}>
     <Text style={s.error}>{connectionError}</Text>
-    <Pressable accessibilityRole="button" onPress={() => {
-      setConnectionError("");
-      setAttempt(value => value + 1);
-    }} style={s.retry}><Text style={s.retryText}>Retry call connection</Text></Pressable>
+    <Pressable accessibilityRole="button" disabled={retrying} onPress={() => {
+      if (retrying) return;
+      setRetrying(true);
+      // A short-lived media JWT may have expired. Complete old-room cleanup
+      // before requesting a new token; the server rechecks active-call ownership.
+      void mediaLifecycle.cleanup().finally(onRetry);
+    }} style={s.retry}><Text style={s.retryText}>{retrying ? "Reconnecting…" : "Retry call connection"}</Text></Pressable>
   </View>;
 
   const LiveKitRoom = sdk.native.LiveKitRoom;
