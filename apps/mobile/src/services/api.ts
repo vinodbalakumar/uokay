@@ -61,6 +61,7 @@ import { releaseNotesPath, type ReleaseNote, type ReleaseNotePlatform } from "..
 import { buildRecommendedPageQuery, buildRecommendedQuery, type RecommendedFilters } from "../discovery-filters";
 import { buildRoomFilterQuery } from "../room-filters";
 import { createSessionGeneration, createSingleFlight, handleRefreshFailure } from "../session-generation";
+import { fetchWithSessionRefresh } from "../session-http";
 import { afterSessionSwitchProtocol, SessionSwitchCapabilityUnavailableError, SessionSwitchUnsupportedError, type SessionSwitchCapabilities } from "../session-switch-compat";
 import { currentInstallationId } from "../installation-identity-platform";
 import { installationSessionDecision } from "../session-install-binding";
@@ -257,11 +258,12 @@ async function refreshSavedSession(signal?: AbortSignal): Promise<AuthSession | 
 }
 
 async function request<T>(path: string, init: RequestInit = {}, token?: string): Promise<T> {
-  let response = await fetchResponse(path, init, token);
-  if (response.status === 401 && token && path !== API_ROUTES.refresh && path !== API_ROUTES.logout) {
-    const renewed = await refreshSavedSession();
-    if (renewed) response = await fetchResponse(path, init, renewed.accessToken);
-  }
+  const response = await fetchWithSessionRefresh(
+    (requestToken) => fetchResponse(path, init, requestToken),
+    token,
+    refreshSavedSession,
+    path !== API_ROUTES.refresh && path !== API_ROUTES.logout,
+  );
 
   const body = response.status === 204 ? undefined : await response.json().catch(() => undefined);
   if (!response.ok) {
