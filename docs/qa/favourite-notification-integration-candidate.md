@@ -33,3 +33,17 @@ The RTC hardening commit `b8ad86564104ea1096b4e21192cf6a9efe5e5874` was integrat
 - `.env.example` retains `RTC_PROVIDER=local` and `LIVEKIT_CALL_ROOMS_EXPLICIT_ONLY=false`; runtime RTC provider/configuration was not changed. No live call, external push, APNs/FCM delivery, deployment, or shared database operation was attempted.
 
 Remote `origin/develop` remains `fd63c976d47ef5daeb94d0d6a5fc6a11e952ec7f` as of this handoff. This is a local QA candidate; push and API rollout are still pending review and coordination of a combined Android/iOS build.
+
+## Location privacy and timestamp integration
+
+The opt-in location privacy and UTC hardening commit `67e5e566cf6577c6755f6881c5f8fe07577c80c6` was integrated as `2d5a219`. The `ProfileService` overlap was resolved to retain both the favourite availability transition recording and the location timestamp normalization/UTC transaction behavior. Location remains gated by explicit consent, verified proxy handling, and runtime configuration; this candidate does not enable GeoIP or add a schema migration.
+
+- Regenerated Prisma Client 7.10.1 using only a loopback placeholder URL, then API and mobile TypeScript checks passed.
+- Combined focused API run passed 12 suites / 97 tests (one existing test skipped), including location trust/privacy, profile, user, auth/session takeover, in-app notifications, RTC, calls, safety, presence, and auth guard.
+- Combined mobile focused run passed 9 tests covering profile/location privacy settings, favourite notifications, and media cleanup.
+- API Nest compilation (`pnpm --filter @uokay/api build`) passed.
+- Isolated location worker evidence records 68 trusted/untrusted Phoenix/PostgreSQL/DB-IP synthetic HTTP checks. No live GeoIP provider or proxy trust was enabled.
+
+Read-only live preflight: API health and both public release-note feeds returned 200; unauthenticated admin release-note access returned 401. Current API image was `7f49af...`; runtime `RTC_PROVIDER=local`. `LIVEKIT_CALL_ROOMS_EXPLICIT_ONLY` and `IP_GEOLOCATION_ENABLED` were unset, which the application defaults treat as false. The prior protected rollback artifact was present at the verified local recovery path. No production records were read or changed.
+
+The candidate is ready for a fast-forward push and API-only development rollout. Before deployment, build the exact final image and confirm the existing additive notification migration is already applied or apply only that pending migration through the established operator workflow. Preserve the existing notes; publish a new backend-only note only after health and behavior checks confirm deployment. No native build, live location lookup, real call, remote push, SMS, or other service restart is included.
