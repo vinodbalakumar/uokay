@@ -19,9 +19,9 @@ describe("AuthService", () => {
     const result = await service.requestOtp({ countryCode: "+1", phoneNumber: "2025550123" }, "127.0.0.1");
     expect(result).toEqual({ delivery: "QA_SIMULATION", expiresIn: 300 });
     expect(create).toHaveBeenCalledTimes(1);
-    const createData = create.mock.calls[0]?.[0].data;
-    expect(createData.phoneE164).toBe("+12025550123");
-    expect(createData.codeHash).not.toContain(syntheticQaCode);
+    const createData = create.mock.calls[0]?.[0] as { data: { phoneE164: string; codeHash: string } } | undefined;
+    expect(createData?.data.phoneE164).toBe("+12025550123");
+    expect(createData?.data.codeHash).not.toContain(syntheticQaCode);
   });
 
   it("fails closed when QA credentials are not configured and does not create a challenge", async () => {
