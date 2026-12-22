@@ -1,0 +1,165 @@
+[CmdletBinding()]
+param(
+  [Parameter(Mandatory = $true)][ValidatePattern('^[0-9a-f]{40}$')][string]$ExpectedDevelopCommit,
+  [string]$Repository = (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)),
+  [string]$ApiUrl = 'https://vinodbalakumar.com',
+  [ValidateSet('arm64-v8a','x86_64')][string[]]$Architectures = @('arm64-v8a','x86_64'),
+  [switch]$InstallAndSmoke,
+  [switch]$WipeOnlyUOkayAndroid10QA
+)
+
+$ErrorActionPreference = 'Stop'
+if ($ApiUrl -cne 'https://vinodbalakumar.com') { throw 'QA builds are pinned to the approved HTTPS API origin.' }
+$Repository = (Resolve-Path -LiteralPath $Repository).Path
+$remote = (& git -C $Repository ls-remote origin refs/heads/develop | Out-String).Trim()
+if ($LASTEXITCODE -ne 0 -or $remote -notmatch '^([0-9a-f]{40})\s+refs/heads/develop$') { throw 'Could not read origin/develop.' }
+$commit = $Matches[1]
+if ($commit -cne $ExpectedDevelopCommit) { throw "origin/develop is $commit, expected $ExpectedDevelopCommit; refusing to build." }
+
+$buildId = "android-$($commit.Substring(0,12))-$(Get-Date -Format yyyyMMdd-HHmmss)"
+$stage = "C:\uqqa\$buildId"
+New-Item -ItemType Directory -Force -Path 'C:\uqqa' | Out-Null
+if (Test-Path -LiteralPath $stage) { throw "Stage already exists: $stage" }
+& git -C $Repository worktree add --detach $stage $commit
+if ($LASTEXITCODE -ne 0) { throw 'Could not create clean detached worktree.' }
+$out = Join-Path $stage 'qa-output'
+New-Item -ItemType Directory -Force -Path $out | Out-Null
+$log = Join-Path $out 'build.log'
+Start-Transcript -Path $log | Out-Null
+try {
+  $env:EXPO_PUBLIC_API_URL = $ApiUrl
+  $sdk = if ($env:ANDROID_HOME) { $env:ANDROID_HOME } else { $env:LOCALAPPDATA + '\Android\Sdk' }
+  $bt = Get-ChildItem (Join-Path $sdk 'build-tools') -Directory | Sort-Object Name -Descending | Select-Object -First 1
+  if (-not $bt) { throw 'Android build-tools not found.' }
+  $signer = Join-Path $bt.FullName 'apksigner.bat'
+  $aapt = Join-Path $bt.FullName 'aapt.exe'
+  "Build ID: $buildId`nCommit: $commit`nAPI: $ApiUrl`nGenerated: $(Get-Date -Format o)`nAuthenticated/OTP checks: SKIPPED (no approved QA account/backend fixture)`n" | Set-Content -LiteralPath (Join-Path $out 'release-note.txt')
+  Push-Location (Join-Path $stage 'apps\mobile')
+  try {
+    & pnpm install --frozen-lockfile
+    if ($LASTEXITCODE -ne 0) { throw 'Locked pnpm install failed.' }
+    & pnpm exec expo prebuild --platform android --clean
+    if ($LASTEXITCODE -ne 0) { throw 'Clean Expo Android prebuild failed.' }
+    # Keep these source templates versioned with the workflow: Expo's generated
+    # package path and splash attributes drifted from the pinned native modules.
+    $nativeTemplate = Join-Path $PSScriptRoot 'android-native'
+    $nativeApp = 'android\app\src\main'
+    New-Item -ItemType Directory -Force -Path "$nativeApp\java\com\uokay\app", "$nativeApp\res\values" | Out-Null
+    Copy-Item "$nativeTemplate\java\com\uokay\app\MainActivity.kt", "$nativeTemplate\java\com\uokay\app\MainApplication.kt" "$nativeApp\java\com\uokay\app" -Force
+    Copy-Item "$nativeTemplate\res\values\colors.xml", "$nativeTemplate\res\values\strings.xml", "$nativeTemplate\res\values\styles.xml" "$nativeApp\res\values" -Force
+    if (-not (Test-Path 'android\app\src\main\java\com\uokay\app\MainActivity.kt')) { throw 'Generated MainActivity is missing at the app namespace path.' }
+    $styles = Get-Content 'android\app\src\main\res\values\styles.xml' -Raw
+    if ($styles -notmatch 'splashScreenIconSize') { throw 'Generated splash theme lacks splashScreenIconSize; stopping before Gradle packaging.' }
+    Push-Location android
+    try {
+      & .\gradlew.bat --no-daemon generateCodegenArtifactsFromSchema
+      if ($LASTEXITCODE -ne 0) { throw 'React Native codegen failed.' }
+      foreach ($architecture in $Architectures) {
+        & .\gradlew.bat --no-daemon assembleRelease "-PreactNativeArchitectures=$architecture"
+        if ($LASTEXITCODE -ne 0) { throw "Gradle release packaging failed for $architecture." }
+        $builtApk = Join-Path $stage 'apps\mobile\android\app\build\outputs\apk\release\app-release.apk'
+        if (-not (Test-Path -LiteralPath $builtApk)) { throw "Gradle produced no APK for $architecture." }
+        $outputApk = Join-Path $out "uokay-android-qa-$architecture.apk"
+        Copy-Item -LiteralPath $builtApk -Destination $outputApk -Force
+        & $signer verify --verbose --print-certs $outputApk | Tee-Object -FilePath (Join-Path $out "signature-$architecture.txt")
+        if ($LASTEXITCODE -ne 0) { throw "APK signature verification failed for $architecture." }
+        $badging = & $aapt dump badging $outputApk
+        $badgingText = $badging -join "`n"
+        if ($LASTEXITCODE -ne 0 -or $badgingText -notmatch "package: name='com\.uokay\.app'.*versionName='0\.1\.0'") { throw "Unexpected package/version for $architecture." }
+        if ($badgingText -notmatch "sdkVersion:'24'" -or $badgingText -notmatch "targetSdkVersion:'36'" -or $badgingText -notmatch "native-code: '$architecture'") { throw "Unexpected SDK metadata or ABI for $architecture." }
+        Add-Content -LiteralPath (Join-Path $out 'release-note.txt') -Value "Architecture: $architecture`nAPK: $outputApk`nSHA-256: $((Get-FileHash -LiteralPath $outputApk -Algorithm SHA256).Hash)`n"
+      }
+    } finally { Pop-Location }
+  } finally { Pop-Location }
+
+  $apk = Join-Path $out 'uokay-android-qa-x86_64.apk'
+  if (-not (Test-Path -LiteralPath $apk)) { throw "Expected x86_64 QA APK is missing: $apk" }
+  Add-Type -AssemblyName System.IO.Compression.FileSystem
+  $zip = [System.IO.Compression.ZipFile]::OpenRead($apk)
+  try {
+    $bundle = $zip.GetEntry('assets/index.android.bundle')
+    if (-not $bundle) { throw 'APK JS bundle is missing.' }
+    $reader = [System.IO.StreamReader]::new($bundle.Open())
+    try { $bundleText = $reader.ReadToEnd() } finally { $reader.Dispose() }
+    if (-not $bundleText.Contains($ApiUrl)) { throw 'Approved API URL not found in embedded JS bundle.' }
+  } finally { $zip.Dispose() }
+  if ($WipeOnlyUOkayAndroid10QA -or $InstallAndSmoke) {
+    $adb = Join-Path $sdk 'platform-tools\adb.exe'
+    $emu = Join-Path $sdk 'emulator\emulator.exe'
+    $avds = (& $emu -list-avds | Out-String).Trim().Split("`n") | ForEach-Object { $_.Trim() }
+    if ($avds -notcontains 'UOkayAndroid10QA') { throw 'Named QA AVD not found.' }
+    $devices = @(& $adb devices | Select-Object -Skip 1 | Where-Object { $_ -match '^emulator-\d+\s+device$' })
+    if ($devices.Count -gt 1) { throw 'Multiple connected emulators; refusing to touch any of them.' }
+    if ($devices.Count -eq 1) {
+      $serial = ($devices[0] -split '\s+')[0]
+      $name = (& $adb -s $serial emu avd name 2>$null | Select-Object -First 1).Trim()
+      if ($name -cne 'UOkayAndroid10QA') { throw "Connected emulator is '$name'; refusing install or wipe." }
+    }
+    if ($WipeOnlyUOkayAndroid10QA) {
+      if ($devices.Count -eq 1) {
+        & $adb -s $serial emu kill
+        if ($LASTEXITCODE -ne 0) { throw 'Could not stop the exact QA AVD for its requested wipe.' }
+      }
+      Start-Process -FilePath $emu -ArgumentList @('-avd','UOkayAndroid10QA','-wipe-data','-no-snapshot-load') -WindowStyle Hidden
+      $deadline = (Get-Date).AddMinutes(5)
+      $serial = $null
+      do {
+        Start-Sleep -Seconds 5
+        $connected = @(& $adb devices | Select-String '^emulator-\d+\s+device')
+        if ($connected.Count -eq 1) { $serial = ($connected[0].ToString() -split '\s+')[0] }
+        elseif ($connected.Count -gt 1) { throw 'More than one emulator appeared during the QA boot.' }
+      } until ($serial -or (Get-Date) -gt $deadline)
+      if (-not $serial) { throw 'Wiped QA AVD did not boot.' }
+    } elseif ($devices.Count -ne 1) { throw 'No running QA AVD; use the explicit wipe switch to start the named clean AVD.' }
+    $api = (& $adb -s $serial shell getprop ro.build.version.sdk).Trim()
+    if ($api -ne '29') { throw "Target AVD API is $api, expected 29." }
+    & $adb -s $serial install -r $apk
+    if ($LASTEXITCODE -ne 0) { throw 'APK install failed.' }
+    & $adb -s $serial shell monkey -p com.uokay.app 1 | Out-Null
+    Start-Sleep -Seconds 8
+    $ui = Join-Path $out 'ui.xml'
+    & $adb -s $serial shell uiautomator dump /sdcard/window.xml | Out-Null
+    & $adb -s $serial pull /sdcard/window.xml $ui | Out-Null
+    $xml = Get-Content -LiteralPath $ui -Raw
+    if ($xml -notmatch 'Let.?s Go') { throw 'Welcome screen was not observed.' }
+    & $adb -s $serial shell screencap -p /sdcard/qa-welcome.png
+    & $adb -s $serial pull /sdcard/qa-welcome.png (Join-Path $out 'welcome.png') | Out-Null
+    $node = [regex]::Match($xml, '<node[^>]*text="Let.?s Go"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"')
+    if (-not $node.Success) { throw 'Could not locate accessible Welcome button.' }
+    $x = [int](([int]$node.Groups[1].Value + [int]$node.Groups[3].Value) / 2)
+    $y = [int](([int]$node.Groups[2].Value + [int]$node.Groups[4].Value) / 2)
+    & $adb -s $serial shell input tap $x $y
+    Start-Sleep -Seconds 2
+    & $adb -s $serial shell uiautomator dump /sdcard/window.xml | Out-Null
+    & $adb -s $serial pull /sdcard/window.xml $ui | Out-Null
+    $xml = Get-Content -LiteralPath $ui -Raw
+    [xml]$uiDoc = $xml
+    $uiNodes = @($uiDoc.SelectNodes('//node'))
+    if (-not ($uiNodes | Where-Object { $_.GetAttribute('content-desc') -eq 'Country code, US, +1' }) -or -not ($uiNodes | Where-Object { $_.GetAttribute('text') -eq 'Mobile number' })) { throw 'Fresh blank sign-in/default country assertion failed.' }
+    $checks = @($uiNodes | Where-Object { $_.GetAttribute('checkable') -eq 'true' })
+    if ($checks.Count -ne 2 -or ($checks | Where-Object { $_.GetAttribute('checked') -ne 'false' }).Count -gt 0) { throw 'Fresh consent controls were not both unchecked.' }
+    & $adb -s $serial shell screencap -p /sdcard/qa-signin.png
+    & $adb -s $serial pull /sdcard/qa-signin.png (Join-Path $out 'signin.png') | Out-Null
+    $country = $uiNodes | Where-Object { $_.GetAttribute('content-desc') -eq 'Country code, US, +1' } | Select-Object -First 1
+    $bounds = [regex]::Match($country.GetAttribute('bounds'), '\[(\d+),(\d+)\]\[(\d+),(\d+)\]')
+    if (-not $bounds.Success) { throw 'Country selector bounds missing.' }
+    $cx = [int](([int]$bounds.Groups[1].Value + [int]$bounds.Groups[3].Value) / 2)
+    $cy = [int](([int]$bounds.Groups[2].Value + [int]$bounds.Groups[4].Value) / 2)
+    & $adb -s $serial shell input tap $cx $cy
+    Start-Sleep -Seconds 2
+    & $adb -s $serial shell uiautomator dump /sdcard/window.xml | Out-Null
+    & $adb -s $serial pull /sdcard/window.xml $ui | Out-Null
+    $xml = Get-Content -LiteralPath $ui -Raw
+    if ($xml -notmatch 'Choose your country' -or $xml -notmatch 'Search country or code') { throw 'Country picker did not open.' }
+    & $adb -s $serial shell screencap -p /sdcard/qa-country.png
+    & $adb -s $serial pull /sdcard/qa-country.png (Join-Path $out 'country.png') | Out-Null
+    & $adb -s $serial shell input keyevent 4
+    Start-Sleep -Seconds 1
+    & $adb -s $serial shell uiautomator dump /sdcard/window.xml | Out-Null
+    & $adb -s $serial pull /sdcard/window.xml $ui | Out-Null
+    $xml = Get-Content -LiteralPath $ui -Raw
+    if ($xml -notmatch 'Country code, US, \+1' -or $xml -notmatch 'Mobile number') { throw 'Sign-in did not return intact from country picker.' }
+    Add-Content -LiteralPath (Join-Path $out 'release-note.txt') -Value "Device: UOkayAndroid10QA / Android API 29`nObserved: Welcome; blank phone; US +1; consents unchecked; no OTP entered; screenshot files in this folder. Session-expiry/live authenticated scenario: SKIPPED."
+  }
+  Write-Output (Get-Content -LiteralPath (Join-Path $out 'release-note.txt') -Raw)
+} finally { Stop-Transcript | Out-Null }
