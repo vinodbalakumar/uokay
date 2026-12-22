@@ -129,7 +129,8 @@ try {
   docker cp (Join-Path $repoApi "scripts\qa-account-maintenance.ts") "${containerName}:$temporaryScript" | Out-Null
   if ($LASTEXITCODE -ne 0) { throw "Temporary QA maintenance script could not be staged." }
   $allowlistJson = [System.IO.File]::ReadAllText($allowlistPath)
-  $allowlistWriter = 'const fs=require("node:fs");const d="/tmp/uokay-qa-maintenance";const p=d+"/approved-targets.json";fs.mkdirSync(d,{recursive:true,mode:0o700});fs.writeFileSync(p,fs.readFileSync(0,"utf8"),{mode:0o600});fs.chmodSync(d,0o700);fs.chmodSync(p,0o600);'
+  # Single quotes inside the JavaScript survive Windows PowerShell 5.1 native argument parsing.
+  $allowlistWriter = "const fs=require('node:fs');const d='/tmp/uokay-qa-maintenance';const p=d+'/approved-targets.json';fs.mkdirSync(d,{recursive:true,mode:0o700});fs.writeFileSync(p,fs.readFileSync(0,'utf8'),{mode:0o600});fs.chmodSync(d,0o700);fs.chmodSync(p,0o600);"
   $allowlistJson | docker exec -i $containerName node -e $allowlistWriter
   if ($LASTEXITCODE -ne 0) { throw "Temporary QA allowlist could not be staged privately." }
 
@@ -143,10 +144,16 @@ try {
     "-e", "QA_MAINTENANCE_OPERATOR_SID=$operatorSid"
   )
   $dryArgs = $baseArgs + @($containerName, "node_modules/.bin/tsx", $temporaryScript)
-  $dryOutput = & docker @dryArgs 2>&1
+  # Windows PowerShell 5.1 treats native stderr as an ErrorRecord. Capture it without throwing, then check exit status.
+  $savedErrorPreference = $ErrorActionPreference
+  try {
+    $ErrorActionPreference = "Continue"
+    $dryOutput = & docker @dryArgs 2>&1
+    $dryExitCode = $LASTEXITCODE
+  } finally { $ErrorActionPreference = $savedErrorPreference }
+  if ($dryExitCode -ne 0) { throw "The read-only QA maintenance preflight failed." }
   $dryText = ($dryOutput | ForEach-Object { $_.ToString() }) -join [Environment]::NewLine
   Write-Output $dryText
-  if ($LASTEXITCODE -ne 0) { throw "The read-only QA maintenance preflight failed." }
   $planLine = @($dryText -split "`r?`n" | Where-Object { $_.StartsWith("QA_MAINTENANCE_PLAN ") }) | Select-Object -Last 1
   if (-not $planLine) { throw "The QA dry-run did not return a validated plan." }
   $plan = $planLine.Substring("QA_MAINTENANCE_PLAN ".Length) | ConvertFrom-Json
@@ -158,8 +165,12 @@ try {
       "-e", "QA_MAINTENANCE_TARGET_SUFFIX=$IssueSuffix",
       $containerName, "node_modules/.bin/tsx", $temporaryScript, "--issue-code"
     )
-    $issueOutput = & docker @issueArgs 2>&1
-    $issueExitCode = $LASTEXITCODE
+    $savedErrorPreference = $ErrorActionPreference
+    try {
+      $ErrorActionPreference = "Continue"
+      $issueOutput = & docker @issueArgs 2>&1
+      $issueExitCode = $LASTEXITCODE
+    } finally { $ErrorActionPreference = $savedErrorPreference }
     if ($issueExitCode -ne 0) { throw "Protected temporary QA code issuance failed." }
     $issueText = ($issueOutput | ForEach-Object { $_.ToString() }) -join [Environment]::NewLine
     $codeLine = @($issueText -split "`r?`n" | Where-Object { $_.StartsWith("QA_OTP_CODE_B64 ") }) | Select-Object -Last 1
@@ -215,6 +226,7 @@ try {
     }
   }
 } catch {
+  Write-Warning ("QA maintenance stopped at script line {0} ({1})." -f $_.InvocationInfo.ScriptLineNumber, $_.Exception.GetType().Name)
   Write-Error "QA maintenance stopped before or during the scoped operation. Check the local private-QA configuration and transaction result before retrying."
   exit 2
 } finally {

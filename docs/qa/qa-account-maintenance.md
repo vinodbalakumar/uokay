@@ -21,3 +21,7 @@ Missing accounts are reported and skipped by the maintenance transaction. Their 
 ## Verification
 
 `qa-account-maintenance.spec.ts` covers exact target cardinality, synthetic account eligibility, missing-account behavior, and credential shape. `qa-account-maintenance.integration.ts` requires a disposable database name ending in `_test` or `_qa_maintenance_test`; it verifies persistent/future session revocation, expired-session preservation, QA flag updates, missing-account skip, and stale-plan rejection. `qa-pending-enrollment.integration.ts` requires a disposable test database and covers first consent-backed creation, concurrent attempts, one-use replay/expiry protection, and later sign-in through the existing session-switch flow. The service tests cover protecting an operator-preissued temporary code from replacement or response disclosure. The current mobile client remains six-digit-only for login; no app-side code change is required for this temporary QA flow.
+
+### Windows desktop launcher compatibility
+
+The Desktop shortcut runs the protected issuer in Windows PowerShell 5.1. The wrapper uses a native-argument-safe JavaScript string and captures Docker stderr before checking its exit code. On December 22, 2026, the exact Windows PowerShell 5.1 invocation for account suffix 1680 reached the validated read-only plan and was intentionally cancelled before issuance; no code or session was changed.
