@@ -47,3 +47,9 @@ The opt-in location privacy and UTC hardening commit `67e5e566cf6577c6755f6881c5
 Read-only live preflight: API health and both public release-note feeds returned 200; unauthenticated admin release-note access returned 401. Current API image was `7f49af...`; runtime `RTC_PROVIDER=local`. `LIVEKIT_CALL_ROOMS_EXPLICIT_ONLY` and `IP_GEOLOCATION_ENABLED` were unset, which the application defaults treat as false. The prior protected rollback artifact was present at the verified local recovery path. No production records were read or changed.
 
 The candidate is ready for a fast-forward push and API-only development rollout. Before deployment, build the exact final image and confirm the existing additive notification migration is already applied or apply only that pending migration through the established operator workflow. Preserve the existing notes; publish a new backend-only note only after health and behavior checks confirm deployment. No native build, live location lookup, real call, remote push, SMS, or other service restart is included.
+
+## Backend-only deployment note
+
+A versioned data-only migration publishes one `Backend`/`API-06d8dcd` note to each platform feed after the API health checks. It uses a transaction advisory lock, the actual publication-time clock, fixed reviewed content, and refuses non-identical conflicts without overwriting earlier entries. The migration does not change application schema or authentication.
+
+The exact migration was tested on disposable PostgreSQL 18: first run created two rows, a repeated run kept two rows, and a deliberately modified synthetic row caused a conflict refusal while leaving the row count unchanged. No live note rows were modified during that test.
