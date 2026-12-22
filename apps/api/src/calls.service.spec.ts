@@ -63,6 +63,7 @@ describe("CallsService history direction", () => {
     const history = await service.history(viewerId, 1, 20);
     expect(history.items[0]).toMatchObject({ direction: "INCOMING", participant: { id: otherId, nickname: "Other member" } });
     expect(history.items[0]).not.toHaveProperty("participant.phoneE164");
+    expect(history.items[0]?.connectedDurationSeconds).toBe(0);
   });
 
   it("marks calls made by the viewer as outgoing and keeps the recipient profile", async () => {
@@ -77,6 +78,29 @@ describe("CallsService history direction", () => {
     const history = await service.history(viewerId, 1, 20);
     expect(history.items[0]).toMatchObject({ direction: "OUTGOING", participant: { id: otherId, nickname: "Other member" } });
     expect(history.items[0]).not.toHaveProperty("participant.phoneE164");
+  });
+
+  it("reports connected duration only from actual start and end timestamps", async () => {
+    const connected = { ...call(otherId, viewerId), startedAt: new Date("2026-12-01T00:00:00.500Z"), endedAt: new Date("2026-12-01T00:02:10.900Z") };
+    const notConnected = { ...call(otherId, viewerId, "CANCELLED"), startedAt: null, endedAt: new Date("2026-12-01T00:02:10.900Z") };
+    const prisma = {
+      callSession: { findMany: async () => [connected, notConnected], count: async () => 2 },
+      $transaction: async (operations: Promise<unknown>[]) => Promise.all(operations),
+    };
+    const service = new CallsService(prisma as unknown as PrismaService);
+    const history = await service.history(viewerId, 1, 20);
+    expect(history.items.map((item) => item.connectedDurationSeconds)).toEqual([130, null]);
+  });
+
+  it("disables history interaction when either participant has blocked the other", async () => {
+    const blocked = { ...call(otherId, viewerId), initiator: { ...user(otherId, "Other member"), blocksMade: [{ id: "block-id" }], blocksReceived: [] } };
+    const prisma = {
+      callSession: { findMany: async () => [blocked], count: async () => 1 },
+      $transaction: async (operations: Promise<unknown>[]) => Promise.all(operations),
+    };
+    const service = new CallsService(prisma as unknown as PrismaService);
+    const history = await service.history(viewerId, 1, 20);
+    expect(history.items[0]?.interactionAllowed).toBe(false);
   });
 });
 
@@ -95,6 +119,55 @@ describe("CallsService state transitions", () => {
     });
     expect(findFirst).toHaveBeenCalledWith(expect.objectContaining({
       where: { status: { in: ["QUEUED", "RINGING", "ACTIVE"] }, OR: [{ initiatorId: viewerId }, { receiverId: viewerId }] },
+    }));
+  });
+
+  it("declines only a ringing call addressed to the authenticated receiver", async () => {
+    const ringing = call(otherId, viewerId, "RINGING");
+    const declined = { ...ringing, status: "DECLINED" as const, endedAt: new Date() };
+    const findUnique = jest.fn<() => Promise<typeof ringing | typeof declined>>().mockResolvedValueOnce(ringing).mockResolvedValueOnce(declined);
+    const updateMany = jest.fn<() => Promise<{ count: number }>>().mockResolvedValue({ count: 1 });
+    const service = new CallsService({ callSession: { findUnique, updateMany } } as unknown as PrismaService);
+
+    await expect(service.decline(viewerId, ringing.id)).resolves.toMatchObject({ status: "DECLINED" });
+    expect(updateMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: ringing.id, receiverId: viewerId, status: "RINGING" },
+      data: expect.objectContaining({ status: "DECLINED" }),
+    }));
+  });
+
+  it("commits a timed out ringing call as missed when accept races its TTL", async () => {
+    const ringing = { ...call(otherId, viewerId, "RINGING"), createdAt: new Date(Date.now() - 120_000) };
+    const missed = { ...ringing, status: "MISSED" as const, endedAt: new Date() };
+    const findUnique = jest.fn<() => Promise<typeof ringing | typeof missed>>()
+      .mockResolvedValueOnce(ringing)
+      .mockResolvedValueOnce(ringing)
+      .mockResolvedValueOnce(missed);
+    const updateMany = jest.fn<() => Promise<{ count: number }>>().mockResolvedValue({ count: 1 });
+    const transaction = async <T>(operation: (tx: { $queryRaw: () => Promise<unknown[]>; callSession: { findUnique: typeof findUnique; updateMany: typeof updateMany } }) => Promise<T>) => operation({
+      $queryRaw: async () => [],
+      callSession: { findUnique, updateMany },
+    });
+    const service = new CallsService({ $transaction: transaction } as unknown as PrismaService);
+
+    await expect(service.accept(viewerId, ringing.id)).resolves.toMatchObject({ status: "MISSED" });
+    expect(updateMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: ringing.id, status: "RINGING", receiverId: viewerId },
+      data: expect.objectContaining({ status: "MISSED" }),
+    }));
+  });
+
+  it("records a timed out recipient ringing call as missed, not caller-cancelled", async () => {
+    const ringing = { ...call(otherId, viewerId, "RINGING"), createdAt: new Date(Date.now() - 120_000) };
+    const missed = { ...ringing, status: "MISSED" as const, endedAt: new Date() };
+    const findUnique = jest.fn<() => Promise<typeof ringing | typeof missed>>().mockResolvedValueOnce(ringing).mockResolvedValueOnce(missed);
+    const updateMany = jest.fn<() => Promise<{ count: number }>>().mockResolvedValue({ count: 1 });
+    const service = new CallsService({ callSession: { findUnique, updateMany } } as unknown as PrismaService);
+
+    await expect(service.get(viewerId, ringing.id)).resolves.toMatchObject({ status: "MISSED" });
+    expect(updateMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: ringing.id, status: "RINGING", receiverId: { not: null } },
+      data: expect.objectContaining({ status: "MISSED" }),
     }));
   });
 
@@ -177,6 +250,28 @@ describe("CallsService state transitions", () => {
     expect(updateMany).not.toHaveBeenCalled();
   });
 
+  it("revalidates active adult presence, freshness and call mode for both participants before acceptance", async () => {
+    const ringing = call(otherId, viewerId, "RINGING");
+    const participantQueries: unknown[] = [];
+    const updateMany = jest.fn<() => Promise<{ count: number }>>().mockResolvedValue({ count: 1 });
+    const tx = {
+      $queryRaw: async () => [],
+      callSession: { findUnique: async () => ringing, updateMany },
+      userBlock: { findFirst: async () => null },
+      user: {
+        findFirst: async (args: { where: unknown }) => { participantQueries.push(args.where); return null; },
+      },
+    };
+    const prisma = { $transaction: async <T>(callback: (transaction: typeof tx) => Promise<T>) => callback(tx) };
+    const service = new CallsService(prisma as unknown as PrismaService);
+
+    await expect(service.accept(viewerId, ringing.id)).rejects.toMatchObject({ response: { code: "CALL_NOT_ACCEPTABLE" } });
+    expect(participantQueries).toHaveLength(2);
+    expect(participantQueries).toContainEqual(expect.objectContaining({ id: viewerId, status: "ACTIVE", dateOfBirth: { lte: expect.any(Date) }, lastSeenAt: { gt: expect.any(Date) }, audioCallsEnabled: true }));
+    expect(participantQueries).toContainEqual(expect.objectContaining({ id: otherId, status: "ACTIVE", dateOfBirth: { lte: expect.any(Date) }, lastSeenAt: { gt: expect.any(Date) }, audioCallsEnabled: true }));
+    expect(updateMany).not.toHaveBeenCalled();
+  });
+
   it("rejects cancellation if the call stopped being queued or ringing", async () => {
     const ringing = call(viewerId, otherId, "RINGING");
     const updateMany = jest.fn<() => Promise<{ count: number }>>().mockResolvedValue({ count: 0 });
@@ -196,11 +291,13 @@ describe("CallsService state transitions", () => {
 });
 
 describe("CallsService Matrimony introduction calls", () => {
-  function serviceFor(options: { accepted?: boolean; consentingProfiles?: boolean; engaged?: boolean; videoEnabled?: boolean; initiatorAudioEnabled?: boolean; blocked?: boolean; underage?: boolean } = {}) {
+  function serviceFor(options: { accepted?: boolean; consentingProfiles?: boolean; engaged?: boolean; videoEnabled?: boolean; initiatorAudioEnabled?: boolean; blocked?: boolean; underage?: boolean; callerUnderageAtCall?: boolean; targetUnderageAtCall?: boolean } = {}) {
     let createInput: unknown;
     let participantQuery: unknown;
+    const availabilityQueries: unknown[] = [];
     const participant = {
       ...user(otherId, "Other member"),
+      dateOfBirth: options.targetUnderageAtCall ? new Date(Date.UTC(new Date().getUTCFullYear() - 17, 0, 1)) : new Date("1990-01-01T00:00:00.000Z"),
       lastSeenAt: new Date(),
       defaultAvatar: null,
       initiatedCalls: [],
@@ -215,7 +312,10 @@ describe("CallsService Matrimony introduction calls", () => {
         findMany: async () => options.consentingProfiles === false ? [] : [viewerId, otherId].map((id) => ({ userId: id, user: { status: "ACTIVE", dateOfBirth: options.underage && id === otherId ? new Date(Date.UTC(new Date().getUTCFullYear() - 17, 0, 1)) : new Date("1990-01-01") } })),
       },
       user: {
-        findFirst: async (input: { where: { id?: string; audioCallsEnabled?: boolean; videoCallsEnabled?: boolean }; select?: { id: boolean } }) => {
+        findFirst: async (input: { where: { id?: string; audioCallsEnabled?: boolean; videoCallsEnabled?: boolean; dateOfBirth?: unknown; lastSeenAt?: unknown }; select?: { id: boolean } }) => {
+          availabilityQueries.push(input);
+          if (input.where.id === viewerId && input.where.dateOfBirth && options.callerUnderageAtCall) return null;
+          if (input.where.id === otherId && input.where.dateOfBirth && options.targetUnderageAtCall) return null;
           if (input.where.id === viewerId && input.where.audioCallsEnabled && options.initiatorAudioEnabled === false) return null;
           if (input.where.id === viewerId && input.select?.id) return { id: viewerId };
           participantQuery = input;
@@ -234,7 +334,7 @@ describe("CallsService Matrimony introduction calls", () => {
       },
     };
     const prisma = { $transaction: async <T>(callback: (transaction: typeof tx) => Promise<T>) => callback(tx) };
-    return { service: new CallsService(prisma as unknown as PrismaService), created: () => createInput, participantQuery: () => participantQuery };
+    return { service: new CallsService(prisma as unknown as PrismaService), created: () => createInput, participantQuery: () => participantQuery, availabilityQueries: () => availabilityQueries };
   }
 
   it("rejects a call unless an accepted interest connects the two members", async () => {
@@ -257,6 +357,7 @@ describe("CallsService Matrimony introduction calls", () => {
     await expect(fixture.service.startMatrimonyIntroductionCall(viewerId, "interest-id", "AUDIO")).resolves.toMatchObject({ id: "new-call", participant: { id: otherId } });
     expect(fixture.created()).toMatchObject({ data: { initiatorId: viewerId, receiverId: otherId, mode: "AUDIO", status: "RINGING" } });
     expect(fixture.participantQuery()).toMatchObject({ where: { id: otherId, audioCallsEnabled: true } });
+    expect(fixture.participantQuery()).toMatchObject({ where: { dateOfBirth: { lte: expect.any(Date) }, lastSeenAt: { gt: expect.any(Date) } } });
     expect(fixture.participantQuery()).toMatchObject({ where: { OR: [
       { presencePreference: "ONLINE" },
       { presencePreference: "AWAY", OR: [
@@ -264,6 +365,25 @@ describe("CallsService Matrimony introduction calls", () => {
         { presencePreferenceExpiresAt: { lte: expect.any(Date) } },
       ] },
     ] } });
+    expect(fixture.availabilityQueries()).toContainEqual(expect.objectContaining({
+      where: expect.objectContaining({ id: viewerId, dateOfBirth: { lte: expect.any(Date) }, lastSeenAt: { gt: expect.any(Date) }, audioCallsEnabled: true }),
+    }));
+  });
+
+  it("requires direct call initiators and targets to be active adults with fresh presence and matching call-mode preference", async () => {
+    const eligible = serviceFor();
+    await expect(eligible.service.startDirectCall(viewerId, otherId, "AUDIO")).resolves.toMatchObject({ status: "RINGING" });
+    expect(eligible.availabilityQueries()).toContainEqual(expect.objectContaining({
+      where: expect.objectContaining({ id: viewerId, status: "ACTIVE", dateOfBirth: { lte: expect.any(Date) }, lastSeenAt: { gt: expect.any(Date) }, audioCallsEnabled: true }),
+    }));
+    expect(eligible.availabilityQueries()).toContainEqual(expect.objectContaining({
+      where: expect.objectContaining({ id: otherId, status: "ACTIVE", dateOfBirth: { lte: expect.any(Date) }, lastSeenAt: { gt: expect.any(Date) }, audioCallsEnabled: true }),
+    }));
+
+    const underageCaller = serviceFor({ callerUnderageAtCall: true });
+    await expect(underageCaller.service.startDirectCall(viewerId, otherId, "AUDIO")).rejects.toMatchObject({ response: { code: "CALL_NOT_STARTABLE" } });
+    const underageTarget = serviceFor({ targetUnderageAtCall: true });
+    await expect(underageTarget.service.startDirectCall(viewerId, otherId, "AUDIO")).rejects.toMatchObject({ response: { code: "PARTICIPANT_UNAVAILABLE" } });
   });
 
   it("keeps mode preferences and existing-call validation enforced", async () => {
@@ -327,6 +447,7 @@ describe("CallsService matchmaking exclusivity", () => {
       receiver: null,
     };
     const receivedCallFilters: unknown[] = [];
+    const candidateRevalidationFilters: unknown[] = [];
     const tx = {
       $queryRaw: async () => [],
       userBlock: { findMany: async () => [], findFirst: async () => null },
@@ -334,7 +455,7 @@ describe("CallsService matchmaking exclusivity", () => {
         findUnique: async () => ({ gender: "MALE", discoveryPreference: "WOMEN" }),
         findFirst: async (args: { where: { id?: string | { notIn: string[] }; initiatedCalls?: unknown }; select?: unknown }) => {
           if (args.select && args.where.id === viewerId) return { id: viewerId };
-          if (args.where.id === otherId && args.where.initiatedCalls) return null;
+          if (args.where.id === otherId && args.where.initiatedCalls) { candidateRevalidationFilters.push(args.where); return null; }
           if (typeof args.where.id === "object") {
             candidateSelectionCount++;
             receivedCallFilters.push(args.where);
@@ -358,9 +479,14 @@ describe("CallsService matchmaking exclusivity", () => {
 
     await expect(service.startMatch(viewerId, preferences)).resolves.toMatchObject({ status: "QUEUED", participant: null });
     expect(receivedCallFilters[0]).toMatchObject({
+      status: "ACTIVE",
+      dateOfBirth: { lte: expect.any(Date) },
+      lastSeenAt: { gt: expect.any(Date) },
+      audioCallsEnabled: true,
       initiatedCalls: { none: { status: { in: ["QUEUED", "RINGING", "ACTIVE"] } } },
       receivedCalls: { none: { status: { in: ["QUEUED", "RINGING", "ACTIVE"] } } },
     });
+    expect(candidateRevalidationFilters[0]).toMatchObject({ status: "ACTIVE", dateOfBirth: { lte: expect.any(Date) }, lastSeenAt: { gt: expect.any(Date) }, audioCallsEnabled: true });
   });
 
   it("pairs a compatible queued request atomically when a new matching user starts", async () => {
@@ -388,6 +514,7 @@ describe("CallsService matchmaking exclusivity", () => {
     const pairedCall = { ...queuedCall, receiverId: viewerId, status: "RINGING", receiver: user(viewerId, "Viewer") };
     const lockRequests: unknown[] = [];
     const callUpdates: unknown[] = [];
+    const participantReservationQueries: unknown[] = [];
     let queuedFetches = 0;
     const tx = {
       $queryRaw: async (query: unknown) => { lockRequests.push(query); return []; },
@@ -397,7 +524,8 @@ describe("CallsService matchmaking exclusivity", () => {
       },
       user: {
         findUnique: async () => ({ gender: "MALE", discoveryPreference: "WOMEN" }),
-        findFirst: async (args: { where: { id?: string }; select?: unknown }) => {
+        findFirst: async (args: { where: { id?: string; dateOfBirth?: unknown; lastSeenAt?: unknown; audioCallsEnabled?: boolean }; select?: unknown }) => {
+          participantReservationQueries.push(args.where);
           if (args.where.id === viewerId) return { id: viewerId };
           if (args.where.id === otherId) return queuedPeer;
           return null;
@@ -423,6 +551,20 @@ describe("CallsService matchmaking exclusivity", () => {
       where: { id: "queued-request", status: "QUEUED", receiverId: null },
       data: { receiverId: viewerId, status: "RINGING" },
     });
+    expect(participantReservationQueries).toContainEqual(expect.objectContaining({
+      id: viewerId,
+      status: "ACTIVE",
+      dateOfBirth: { lte: expect.any(Date) },
+      lastSeenAt: { gt: expect.any(Date) },
+      audioCallsEnabled: true,
+    }));
+    expect(participantReservationQueries).toContainEqual(expect.objectContaining({
+      id: otherId,
+      status: "ACTIVE",
+      dateOfBirth: { lte: expect.any(Date) },
+      lastSeenAt: { gt: expect.any(Date) },
+      audioCallsEnabled: true,
+    }));
     expect(lockRequests).toHaveLength(2);
   });
 });

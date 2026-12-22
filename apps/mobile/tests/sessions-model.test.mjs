@@ -1,0 +1,81 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import test from "node:test";
+import { callStatusLabel, canStartCall, contextMenuPosition, formatConnectedDuration, groupCallHistoryByDate } from "../src/sessions-model.ts";
+
+function call(id, createdAt, participantId = "person-1") {
+  return { id, createdAt, participant: { id: participantId }, mode: "AUDIO", status: "ENDED", direction: "OUTGOING" };
+}
+
+function profile(overrides = {}) {
+  return { id: "person-1", nickname: "Person", presence: "AVAILABLE", online: true, audioCallsEnabled: true, videoCallsEnabled: true, ...overrides };
+}
+
+test("date groups use local calendar dates and retain individual calls to the same user", () => {
+  const now = new Date(2025, 0, 8, 12, 0, 0);
+  const items = [
+    call("today-a", new Date(2025, 0, 8, 10).toISOString()),
+    call("today-b", new Date(2025, 0, 8, 9).toISOString()),
+    call("yesterday", new Date(2025, 0, 7, 23, 0).toISOString()),
+    call("last-year", new Date(2024, 11, 31, 14, 0).toISOString()),
+  ];
+  const sections = groupCallHistoryByDate(items, now);
+  assert.deepEqual(sections.map(section => section.title), ["Today", "Yesterday", "December 31, 2024"]);
+  assert.deepEqual(sections[0].data.map(item => item.id), ["today-a", "today-b"]);
+  assert.equal(sections.reduce((count, section) => count + section.data.length, 0), 4);
+});
+
+test("calendar subtraction handles yesterday at DST boundaries", () => {
+  const now = new Date(2024, 2, 11, 12, 0, 0);
+  const previousCalendarDay = new Date(2024, 2, 10, 23, 50, 0);
+  const sections = groupCallHistoryByDate([call("dst-yesterday", previousCalendarDay.toISOString())], now);
+  assert.equal(sections[0]?.title, "Yesterday");
+});
+
+test("call controls fail closed unless caller/profile availability and the requested mode are enabled", () => {
+  const ready = profile();
+  assert.equal(canStartCall(ready, "AUDIO"), true);
+  assert.equal(canStartCall(ready, "VIDEO"), true);
+  assert.equal(canStartCall(profile({ videoCallsEnabled: false }), "VIDEO"), false);
+  assert.equal(canStartCall(profile({ presence: "BUSY" }), "AUDIO"), false);
+  assert.equal(canStartCall(profile({ online: false }), "AUDIO"), false);
+  assert.equal(canStartCall(ready, "AUDIO", false), false);
+  assert.equal(canStartCall(null, "AUDIO"), false);
+});
+
+test("connected duration shows only supplied seconds and supports minute boundaries", () => {
+  assert.equal(formatConnectedDuration(0), "0:00");
+  assert.equal(formatConnectedDuration(59.9), "0:59");
+  assert.equal(formatConnectedDuration(125), "2:05");
+  assert.equal(formatConnectedDuration(-1), "0:00");
+});
+
+test("context menu stays within screen edges for left, right, and bottom anchors", () => {
+  const left = contextMenuPosition(20, 20, 320, 500);
+  assert.equal(left.top, 20);
+  assert.ok(left.right <= 90);
+  assert.ok(left.right >= 12);
+  const rightBottom = contextMenuPosition(315, 490, 320, 500);
+  assert.equal(rightBottom.right, 12);
+  assert.equal(rightBottom.top, 298);
+});
+
+test("call states have readable labels, including missed and failed calls", () => {
+  assert.equal(callStatusLabel("MISSED"), "Missed");
+  assert.equal(callStatusLabel("DECLINED"), "Declined");
+  assert.equal(callStatusLabel("FAILED"), "Failed");
+  assert.equal(callStatusLabel("UNKNOWN"), "Call");
+});
+
+test("the sessions screen owns one dismissible anchored menu and uses authenticated API helpers", () => {
+  const screen = readFileSync(join(import.meta.dirname, "../src/SessionsScreen.tsx"), "utf8");
+  const api = readFileSync(join(import.meta.dirname, "../src/services/api.ts"), "utf8");
+  assert.match(screen, /useState<MenuTarget \| null>\(null\)/);
+  assert.match(screen, /onRequestClose=\{closeMenu\}/);
+  assert.match(screen, /accessibilityLabel="Close menu"[\s\S]*?onPress=\{closeMenu\}/);
+  assert.match(screen, /BackHandler\.addEventListener\("hardwareBackPress"/);
+  assert.match(api, /getCallHistoryPage[\s\S]*?\?page=\$\{encodeURIComponent\(page\)\}&limit=\$\{encodeURIComponent\(limit\)\}/);
+  assert.match(api, /getFavourites\(session: AuthSession\)[\s\S]*?"\/api\/v1\/favourites"/);
+  assert.match(api, /updateFavouriteOnlinePreference[\s\S]*?"\/api\/v1\/favourites\/notification-preference"/);
+});

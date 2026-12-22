@@ -84,6 +84,12 @@ export class CallsController {
   async cancel(@CurrentUser() user: UserClaims, @Param("id", ParseUUIDPipe) id: string): Promise<{ data: CallSession }> {
     return data(await this.calls.cancel(user.sub, id));
   }
+
+  @Post(":id/decline")
+  @HttpCode(HttpStatus.OK)
+  async decline(@CurrentUser() user: UserClaims, @Param("id", ParseUUIDPipe) id: string): Promise<{ data: CallSession }> {
+    return data(await this.calls.decline(user.sub, id));
+  }
 }
 
 function clampInt(value: string | undefined, min: number, max: number, fallback: number): number {
