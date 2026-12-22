@@ -16,6 +16,7 @@ $containerTempDir = "/tmp/uokay-qa-maintenance"
 $auditPath = Join-Path $env:LOCALAPPDATA "UOkayQA\Maintenance\maintenance-audit.jsonl"
 $operatorSid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
 $staged = $false
+$coreStaged = $false
 
 function Assert-PrivateAcl([string]$Path) {
   $acl = Get-Acl -LiteralPath $Path
@@ -95,8 +96,18 @@ try {
   $databaseName = $databaseUrl.Path.TrimStart("/")
   if (-not $databaseName -or $databaseName.Contains("/")) { throw "Database identity could not be verified." }
 
-  $existingCore = docker exec $containerName sh -lc "test -e $temporaryCore && exit 1 || exit 0"
-  if ($LASTEXITCODE -ne 0) { throw "A maintenance source path already exists in the API container." }
+  $corePresent = docker exec $containerName sh -lc "test -s $temporaryCore"
+  $coreAlreadyPresent = ($LASTEXITCODE -eq 0)
+  if ($IssueSuffix) {
+    $approvedRevision = "c0498c761c8b6cf708cddded06db23c0f0c6174f"
+    $approvedImageId = "sha256:885076b9c503b079c51768181ae42eceb3cb2261fc5d646b4a789abb6944d6df"
+    $imageMetadata = (docker image inspect $inspection.Config.Image | ConvertFrom-Json)[0]
+    if ($imageMetadata.Config.Labels.'org.opencontainers.image.revision' -ne $approvedRevision -or $inspection.Image -ne $approvedImageId -or -not $coreAlreadyPresent) {
+      throw "Temporary code issuance requires the exact verified API image and its compiled maintenance module."
+    }
+  } elseif ($coreAlreadyPresent) {
+    throw "A maintenance source path already exists in the API container."
+  }
   $existingScript = docker exec $containerName sh -lc "test -e $temporaryScript && exit 1 || exit 0"
   if ($LASTEXITCODE -ne 0) { throw "A maintenance script path already exists in the API container." }
   $scriptDirectoryPresent = docker exec $containerName sh -lc "test -d $containerScriptDir"
@@ -108,10 +119,15 @@ try {
   $temporaryDirectoryPresent = docker exec $containerName sh -lc "test -e $containerTempDir"
   if ($LASTEXITCODE -eq 0) { throw "A previous QA maintenance staging directory exists. Inspect and clean it before retrying." }
   $staged = $true
-  $compiledCore = Join-Path $repoApi "dist\src\qa-account-maintenance.js"
-  if (-not (Test-Path -LiteralPath $compiledCore)) { throw "The verified maintenance module has not been built." }
-  docker cp $compiledCore "${containerName}:$temporaryCore" | Out-Null
+  if (-not $IssueSuffix) {
+    $compiledCore = Join-Path $repoApi "dist\src\qa-account-maintenance.js"
+    if (-not (Test-Path -LiteralPath $compiledCore)) { throw "The verified maintenance module has not been built." }
+    docker cp $compiledCore "${containerName}:$temporaryCore" | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "The verified maintenance module could not be staged." }
+    $coreStaged = $true
+  }
   docker cp (Join-Path $repoApi "scripts\qa-account-maintenance.ts") "${containerName}:$temporaryScript" | Out-Null
+  if ($LASTEXITCODE -ne 0) { throw "Temporary QA maintenance script could not be staged." }
   $allowlistJson = [System.IO.File]::ReadAllText($allowlistPath)
   $allowlistWriter = 'const fs=require("node:fs");const d="/tmp/uokay-qa-maintenance";const p=d+"/approved-targets.json";fs.mkdirSync(d,{recursive:true,mode:0o700});fs.writeFileSync(p,fs.readFileSync(0,"utf8"),{mode:0o600});fs.chmodSync(d,0o700);fs.chmodSync(p,0o600);'
   $allowlistJson | docker exec -i $containerName node -e $allowlistWriter
@@ -204,7 +220,8 @@ try {
 } finally {
   if ($staged) {
     docker exec $containerName sh -lc "rm -f $containerAllowlist" | Out-Null
-    docker exec --user 0 $containerName sh -lc "rm -f $temporaryScript $temporaryCore" | Out-Null
+    docker exec --user 0 $containerName sh -lc "rm -f $temporaryScript" | Out-Null
+    if ($coreStaged) { docker exec --user 0 $containerName sh -lc "rm -f $temporaryCore" | Out-Null }
     docker exec $containerName rmdir $containerTempDir 2>$null | Out-Null
     if ($createdScriptDirectory) { docker exec --user 0 $containerName rmdir $containerScriptDir 2>$null | Out-Null }
   }
