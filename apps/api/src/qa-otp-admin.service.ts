@@ -8,7 +8,7 @@ import { readQaOtpCredentials } from "./qa-otp-credentials.js";
 import { canIssueQaOtpCodes, isQaOtpAdminTargetSuffix, QA_OTP_ADMIN_TARGET_SUFFIXES, type QaOtpAdminTargetSuffix } from "./qa-otp-admin-authorization.js";
 
 type QaOtpAdminActor = { id: string; role: AdminRole };
-type TargetCredential = { phoneE164: string; suffix: QaOtpAdminTargetSuffix; userId: string };
+type TargetCredential = { phoneE164: string; suffix: QaOtpAdminTargetSuffix; userId: string | null; enrollment: boolean };
 type TargetUser = { id: string; status: string; qaTestAccount: boolean; acceptedTermsAt: Date | null };
 
 @Injectable()
@@ -55,7 +55,7 @@ export class QaOtpAdminService {
           where: { phoneE164: credential.phoneE164 },
           select: { id: true, status: true, qaTestAccount: true, acceptedTermsAt: true },
         });
-        if (!this.isEligible(user, credential) || user.id !== currentUser.id) {
+        if (!this.isEligible(user, credential) || user?.id !== currentUser?.id) {
           throw new NotFoundException({ code: "QA_OTP_TARGET_UNAVAILABLE", message: "That approved QA account is unavailable." });
         }
         const active = await tx.otpChallenge.findFirst({
@@ -93,11 +93,17 @@ export class QaOtpAdminService {
   private async readApprovedCredentials(): Promise<TargetCredential[]> {
     try {
       const credentials = await readQaOtpCredentials(configuration.qaOtpCredentialsFile);
-      const matches = QA_OTP_ADMIN_TARGET_SUFFIXES.flatMap((suffix) => {
+      const matches = QA_OTP_ADMIN_TARGET_SUFFIXES.flatMap<TargetCredential>((suffix): TargetCredential[] => {
         const found = credentials.filter((credential) => credential.phoneE164.endsWith(suffix));
         if (found.length > 1) throw new Error("Ambiguous approved QA target.");
-        if (found.length !== 1 || !found[0] || found[0].userId === null || found[0].enrollment === true) return [];
-        return [{ phoneE164: found[0].phoneE164, suffix, userId: found[0].userId }];
+        if (found.length !== 1 || !found[0]) return [];
+        if (found[0].enrollment === true) {
+          return suffix === "1682" && found[0].userId === null
+            ? [{ phoneE164: found[0].phoneE164, suffix, userId: null, enrollment: true }]
+            : [];
+        }
+        if (found[0].userId === null) return [];
+        return [{ phoneE164: found[0].phoneE164, suffix, userId: found[0].userId, enrollment: false }];
       });
       return matches;
     } catch {
@@ -105,7 +111,10 @@ export class QaOtpAdminService {
     }
   }
 
-  private isEligible(user: TargetUser | null, credential: TargetCredential): user is TargetUser {
+  private isEligible(user: TargetUser | null, credential: TargetCredential): boolean {
+    if (credential.enrollment) {
+      return user === null || (user.status === "ACTIVE" && user.qaTestAccount);
+    }
     return Boolean(user && user.id === credential.userId && user.status === "ACTIVE" && user.qaTestAccount && user.acceptedTermsAt);
   }
 }

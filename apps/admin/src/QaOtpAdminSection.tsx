@@ -46,7 +46,11 @@ export function QaOtpAdminSection({ token, onSignOut }: { token: string; onSignO
     {error && <div className="notice notice-error" role="alert"><span className="notice-icon">!</span><div><strong>Code request unavailable</strong><p>{error}</p></div></div>}
     {loading ? <div className="loading-row"><span className="spinner spinner-dark" /> Checking approved QA accounts…</div> : <div className="qa-otp-targets">
       {targets.map((target) => <div className="qa-otp-target" key={target.suffix}>
-        <div><strong>Account ending {target.suffix}</strong><small>{target.available ? "Ready for a temporary sign-in code" : "Unavailable until configured as an active QA account"}</small></div>
+        <div><strong>Account ending {target.suffix}</strong><small>{target.available
+          ? target.suffix === "1682"
+            ? "Ready for a temporary code; first-time enrollment still requires in-app consent"
+            : "Ready for a temporary sign-in code"
+          : "Unavailable until configured as an active QA account"}</small></div>
         <button className="button button-primary" type="button" disabled={!target.available || Boolean(busySuffix)} onClick={() => void issue(target.suffix)}>
           {busySuffix === target.suffix ? <><span className="spinner" /> Generating…</> : "Generate code"}
         </button>

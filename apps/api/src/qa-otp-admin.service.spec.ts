@@ -165,4 +165,54 @@ describe("QA OTP admin issuance", () => {
     expect(tx.otpChallenge.create).not.toHaveBeenCalled();
     expect(tx.adminAuditLog.create).not.toHaveBeenCalled();
   });
+
+  it("issues only the explicit 1682 pending-enrollment challenge without creating a user, and verification still requires consent", async () => {
+    const enrollmentCode = randomBytes(32).toString("base64url");
+    await writeFile(configuration.qaOtpCredentialsFile!, JSON.stringify({ accounts: [{
+      phoneE164: targets[2], userId: null, enrollment: true, code: enrollmentCode,
+    }] }));
+    const pendingUserLookup = jest.fn(async () => null);
+    const pendingTx = {
+      $queryRaw: jest.fn(async (..._args: unknown[]) => []),
+      user: { findUnique: pendingUserLookup },
+      otpChallenge: {
+        findFirst: jest.fn(async () => null),
+        create: jest.fn(async (_args: unknown): Promise<void> => undefined),
+      },
+      adminAuditLog: { create: jest.fn(async (_args: unknown): Promise<void> => undefined) },
+    };
+    const pendingPrisma = {
+      user: { findUnique: pendingUserLookup },
+      $transaction: jest.fn(async (work: (value: typeof pendingTx) => Promise<unknown>) => work(pendingTx)),
+    } as unknown as PrismaService;
+    const service = new QaOtpAdminService(pendingPrisma);
+    const listed = await service.listTargets(owner);
+    expect(listed).toEqual([
+      { suffix: "1680", available: false },
+      { suffix: "1681", available: false },
+      { suffix: "1682", available: true },
+    ]);
+
+    const issued = await service.issue(owner, "1682");
+    expect(issued.suffix).toBe("1682");
+    expect(issued.code).toMatch(/^\d{6}$/);
+    const challenge = (pendingTx.otpChallenge.create as jest.Mock).mock.calls[0]?.[0] as { data: {
+      id: string; phoneE164: string; codeHash: string; salt: string; expiresAt: Date;
+    } };
+    expect(challenge.data.phoneE164).toBe(targets[2]);
+    expect(pendingUserLookup).toHaveBeenCalled();
+    expect(JSON.stringify(pendingTx.adminAuditLog.create.mock.calls)).not.toContain(issued.code);
+
+    const authTransaction = jest.fn(async (_work: unknown) => { throw new Error("Consent failure must happen before account transaction."); });
+    const auth = new AuthService({
+      otpChallenge: { findFirst: jest.fn(async () => ({ ...challenge.data, consumedAt: null, attempts: 0 })) },
+      user: { findUnique: jest.fn(async () => null) },
+      $transaction: authTransaction,
+    } as never, { signAsync: jest.fn(async () => "synthetic-access") } as never);
+    await expect(auth.verifyOtp({
+      countryCode: "+1", phoneNumber: "4155551682", code: issued.code,
+      ageConfirmed: true, termsAccepted: false, privacyAccepted: true,
+    } as never, true)).rejects.toMatchObject({ response: { code: "LEGAL_CONSENT_REQUIRED" } });
+    expect(authTransaction).not.toHaveBeenCalled();
+  });
 });
