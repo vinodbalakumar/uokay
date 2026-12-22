@@ -1,0 +1,55 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { canStartProfileCall, connectColumnCount, prioritizeAvailableProfiles } from "../src/connect-profile-state.ts";
+
+const profile = (id, overrides = {}) => ({
+  id,
+  nickname: id,
+  age: null,
+  presence: "AVAILABLE",
+  offlineSinceAt: null,
+  avatarUrl: null,
+  bio: null,
+  languages: [],
+  locationName: null,
+  interests: [],
+  online: true,
+  callAvailability: null,
+  gender: null,
+  audioCallsEnabled: true,
+  videoCallsEnabled: true,
+  defaultAvatarId: null,
+  defaultAvatar: null,
+  ...overrides,
+});
+
+describe("Connect profile call affordances", () => {
+  it("enables only the server-advertised call modes for an available user", () => {
+    const audioOnly = profile("audio", { videoCallsEnabled: false });
+    assert.equal(canStartProfileCall(audioOnly, "AUDIO"), true);
+    assert.equal(canStartProfileCall(audioOnly, "VIDEO"), false);
+  });
+
+  it("keeps both call modes disabled for busy, offline, or unknown presence", () => {
+    for (const candidate of [
+      profile("busy", { presence: "BUSY", online: true }),
+      profile("offline", { presence: "OFFLINE", online: false }),
+      profile("unknown", { presence: "UNKNOWN", online: false }),
+    ]) {
+      assert.equal(canStartProfileCall(candidate, "AUDIO"), false);
+      assert.equal(canStartProfileCall(candidate, "VIDEO"), false);
+    }
+  });
+
+  it("prioritizes available people while preserving the API ranking in each group", () => {
+    const profiles = [profile("offline-a", { online: false, presence: "OFFLINE" }), profile("available-a"), profile("available-b"), profile("busy", { presence: "BUSY" })];
+    assert.deepEqual(prioritizeAvailableProfiles(profiles).map(item => item.id), ["available-a", "available-b", "offline-a", "busy"]);
+  });
+
+  it("uses one column on phones and two when tablet width is available", () => {
+    assert.equal(connectColumnCount(390, 844), 1);
+    assert.equal(connectColumnCount(844, 390), 1);
+    assert.equal(connectColumnCount(768, 1024), 2);
+    assert.equal(connectColumnCount(1024, 768), 2);
+  });
+});

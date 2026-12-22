@@ -61,6 +61,7 @@ function unavailableCachedProfile(id: string, nickname: string): UserProfile {
     bio: null,
     languages: [],
     locationName: null,
+    showLocation: false,
     interests: [],
     online: false,
     callAvailability: null,

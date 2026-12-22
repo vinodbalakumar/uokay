@@ -13,6 +13,10 @@ const blueSurface = "#E6F0FF";
 const lavenderSurface = "#F1EBFC";
 const border = "#EEEAF3";
 const inputBorder = "#E2E8F0";
+const pinkBorder = "#F5C4DD";
+const blueBorder = "#C6DCFF";
+const pinkBorderSoft = "#F6D5E7";
+const pinkSurfaceSoft = "#FFF7FB";
 const success = "#16A34A";
 const warning = "#F59E0B";
 const error = "#DC2626";
@@ -45,6 +49,10 @@ export const colors = {
   brandGradient: [primary, accent, secondary] as const,
   border,
   inputBorder,
+  pinkBorder,
+  blueBorder,
+  pinkBorderSoft,
+  pinkSurfaceSoft,
   inputFocused: primary,
   errorSurface: "#FEF2F2",
   errorBorder: "#FECACA",

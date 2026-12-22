@@ -8,7 +8,7 @@ import * as ImagePicker from "expo-image-picker";
 import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Alert, Animated, AppState, BackHandler, FlatList, Image, KeyboardAvoidingView, Modal, Platform, ScrollView, StyleSheet, Vibration, View, useWindowDimensions } from "react-native";
-import { setAudioModeAsync, useAudioPlayer } from "expo-audio";
+import { requestRecordingPermissionsAsync, setAudioModeAsync, useAudioPlayer } from "expo-audio";
 import Svg, { Circle, Defs, Ellipse, LinearGradient, Path, Stop } from "react-native-svg";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { getDeviceRegionCode } from "./src/CountryCodePicker";
@@ -37,6 +37,8 @@ import { ProfileAvatar } from "./src/ProfileAvatar";
 import { PresenceSettingsSheet } from "./src/PresenceSettingsSheet";
 import { formatPresenceSchedule, presenceColor, presenceLabel } from "./src/presence";
 import { CelebrityConnectScreen } from "./src/CelebrityConnectScreen";
+import { ConnectScreen } from "./src/ConnectScreen";
+import { favouritesStore, useFavouritesStore } from "./src/favourites-store";
 import { CallFeedbackScreen } from "./src/CallFeedbackScreen";
 import { LiveMediaRoom } from "./src/LiveMediaRoom.native";
 import { uconnectCardPresenceCopy } from "./src/uconnect-card-presence";
@@ -44,7 +46,6 @@ import { SpinHistoryScreen } from "./src/SpinHistoryScreen";
 import { SpinRulesScreen } from "./src/SpinRulesScreen";
 import { SpinWinScreen, type SpinStage } from "./src/SpinWinScreen";
 import { SessionsScreen } from "./src/SessionsScreen";
-import { favouritesStore, useFavouritesStore } from "./src/favourites-store";
 import { ProfilePhotoManager } from "./src/ProfilePhotoManager";
 import { AvatarSelectionScreen } from "./src/AvatarSelectionScreen";
 import { ReleaseNotesScreen } from "./src/ReleaseNotesScreen";
@@ -380,6 +381,7 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
   const [termsOK, setTermsOK] = useState(false);
   const [privacyOK, setPrivacyOK] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [matchingMode, setMatchingMode] = useState<CallMode | null>(null);
   const [presenceSheetOpen, setPresenceSheetOpen] = useState(false);
   const [presenceSaving, setPresenceSaving] = useState(false);
   const [presenceError, setPresenceError] = useState("");
@@ -451,6 +453,10 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
   const [callRecoveryLoading, setCallRecoveryLoading] = useState(false);
   const [callRecoveryError, setCallRecoveryError] = useState("");
   const callStartingRef = useRef(false);
+  const callPermissionCheckRef = useRef(false);
+  const matchCancelledRef = useRef(false);
+  const matchAttemptRef = useRef(0);
+  const cancelledMatchCallIdsRef = useRef(new Set<string>());
   const userEndedCallIdRef = useRef<string | null>(null);
   const callRef = useRef<CallSession | null>(null);
   const [friendsOverview, setFriendsOverview] = useState<FriendsOverview | null>(null);
@@ -967,7 +973,8 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
 
   useEffect(() => {
     if (screen === "home" || screen === "discover") void loadProfiles(appliedDiscoveryFilters);
-    if (screen === "home") { void loadSpinStatus(); void loadDemoBalance(); void refreshSocial(); }
+    if (screen === "home" || screen === "discover") { void loadSpinStatus(); void loadDemoBalance(); }
+    if (screen === "home") { void refreshSocial(); }
     if (screen === "spin") void loadSpinStatus();
     if (screen === "spin-history") void loadSpinHistory();
     if (screen === "profile") {
@@ -1182,18 +1189,71 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
     ...(session?.user.audioCallsEnabled ? ["AUDIO" as const] : []),
     ...(session?.user.videoCallsEnabled ? ["VIDEO" as const] : []),
   ];
+  const requestCallPermissions = async (mode: CallMode) => {
+    if (callPermissionCheckRef.current) return false;
+    callPermissionCheckRef.current = true;
+    try {
+      const microphone = await requestRecordingPermissionsAsync();
+      if (!microphone.granted) { notify("Allow microphone access in device settings before starting a call.", true); return false; }
+      if (mode === "VIDEO") {
+        const camera = await ImagePicker.requestCameraPermissionsAsync();
+        if (!camera.granted) { notify("Allow camera access in device settings before starting a video call.", true); return false; }
+      }
+      return true;
+    } catch {
+      notify("We couldn't check call permissions. Please try again.", true);
+      return false;
+    } finally { callPermissionCheckRef.current = false; }
+  };
   const match = async (mode: CallMode) => {
-    if (!session || busy || callStartingRef.current) return; setBusy(true); setMessage(""); callStartingRef.current = true;
+    if (!session || busy || callStartingRef.current || !randomCallModes.includes(mode)) return;
+    if (!await requestCallPermissions(mode)) return;
+    setBusy(true); setMatchingMode(mode); matchCancelledRef.current = false; setMessage(""); callStartingRef.current = true;
+    const attempt = ++matchAttemptRef.current;
+    let timeoutId: ReturnType<typeof setTimeout> | undefined;
     userEndedCallIdRef.current = null;
     try {
-      const nextCall = await startMatch(session, { mode, languages: session.user.languages.length ? session.user.languages : ["English", "Hindi"], interests: session.user.interests });
+      const request = startMatch(session, { mode, languages: session.user.languages, interests: session.user.interests });
+      const cancelCallWhenAvailable = async (pendingCall: CallSession) => {
+        if (cancelledMatchCallIdsRef.current.has(pendingCall.id)) return;
+        cancelledMatchCallIdsRef.current.add(pendingCall.id);
+        if (["QUEUED", "RINGING"].includes(pendingCall.status)) await cancelCall(session, pendingCall.id).catch(() => undefined);
+        else if (pendingCall.status === "ACTIVE") await endCall(session, pendingCall.id).catch(() => undefined);
+      };
+      void request.then(pendingCall => {
+        if (attempt !== matchAttemptRef.current || matchCancelledRef.current) void cancelCallWhenAvailable(pendingCall);
+      }).catch(() => undefined);
+      const timedOut = new Promise<never>((_, reject) => {
+        timeoutId = setTimeout(() => reject(new Error("CONNECT_MATCH_TIMEOUT")), 30_000);
+      });
+      const nextCall = await Promise.race([request, timedOut]);
+      if (matchCancelledRef.current) {
+        await cancelCallWhenAvailable(nextCall);
+        setMessage("Match request cancelled.");
+        setError(false);
+        return;
+      }
       callRef.current = nextCall; setCallDirection(nextCall.direction ?? "OUTGOING"); setCall(nextCall); setScreen("call");
     } catch (e) {
+      if (attempt !== matchAttemptRef.current) return;
+      if (e instanceof Error && e.message === "CONNECT_MATCH_TIMEOUT") {
+        matchCancelledRef.current = true;
+        notify("Matching took too long. Try again.", true);
+        return;
+      }
       if (e instanceof ApiRequestError && e.code === "CALL_ALREADY_ENGAGED") {
         const current = await reconcileCurrentCall(session, true);
         if (!current) notify("Your previous call has ended. Try again.", true);
       } else notify(errorText(e), true);
-    } finally { callStartingRef.current = false; setBusy(false); }
+    } finally { if (timeoutId) clearTimeout(timeoutId); callStartingRef.current = false; setMatchingMode(null); setBusy(false); }
+  };
+
+  const cancelMatching = () => {
+    if (!matchingMode) return;
+    matchCancelledRef.current = true;
+    matchAttemptRef.current += 1;
+    setMessage("Cancelling your match request…");
+    setError(false);
   };
 
   const selectRandomCallType = () => {
@@ -1202,7 +1262,7 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
   };
 
   const callProfile = async (target: UserProfile, mode: CallMode) => {
-    if (!session) return;
+    if (!session || busy || callStartingRef.current || !await requestCallPermissions(mode)) return;
     setBusy(true); setMessage(""); callStartingRef.current = true;
     userEndedCallIdRef.current = null;
     try {
@@ -1562,71 +1622,31 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
     </> : null}
   </ScrollView>;
 
-  const discoverSource = [...new Map([...profiles, ...offlineProfiles].map(profile => [profile.id, profile])).values()];
-  const discoverableProfiles = discoverSource.filter(profile => {
-    const query = connectSearch.trim().toLocaleLowerCase();
-    const textMatches = !query || [profile.nickname, ...profile.languages, ...profile.interests].some(value => value.toLocaleLowerCase().includes(query));
-    if (!textMatches) return false;
-    if (connectModeFilter === "ONLINE") return profile.presence === "AVAILABLE";
-    if (connectModeFilter === "AUDIO") return profile.presence === "AVAILABLE" && profile.audioCallsEnabled;
-    if (connectModeFilter === "VIDEO") return profile.presence === "AVAILABLE" && profile.videoCallsEnabled;
-    return true;
-  });
-  const connectHeader = <View style={s.connectListHeader}>
-    <View style={referenceScreenStyles.connectTopbar}><Pressable accessibilityRole="button" accessibilityLabel="Back to Home" onPress={() => setScreen("home")} style={referenceScreenStyles.connectTopAction}><Ionicons name="chevron-back" size={23} color={colors.primaryButton} /></Pressable><View style={referenceScreenStyles.connectTopLogo}><UOkayLogo width={94} height={42} /></View><Pressable accessibilityRole="button" accessibilityLabel="Search people" onPress={() => setConnectSearchOpen(value => !value)} style={referenceScreenStyles.connectTopAction}><Ionicons name="search-outline" size={19} color={colors.primaryButton} /></Pressable><Pressable accessibilityRole="button" accessibilityLabel="Filter language and interests" onPress={() => setConnectFiltersVisible(value => !value)} style={referenceScreenStyles.connectTopAction}><Ionicons name="options-outline" size={19} color={colors.primaryButton} /></Pressable></View>
-    <View style={s.connectHeader}><View style={{ flex: 1 }}><Text style={s.sectionTitle}>UOkay Connect</Text><Text style={s.small}>Discover people to talk, make friends &amp; more</Text></View></View>
-    {connectSearchOpen ? <TextInput accessibilityLabel="Search people, languages, or interests" value={connectSearch} onChangeText={setConnectSearch} placeholder="Search people or languages" placeholderTextColor={colors.textMuted} style={s.connectSearchInput} /> : null}
-    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.discoveryModeFilters}>{(["ALL", "ONLINE", "AUDIO", "VIDEO"] as const).map(filter => <Pressable key={filter} accessibilityRole="radio" accessibilityState={{ checked: connectModeFilter === filter }} onPress={() => setConnectModeFilter(filter)} style={[s.discoveryFilterChip, connectModeFilter === filter && s.discoveryFilterSelected]}><Text style={[s.discoveryFilterText, connectModeFilter === filter && s.discoveryFilterTextSelected]}>{filter === "ALL" ? "All" : filter === "ONLINE" ? "Online" : filter === "AUDIO" ? "Audio" : "Video"}</Text></Pressable>)}</ScrollView>
-    {message ? <Notice text={message} error={error} /> : null}
-    {connectFiltersVisible ? <Card style={s.filterCard}>
-      <View style={s.rowBetween}><View><Text style={s.sectionTitle}>Your preferences</Text><Text style={s.small}>Language and topic preferences stay applied to discovery.</Text></View><Ionicons name="options-outline" size={20} color={colors.primary} /></View>
-      <View style={{ gap: 8 }}><Text style={s.fieldLabel}>Languages</Text><View style={s.chips}>{CONVERSATION_LANGUAGE_OPTIONS.map(language => { const checked = selectedDiscoveryLanguages.includes(language); return <Pressable key={language} accessibilityRole="checkbox" accessibilityLabel={language} accessibilityState={{ checked }} onPress={() => setSelectedDiscoveryLanguages(current => toggleFilterValue(current, language))} style={[s.reasonChip, checked && s.reasonSelected]}><Text style={s.reasonText}>{language}</Text></Pressable>; })}</View></View>
-      <View style={{ gap: 8 }}><Text style={s.fieldLabel}>Topics</Text>{session?.user.interests.length ? <View style={s.chips}>{[...new Set(session.user.interests.map(topic => topic.trim()).filter(Boolean))].map(topic => { const checked = selectedDiscoveryTopics.includes(topic); return <Pressable key={topic} accessibilityRole="checkbox" accessibilityLabel={topic} accessibilityState={{ checked }} onPress={() => setSelectedDiscoveryTopics(current => toggleFilterValue(current, topic))} style={[s.reasonChip, checked && s.reasonSelected]}><Text style={s.reasonText}>{topic}</Text></Pressable>; })}</View> : <Text style={s.small}>Add interests to your profile to filter by topics.</Text>}</View>
-      <View style={s.filterActions}><Pressable accessibilityRole="button" disabled={busy || (!selectedDiscoveryLanguages.length && !selectedDiscoveryTopics.length && !appliedDiscoveryFilters.languages?.length && !appliedDiscoveryFilters.topics?.length)} onPress={() => { setSelectedDiscoveryLanguages([]); setSelectedDiscoveryTopics([]); setAppliedDiscoveryFilters({}); }}><Text style={[s.reasonText, (!selectedDiscoveryLanguages.length && !selectedDiscoveryTopics.length && !appliedDiscoveryFilters.languages?.length && !appliedDiscoveryFilters.topics?.length) && { opacity: 0.5 }]}>Clear</Text></Pressable><Button label="Apply filters" icon="checkmark" onPress={() => setAppliedDiscoveryFilters({ languages: selectedDiscoveryLanguages, topics: selectedDiscoveryTopics })} loading={busy} /></View>
-    </Card> : null}
-    <View style={s.sectionHeading}><View><Text style={s.sectionTitle}>{connectModeFilter === "ALL" ? "People to discover" : connectModeFilter === "ONLINE" ? "People available now" : `${connectModeFilter === "AUDIO" ? "Audio" : "Video"} available`}</Text><Text style={s.small}>{discoverableProfiles.length} shown · supported call types only</Text></View><Pressable accessibilityRole="button" accessibilityLabel="Refresh recommendations" onPress={() => void loadProfiles(appliedDiscoveryFilters)} style={s.iconButton}><Ionicons name="refresh-outline" size={19} color={colors.primary} /></Pressable></View>
-  </View>;
-  const connectEmpty = profilesLoading && discoverSource.length === 0
-    ? <Loading label="Finding recommendations…" />
-    : profilesHasMore
-      ? <View style={s.connectEmpty}><Text style={s.bodyCentered}>No profiles match this search on the loaded page.</Text><Button label="Load more people" icon="chevron-down" variant="outline" onPress={() => void loadMoreProfiles(appliedDiscoveryFilters)} loading={profilesLoadingMore} /></View>
-      : <Empty icon={profilesError ? "cloud-offline-outline" : "people-outline"} title={profilesError ? "Discovery unavailable" : "No recommendations yet"} body={profilesError || "Try again later or adjust your search and filters."} action="Refresh" onPress={() => void loadProfiles(appliedDiscoveryFilters)} />;
-  const discover = <FlatList
-    data={discoverableProfiles}
-    keyExtractor={profile => profile.id}
-    numColumns={2}
-    columnWrapperStyle={s.connectGridRow}
-    style={[s.connectFlatList, centered]}
-    contentContainerStyle={s.connectListContent}
-    ListHeaderComponent={connectHeader}
-    ListEmptyComponent={connectEmpty ?? undefined}
-    ItemSeparatorComponent={() => <View style={{ height: 10 }} />}
-    ListFooterComponent={profilesLoadingMore ? <ActivityIndicator color={colors.primary} style={{ marginVertical: 16 }} /> : profilesError && discoverSource.length ? <View style={s.connectFooterError}><Notice text={profilesError} error /><Button label="Retry loading people" icon="refresh-outline" variant="outline" onPress={() => void loadMoreProfiles(appliedDiscoveryFilters)} /></View> : profilesHasMore && discoverableProfiles.length ? <Text style={s.smallCentered}>Scroll to load more people</Text> : undefined}
-    refreshing={profilesLoading}
+  const discover = session ? <ConnectScreen
+    profiles={profiles}
+    loading={profilesLoading}
+    loadingMore={profilesLoadingMore}
+    hasMore={profilesHasMore}
+    error={profilesError}
+    balance={demoBalance}
+    balanceLoading={balanceLoading}
+    spinStatus={spinStatus}
+    matchingMode={matchingMode}
+    callBusy={busy}
+    enabledMatchModes={randomCallModes}
+    notice={message}
+    noticeError={error}
+    favouriteIds={favouritesState.favouriteIds}
+    onToggleFavourite={profile => { void toggleConnectFavourite(profile); }}
     onRefresh={() => void loadProfiles(appliedDiscoveryFilters)}
-    onEndReached={() => void loadMoreProfiles(appliedDiscoveryFilters)}
-    onEndReachedThreshold={0.4}
-    initialNumToRender={6}
-    maxToRenderPerBatch={8}
-    windowSize={7}
-    removeClippedSubviews={Platform.OS === "android"}
-    showsVerticalScrollIndicator={false}
-    renderItem={({ item: profile }) => {
-      const modes = availableCallModes(profile);
-      const statusColor = presenceColor(profile.presence);
-      return <View style={s.connectGridCard}>
-        <Pressable accessibilityRole="button" accessibilityLabel={`View ${profile.nickname}'s profile`} onPress={() => { setPerson(profile); setScreen("person"); }} style={s.connectGridProfile}>
-          <View style={s.connectCardPortrait}><ProfileAvatar imageUri={profile.avatarUrl} fallbackImageUri={profile.defaultAvatar?.assetKey} displayName={profile.nickname} gender={profile.gender} variant="portrait" width={Math.max(118, Math.floor((Math.min(width, maxWidth) - 44) / 2) - 20)} height={136} borderRadius={14} /></View>
-          <View style={[s.connectNameStatusRow, uconnectCardPresenceCopy(profile.presence) === "Online" && onlineNameStyles.row]}><Text numberOfLines={uconnectCardPresenceCopy(profile.presence) === "Online" ? 1 : undefined} style={[s.connectCardName, uconnectCardPresenceCopy(profile.presence) === "Online" && onlineNameStyles.name]}>{profile.age === null ? profile.nickname : `${profile.nickname}, ${profile.age}`}</Text>{uconnectCardPresenceCopy(profile.presence) === "Online" ? <Text accessibilityLabel="Status: Online" style={[onlineNameStyles.label, { color: statusColor }]}>Online</Text> : <View accessibilityRole="text" accessibilityLabel={`Status: ${uconnectCardPresenceCopy(profile.presence)}`} style={s.connectStatusPill}><View style={[s.connectStatusDot, { backgroundColor: statusColor }]} /><Text style={[s.connectStatusText, { color: statusColor }]}>{uconnectCardPresenceCopy(profile.presence)}</Text></View>}</View>
-          <View accessibilityLabel={profile.locationName?.trim() ? `Location: ${profile.locationName.trim()}` : "Location not shared"} style={s.connectLanguageRow}><Ionicons name="location-outline" size={13} color={colors.textMuted} /><Text numberOfLines={1} style={[s.connectLanguageLabel, { color: profile.locationName?.trim() ? colors.textSecondary : colors.textMuted }]}>{profile.locationName?.trim() || "Location not shared"}</Text></View>
-          <View style={s.connectLanguageRow}><Ionicons name="globe-outline" size={13} color={colors.textMuted} /><Text numberOfLines={2} style={s.connectLanguageLabel}>{profile.languages.slice(0, 3).join(" · ") || "Language not listed"}</Text></View>
-        </Pressable>
-        {modes.length ? <View style={s.connectActions}>{modes.map(mode => <Pressable key={mode} accessibilityRole="button" accessibilityLabel={`${mode === "AUDIO" ? "Start audio call" : "Start video call"} with ${profile.nickname}`} disabled={busy} onPress={() => void callProfile(profile, mode)} style={[mode === "AUDIO" ? s.connectModeAudio : s.connectModeVideo, { minHeight: 42, paddingHorizontal: 6 }, busy && s.disabled]}><Ionicons name={mode === "AUDIO" ? "call-outline" : "videocam-outline"} size={15} color={colors.white} /><Text style={s.connectModeText}>{mode === "AUDIO" ? "Audio" : "Video"}</Text></Pressable>)}</View>
-          : <Pressable accessibilityRole="button" onPress={() => { setPerson(profile); setScreen("person"); }} style={s.connectViewProfile}><Ionicons name="person-outline" size={15} color={colors.primaryButton} /><Text style={s.connectViewProfileText}>View Profile</Text></Pressable>}
-        <Pressable accessibilityRole="button" accessibilityLabel={`${favouritesState.favouriteIds.has(profile.id) ? "Remove" : "Add"} ${profile.nickname} ${favouritesState.favouriteIds.has(profile.id) ? "from" : "to"} favourites`} accessibilityState={{ selected: favouritesState.favouriteIds.has(profile.id), disabled: favouriteUpdatingId !== null || favouritesState.loading }} disabled={favouriteUpdatingId !== null || favouritesState.loading} onPress={() => void toggleConnectFavourite(profile)} style={[s.connectViewProfile, { marginTop: 8 }, favouriteUpdatingId === profile.id && s.disabled]}><Ionicons name={favouritesState.favouriteIds.has(profile.id) ? "heart" : "heart-outline"} size={15} color={colors.primaryButton} /><Text style={s.connectViewProfileText}>{favouritesState.favouriteIds.has(profile.id) ? "Favourited" : "Add to favourites"}</Text></Pressable>
-      </View>;
-    }}
-  />;
+    onLoadMore={() => void loadMoreProfiles(appliedDiscoveryFilters)}
+    onOpenWallet={openWallet}
+    onOpenSpin={() => setScreen("spin")}
+    onOpenProfile={profile => { setPerson(profile); setScreen("person"); }}
+    onCall={(profile, mode) => void callProfile(profile, mode)}
+    onMatch={mode => void match(mode)}
+    onCancelMatch={cancelMatching}
+  /> : welcome;
 
   const blockFromSessions = (target: UserProfile) => new Promise<boolean>(resolve => Alert.alert(
     translateMessage("Block this person?", languagePreferences.uiLanguage),
