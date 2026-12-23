@@ -52,3 +52,8 @@ test("separate QA test spin and UPI-style cart never call real spin or wallet le
   assert.match(playback,/if \(!earned\) return/);
   assert.match(playback,/completeQaSpinAd\(session, attempt.id\)/);
 });
+test("QA spin labels contain readable separators rather than replacement glyphs",()=>{
+  assert.doesNotMatch(screen, /\uFFFD/);
+  assert.match(screen, /Test Spin · \{qaStatus\.availableTestSpins\} available/);
+  assert.match(screen, /Buy Spins · TEST/);
+});
