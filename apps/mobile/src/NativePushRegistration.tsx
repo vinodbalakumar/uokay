@@ -91,9 +91,10 @@ export function NativePushRegistration({ session, favouriteAlertsEnabled, onOpen
 
   useEffect(() => {
     const open = (response: Notifications.NotificationResponse | null) => {
+      if (!response || !session) return;
       const data = response?.notification.request.content.data;
-      if (session && favouriteAlertsEnabled && data?.event === "FAVOURITE_AVAILABLE" && data?.route === "favourites") onOpenFavourites();
-      if (response) void Notifications.clearLastNotificationResponseAsync().catch(() => undefined);
+      if (favouriteAlertsEnabled && data?.event === "FAVOURITE_AVAILABLE" && data?.route === "favourites") onOpenFavourites();
+      void Notifications.clearLastNotificationResponseAsync().catch(() => undefined);
     };
     const subscription = Notifications.addNotificationResponseReceivedListener(open);
     void Notifications.getLastNotificationResponseAsync().then(open).catch(() => undefined);
