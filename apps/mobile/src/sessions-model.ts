@@ -40,5 +40,5 @@ export function contextMenuPosition(anchorX: number, anchorY: number, screenWidt
 }
 
 export function callStatusLabel(status: string): string {
-  return ({ QUEUED: "Queued", RINGING: "Ringing", ACTIVE: "Connected", ENDED: "Completed", CANCELLED: "Cancelled", DECLINED: "Declined", MISSED: "Missed", FAILED: "Failed" } as Record<string, string>)[status] ?? "Call";
+  return ({ QUEUED: "Queued", RINGING: "Ringing", ACTIVE: "Accepted", ENDED: "Completed", CANCELLED: "Cancelled", DECLINED: "Declined", MISSED: "Missed", FAILED: "Failed" } as Record<string, string>)[status] ?? "Call";
 }

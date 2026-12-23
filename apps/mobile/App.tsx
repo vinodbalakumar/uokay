@@ -1951,7 +1951,7 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
             onPress={() => call.status === "ACTIVE" ? setScreen("home") : void stopCall()}
             style={callStyles.backButton}
           ><Ionicons name={call.status === "ACTIVE" ? "chevron-back" : "close"} size={21} color={colors.textPrimary} /></Pressable>
-          <Text style={callStyles.headerTitle}>{call.status === "ACTIVE" ? "Connected" : incomingRinging ? "Incoming call" : "Calling"}</Text>
+          <Text style={callStyles.headerTitle}>{call.status === "ACTIVE" ? "Call accepted" : incomingRinging ? "Incoming call" : "Calling"}</Text>
           <View style={callStyles.secureTag}><Ionicons name="lock-closed" size={12} color={colors.textSecondary} /><Text style={callStyles.secureTagText}>PRIVATE</Text></View>
         </View>
         <View style={callStyles.stageBadge}>
@@ -1959,7 +1959,7 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
           <Ionicons name={call.mode === "AUDIO" ? "call" : "videocam"} size={14} color={call.mode === "VIDEO" ? colors.secondary : colors.primaryButton} />
           <Text style={callStyles.stageBadgeText}>{call.mode === "AUDIO" ? "AUDIO CALL" : "VIDEO CALL"}</Text>
           <Text style={callStyles.stageDivider}>·</Text>
-          <Text style={callStyles.stageBadgeText}>{call.status === "ACTIVE" ? "CONNECTED" : incomingRinging ? "INCOMING" : "OUTGOING"}</Text>
+          <Text style={callStyles.stageBadgeText}>{call.status === "ACTIVE" ? "ACCEPTED" : incomingRinging ? "INCOMING" : "OUTGOING"}</Text>
         </View>
         <View style={callStyles.hero}>
           <View style={callStyles.heroHaloOuter} />
@@ -1971,8 +1971,8 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
         </View>
         <View style={callStyles.identity}>
           <Text numberOfLines={1} style={callStyles.name}>{incomingRinging ? `${call.participant?.nickname ?? "A UOkay member"} is calling` : call.participant?.nickname ?? "Finding someone to talk to"}</Text>
-          <Text style={callStyles.statusTitle}>{call.status === "QUEUED" ? "Connecting you…" : call.status === "RINGING" ? incomingRinging ? "Ready when you are" : "Ringing…" : "You’re connected"}</Text>
-          <Text style={callStyles.statusCopy}>{incomingRinging ? "Accept to start your private conversation." : call.status === "QUEUED" ? "We’re finding someone available for a conversation." : call.status === "RINGING" ? `Waiting for ${call.participant?.nickname ?? "them"} to answer.` : "Your call is private and only shared with the other participant."}</Text>
+          <Text style={callStyles.statusTitle}>{call.status === "QUEUED" ? "Connecting you…" : call.status === "RINGING" ? incomingRinging ? "Ready when you are" : "Ringing…" : "Call accepted"}</Text>
+          <Text style={callStyles.statusCopy}>{incomingRinging ? "Accept to start your private conversation." : call.status === "QUEUED" ? "We’re finding someone available for a conversation." : call.status === "RINGING" ? `Waiting for ${call.participant?.nickname ?? "them"} to answer.` : "The other person accepted. Check the media status below before speaking."}</Text>
         </View>
         {call.status === "ACTIVE" && call.provider === "LIVEKIT_LOCAL" && session ? <View style={callStyles.media}><LiveMediaCall session={session} callId={call.id} mode={call.mode} /></View> : call.status === "ACTIVE" ? <Notice text="This call is using local signaling only. Start the local media service to enable audio and video." /> : null}
         {incomingRinging ? <View style={callStyles.actions}>

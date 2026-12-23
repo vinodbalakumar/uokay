@@ -62,10 +62,18 @@ test("context menu stays within screen edges for left, right, and bottom anchors
 });
 
 test("call states have readable labels, including missed and failed calls", () => {
+  assert.equal(callStatusLabel("ACTIVE"), "Accepted");
   assert.equal(callStatusLabel("MISSED"), "Missed");
   assert.equal(callStatusLabel("DECLINED"), "Declined");
   assert.equal(callStatusLabel("FAILED"), "Failed");
   assert.equal(callStatusLabel("UNKNOWN"), "Call");
+});
+
+test("the call screen labels accepted signaling without claiming media is connected", () => {
+  const app = readFileSync(join(import.meta.dirname, "../App.tsx"), "utf8");
+  assert.match(app, /call\.status === "ACTIVE" \? "Call accepted"/);
+  assert.match(app, /call\.status === "ACTIVE" \? "ACCEPTED"/);
+  assert.match(app, /Check the media status below before speaking\./);
 });
 
 test("the sessions screen owns one dismissible anchored menu and uses authenticated API helpers", () => {
