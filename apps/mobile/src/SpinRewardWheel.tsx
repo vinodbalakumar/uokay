@@ -13,13 +13,14 @@ type Props = {
   result: SpinWheelClaimResult | null;
   onAnimationComplete: () => void;
   maxSize?: number;
+  testMode?: boolean;
 };
 
 const SEGMENT_COLORS = ["#F9DCE9", "#EAE1F7", "#FFF8FC", "#DDEAFF", "#F0E4FA", "#F9E8E2"];
 export const SPIN_ANIMATION_MS = 4600;
 
 /** Equal visual segments; probabilities are shown separately, never inferred from artwork. */
-export function SpinRewardWheel({ rewards, result, onAnimationComplete, maxSize = 392 }: Props) {
+export function SpinRewardWheel({ rewards, result, onAnimationComplete, maxSize = 392, testMode = false }: Props) {
   const { width } = useWindowDimensions();
   const size = Math.max(1, Math.min(392, width - 36, maxSize));
   const center = size / 2;
@@ -72,7 +73,7 @@ export function SpinRewardWheel({ rewards, result, onAnimationComplete, maxSize 
 
   return <View style={[styles.container, { width: size, height: size + 20 }]}>
     <View pointerEvents="none" style={styles.pointerOuter} /><View pointerEvents="none" style={styles.pointer} />
-    <Animated.View accessibilityRole="image" accessibilityLabel={count ? `Prize wheel with ${count} server-configured rewards: ${safeRewards.map(reward => reward.displayName ?? segmentText(reward.credits)).join(", ")}. Actual chances are in Prizes and Rules.` : "Reward wheel unavailable until the server provides rewards"} style={[styles.wheel, { width: size, height: size, borderRadius: size / 2, transform: [{ rotate }] }]}>
+    <Animated.View accessibilityRole="image" accessibilityLabel={testMode ? "Test-only wheel. No prizes or UCoins." : count ? `Prize wheel with ${count} server-configured rewards: ${safeRewards.map(reward => reward.displayName ?? segmentText(reward.credits)).join(", ")}. Actual chances are in Prizes and Rules.` : "Reward wheel unavailable until the server provides rewards"} style={[styles.wheel, { width: size, height: size, borderRadius: size / 2, transform: [{ rotate }] }]}>
       <Svg width={size} height={size} viewBox={`0 0 ${size} ${size}`}>
         <Defs>
           <LinearGradient id="premium-gold-rim" x1="0" y1="0" x2="1" y2="1"><Stop offset="0" stopColor="#FFF5CA" /><Stop offset="0.25" stopColor="#BE8533" /><Stop offset="0.47" stopColor="#FFEBA4" /><Stop offset="0.73" stopColor="#C48A2E" /><Stop offset="1" stopColor="#895A19" /></LinearGradient>
@@ -89,7 +90,7 @@ export function SpinRewardWheel({ rewards, result, onAnimationComplete, maxSize 
           const labelPoint = point(labelRadius, start + sweep / 2, center);
           const fill = SEGMENT_COLORS[index % SEGMENT_COLORS.length];
           const path = `M ${center} ${center} L ${startPoint.x} ${startPoint.y} A ${outerRadius} ${outerRadius} 0 ${sweep > 180 ? 1 : 0} 1 ${endPoint.x} ${endPoint.y} Z`;
-          const labelLines = reward.credits === 0 ? ["Better", "Luck"] : [String(reward.credits), "UCoins"];
+          const labelLines = testMode ? ["TEST", reward.displayName ?? "-"] : reward.credits === 0 ? ["Better", "Luck"] : [String(reward.credits), "UCoins"];
           const labelFontSize = Math.max(8, Math.min(14, size * (count > 8 ? 0.032 : 0.043)));
           const coinRadius = size * 0.038;
           return <G key={reward.id ?? `${index}-${reward.credits}`}>

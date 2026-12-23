@@ -251,6 +251,7 @@ model User {
   roomSpeakerRequests          RoomSpeakerRequest[]
   ledgerEntries                LedgerEntry[]
   spinClaims                   SpinClaim[]
+  qaSpinOperations             QaSpinOperation[]
   spinAdGrants                 SpinAdGrant[]
   demoCreditGrant              DemoCreditGrant?
   giftsSent                    VirtualGift[]                 @relation("GiftSender")
@@ -970,4 +971,21 @@ model ReleaseNote {
   @@unique([platform, appVersion, buildId])
   @@index([platform, channel, releasedAt, id])
   @@map("release_notes")
+}
+
+
+/// Nonredeemable QA interface simulation only; never part of SpinClaim or LedgerEntry.
+model QaSpinOperation {
+  id             String   @id @db.Uuid
+  userId         String   @map("user_id") @db.Uuid
+  kind           String   @db.VarChar(16)
+  idempotencyKey String   @map("idempotency_key") @db.VarChar(80)
+  detail         String   @db.VarChar(80)
+  delta          Int
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@unique([userId, kind, idempotencyKey], map: "qa_spin_operations_replay_key")
+  @@index([userId, createdAt], map: "qa_spin_operations_owner_date_idx")
+  @@map("qa_spin_operations")
 }

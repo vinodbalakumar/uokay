@@ -35,3 +35,20 @@ test("demo coins use existing wallet and explicitly label sample purchase", () =
   assert.match(wallet, /TEST \$/);
   assert.match(wallet, /simulateQaCoinPurchase\(/);
 });
+
+test("separate QA test spin and UPI-style cart never call real spin or wallet ledger",()=>{
+  const experience=read("../src/QaSpinExperience.tsx");
+  const service=read("../../api/src/spin.service.ts");
+  const controller=read("../../api/src/spin.controller.ts");
+  assert.match(experience,/UPI-style TEST payment/);
+  assert.match(experience,/No account ID, QR code, bank details or real UPI request/);
+  assert.match(experience,/No reward issued/);
+  assert.match(experience,/claimQaTestSpin/);
+  assert.doesNotMatch(experience,/claimSpinReward|simulateQaCoinPurchase/);
+  assert.match(service,/SDK_COMPLETED_UNVERIFIED/);
+  assert.match(service,/qa_spin_operations/);
+  assert.match(service,/QA_SPIN_SIMULATION_ENABLED/);
+  assert.match(controller,/@Post\("qa\/ad-complete"\)/);
+  assert.match(playback,/if \(!earned\) return/);
+  assert.match(playback,/completeQaSpinAd\(session, attempt.id\)/);
+});

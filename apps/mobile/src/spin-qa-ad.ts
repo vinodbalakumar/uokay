@@ -1,7 +1,7 @@
 import { Platform } from "react-native";
 import * as SecureStore from "expo-secure-store";
-import type { AuthSession, SpinStatus } from "@uokay/contracts";
-import { cancelSpinRewardedAd, getSpinStatus, startSpinRewardedAd } from "./services/api";
+import type { AuthSession, QaSpinStatus, SpinStatus } from "@uokay/contracts";
+import { cancelSpinRewardedAd, completeQaSpinAd, getSpinStatus, startSpinRewardedAd } from "./services/api";
 
 const TEST_UNITS = { android: "ca-app-pub-3940256099942544/5224354917", ios: "ca-app-pub-3940256099942544/1712485313" } as const;
 const DAY = 24 * 60 * 60 * 1000;
@@ -21,7 +21,7 @@ export async function qaAdPlaybackRemaining(userId: string) {
   return Math.max(0, MAX - (await completedTests(userId)).timestamps.length);
 }
 
-export async function playQaRewardedAd(session: AuthSession, onVerified: (status: SpinStatus) => void): Promise<string> {
+export async function playQaRewardedAd(session: AuthSession, onVerified: (status: SpinStatus) => void, onTestComplete?: (status: QaSpinStatus) => void): Promise<string> {
   if (!qaAdsBuild || (Platform.OS !== "android" && Platform.OS !== "ios")) throw new Error("Test ads require the approved native QA build.");
   const platform = Platform.OS;
   const local = await completedTests(session.user.id);
@@ -66,6 +66,11 @@ export async function playQaRewardedAd(session: AuthSession, onVerified: (status
         onVerified(status);
         return "Server verified an ad completion. Your extra spin is ready.";
       }
+    }
+    if (onTestComplete) {
+      const qa = await completeQaSpinAd(session, attempt.id);
+      onTestComplete(qa);
+      return "Test ad completed. A separate TEST spin is available. No UCoins or verified ad credit.";
     }
     return "Test video completed. Google sample units may not send server verification; no spin or UCoins were credited.";
   } finally {

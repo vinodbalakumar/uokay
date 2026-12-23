@@ -1,13 +1,15 @@
 import { Ionicons } from "@expo/vector-icons";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { AccessibilityInfo, ActivityIndicator, Animated, Modal, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from "react-native";
-import type { AuthSession, SpinClaimReceipt, SpinClaimSource, SpinStatus } from "@uokay/contracts";
+import type { AuthSession, QaSpinStatus, SpinClaimReceipt, SpinClaimSource, SpinStatus } from "@uokay/contracts";
 import { SPIN_ANIMATION_MS, SpinRewardWheel } from "./SpinRewardWheel";
 import { SpinGiftCoins } from "./SpinDecorations";
 import { LocalizedText as Text } from "./localization";
 import { SpinTopBar } from "./SpinTopBar";
 import { getSpinLayoutMetrics } from "./spin-layout";
 import { colors } from "./theme";
+import { QaSpinExperience } from "./QaSpinExperience";
+import { getQaSpinStatus } from "./services/api";
 import { playQaRewardedAd, qaAdPlaybackRemaining, qaAdsBuild } from "./spin-qa-ad";
 
 export type SpinStage = "intro" | "wheel" | "result";
@@ -31,6 +33,14 @@ export function SpinWinScreen({ status, receipt, stage, loading, submitting, err
   const adSpins = status?.rewardedAd?.spinsAvailable ?? 0;
   const [nativePlaying, setNativePlaying] = useState(false);
   const [nativeMessage, setNativeMessage] = useState("");
+  const [qaStatus,setQaStatus]=useState<QaSpinStatus|null>(null);
+  const [qaStep,setQaStep]=useState<"cart"|"spin"|null>(null);
+  useEffect(()=>{
+    let active=true;
+    setQaStatus(null);
+    if(session) void getQaSpinStatus(session).then(next=>{if(active)setQaStatus(next);}).catch(()=>undefined);
+    return ()=>{active=false;};
+  },[session?.user.id]);
   const [testRemaining, setTestRemaining] = useState<number | null>(null);
   const adLock = useRef(false);
   const active = useRef(true);
@@ -45,7 +55,7 @@ export function SpinWinScreen({ status, receipt, stage, loading, submitting, err
     if (!session || adLock.current || !qaAdsBuild) return;
     adLock.current = true; setNativePlaying(true); setNativeMessage("");
     try {
-      const message = await playQaRewardedAd(session, () => { if (active.current) onRetry(); });
+      const message = await playQaRewardedAd(session, () => { if (active.current) onRetry(); }, qaStatus ? next => { if(active.current){setQaStatus(next);setQaStep("spin");} } : undefined);
       if (active.current) setNativeMessage(message);
     } catch (cause) {
       if (active.current) setNativeMessage(cause instanceof Error ? cause.message : "Test ad unavailable.");
@@ -58,7 +68,7 @@ export function SpinWinScreen({ status, receipt, stage, loading, submitting, err
   const onWatchAd = externalWatchAd ?? (qaAdsBuild && session && testRemaining !== null ? () => void watchNativeAd() : undefined);
   const adPlaying = externalPlaying || nativePlaying;
   const adMessage = nativeMessage || externalMessage;
-  const adRemaining = Math.min(status?.rewardedAd?.viewsRemaining ?? 0, testRemaining ?? 10);
+  const adRemaining = Math.min(status?.rewardedAd?.viewsRemaining ?? 0, testRemaining ?? 10, qaStatus?.sampleViewsRemaining ?? 10);
   const adsEnabled = Boolean(status?.rewardedAd?.available && onWatchAd);
   const canSpin = Boolean(status?.eligible || adSpins > 0);
   const source = status?.eligible ? "DAILY_FREE" : "REWARDED_AD";
@@ -107,11 +117,13 @@ export function SpinWinScreen({ status, receipt, stage, loading, submitting, err
       </View>
       {adMessage ? <Text accessibilityLiveRegion="polite" style={styles.hint}>{adMessage}</Text> : null}
       {onAddCoins ? <Pressable accessibilityRole="button" onPress={onAddCoins} style={styles.rulesCard}><Ionicons name="add-circle-outline" color={colors.primaryButton} size={23}/><View style={styles.adCopy}><Text style={styles.cardTitle}>Add UCoins</Text><Text style={styles.cardDetail}>View demo UCoin options (no actual payment).</Text></View><Ionicons name="chevron-forward" color={colors.primaryButton} size={20}/></Pressable> : null}
-      <View style={styles.buyCard}><Ionicons name="wallet-outline" size={24} color="#A96C22"/><View style={styles.adCopy}><Text style={styles.cardTitle}>Buy Spins</Text><Text style={styles.cardDetail}>Spin packages are unavailable</Text></View><Ionicons name="lock-closed-outline" size={18} color={colors.textMuted}/></View>
+      {qaStatus?<Pressable accessibilityRole="button" disabled={busy} onPress={()=>setQaStep("spin")} style={styles.rulesCard}><Ionicons name="sparkles-outline" color={colors.primaryButton} size={23}/><View style={styles.adCopy}><Text style={styles.cardTitle}>Test Spin · {qaStatus.availableTestSpins} available</Text><Text style={styles.cardDetail}>Separate QA simulation. No UCoins or prizes.</Text></View><Ionicons name="chevron-forward" color={colors.primaryButton} size={20}/></Pressable>:null}
+      {qaStatus?<Pressable accessibilityRole="button" disabled={busy} onPress={()=>setQaStep("cart")} style={styles.buyCard}><Ionicons name="cart-outline" size={24} color="#A96C22"/><View style={styles.adCopy}><Text style={styles.cardTitle}>Buy Spins · TEST</Text><Text style={styles.cardDetail}>QA cart and UPI-style simulated checkout, no charge.</Text></View><Ionicons name="chevron-forward" size={18} color={colors.textMuted}/></Pressable>:<View style={styles.buyCard}><Ionicons name="wallet-outline" size={24} color="#A96C22"/><View style={styles.adCopy}><Text style={styles.cardTitle}>Buy Spins</Text><Text style={styles.cardDetail}>Spin packages are unavailable</Text></View><Ionicons name="lock-closed-outline" size={18} color={colors.textMuted}/></View>}
       <Pressable accessibilityRole="button" onPress={onRules} style={styles.rulesCard}><Ionicons name="information-circle-outline" color={colors.primaryButton} size={23}/><View style={styles.adCopy}><Text style={styles.cardTitle}>Prizes &amp; Rules</Text><Text style={styles.cardDetail}>See reward chances, free spin timing and ad eligibility.</Text></View><Ionicons name="chevron-forward" color={colors.primaryButton} size={20}/></Pressable>
       <Text style={styles.disclosure}>DEMO UCOINS Â· NO CASH VALUE</Text>
     </> : null}
 
+    {session && qaStatus && qaStep ? <QaSpinExperience session={session} status={qaStatus} initialStep={qaStep} onUpdate={setQaStatus} onClose={()=>setQaStep(null)} />:null}
     {stage === "result" && receipt ? <SpinResultModal receipt={receipt} balance={status?.balance} canSpin={canSpin} adsEnabled={adsEnabled && adRemaining > 0} onNext={() => { if (canSpin) onSpin(source); else onStage("intro"); }} onClose={() => onStage("intro")} onWatchAd={() => { onStage("intro"); onWatchAd?.(); }} onHistory={() => { onStage("intro"); onHistory(); }} /> : null}
   </ScrollView>;
 }

@@ -4,7 +4,7 @@ import type { Request } from "express";
 import { CurrentUser, type UserClaims } from "./current-user.decorator.js";
 import { data } from "./http.js";
 import { UserAuthGuard } from "./user-auth.guard.js";
-import { CancelSpinAdDto, ClaimSpinDto, SpinHistoryQueryDto, StartSpinAdDto } from "./spin.dto.js";
+import { CancelSpinAdDto, ClaimSpinDto, QaSpinCartDto, QaSpinClaimDto, SpinHistoryQueryDto, StartSpinAdDto } from "./spin.dto.js";
 import { SpinService } from "./spin.service.js";
 import { hasQaAdPlayback, verifyAdMobCallback } from "./spin-admob-ssv.js";
 
@@ -36,6 +36,29 @@ export class SpinController {
   async claim(@CurrentUser() user: UserClaims, @Body() body: ClaimSpinDto): Promise<{ data: SpinStatus }> {
     return data(await this.spin.claim(user.sub, body.idempotencyKey, body.source));
   }
+
+  @Get("qa")
+  @UseGuards(UserAuthGuard)
+  @Header("Cache-Control", "private, no-store")
+  async qaStatus(@CurrentUser() user: UserClaims) { return data(await this.spin.qaStatus(user.sub)); }
+
+  @Post("qa/ad-complete")
+  @UseGuards(UserAuthGuard)
+  @HttpCode(HttpStatus.OK)
+  @Header("Cache-Control", "private, no-store")
+  async qaAdComplete(@CurrentUser() user: UserClaims, @Body() body: CancelSpinAdDto) { return data(await this.spin.completeQaAd(user.sub,body.attemptId)); }
+
+  @Post("qa/cart")
+  @UseGuards(UserAuthGuard)
+  @HttpCode(HttpStatus.OK)
+  @Header("Cache-Control", "private, no-store")
+  async qaCart(@CurrentUser() user: UserClaims,@Body() body: QaSpinCartDto) { return data(await this.spin.qaCart(user.sub,body.packageId,body.idempotencyKey)); }
+
+  @Post("qa/claim")
+  @UseGuards(UserAuthGuard)
+  @HttpCode(HttpStatus.OK)
+  @Header("Cache-Control", "private, no-store")
+  async qaClaim(@CurrentUser() user: UserClaims,@Body() body: QaSpinClaimDto) { return data(await this.spin.claimQaSpin(user.sub,body.idempotencyKey)); }
 
   @Post("ad/start")
   @UseGuards(UserAuthGuard)

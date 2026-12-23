@@ -1,13 +1,21 @@
-import { ConflictException, ForbiddenException, Injectable } from "@nestjs/common";
-import type { PaginatedResponse, SpinClaimHistoryItem, SpinClaimSource, SpinRewardedAdAttempt, SpinRewardedAdStatus, SpinStatus } from "@uokay/contracts";
+import { BadRequestException, ConflictException, ForbiddenException, Injectable } from "@nestjs/common";
+import type { PaginatedResponse, QaSpinPackage, QaSpinStatus, SpinClaimHistoryItem, SpinClaimSource, SpinRewardedAdAttempt, SpinRewardedAdStatus, SpinStatus } from "@uokay/contracts";
 import { Prisma } from "@prisma/client";
-import { randomInt } from "node:crypto";
+import { randomInt, randomUUID } from "node:crypto";
 import { configuration } from "./config.js";
-import { eligibleQaDemoAccount } from "./qa-demo-eligibility.js";
+import { eligibleQaDemoAccount, qaDemoEnabled } from "./qa-demo-eligibility.js";
 import { PrismaService } from "./prisma.service.js";
 import { AD_ATTEMPT_MS, AD_VIEW_LIMIT, AD_WINDOW_MS, ADMOB_TEST_UNITS, hasQaAdPlayback, sameAdUnit, type AdMobVerifiedReceipt, type RewardedAdPlatform } from "./spin-admob-ssv.js";
 
 const SPIN_CONFIG_ID = "default";
+const QA_SPIN_PACKAGES: QaSpinPackage[] = [
+  { id: "qa-spin1", spins: 1, simulatedPriceCents: 99, currency: "USD" },
+  { id: "qa-spin3", spins: 3, simulatedPriceCents: 199, currency: "USD" },
+  { id: "qa-spin5", spins: 5, simulatedPriceCents: 299, currency: "USD" },
+];
+const QA_SEGMENTS = ["A", "B", "C", "D"] as const;
+type QaOperation = { id: string; detail: string };
+function qaSpinUnavailable() { return new ForbiddenException({ code: "QA_SPIN_DISABLED", message: "Private test spin simulation is unavailable." }); }
 const TOTAL_WEIGHT_BASIS_POINTS = 10_000;
 type SpinConfig = Prisma.SpinRewardConfigGetPayload<{ include: { rewards: true } }> | null;
 type Claim = { id: string; credits: number; rewardId: string | null; configurationVersion: number; claimedAt: Date; source: SpinClaimSource; replayed: boolean };
@@ -22,6 +30,87 @@ export class SpinService {
       const [config, latestClaim] = await Promise.all([this.getConfig(tx), this.latestFreeClaim(tx, userId)]);
       return this.toStatus(tx, userId, config, latestClaim, null, new Date());
     });
+  }
+
+  // All QA operations are private, simulated, nonredeemable and completely
+  // separate from the production spin claims and ordinary demo credit ledger.
+  private async assertQaSpin(tx: Prisma.TransactionClient, userId: string) {
+    if (!qaDemoEnabled("QA_SPIN_SIMULATION_ENABLED")) throw qaSpinUnavailable();
+    const user = await tx.user.findUnique({ where: { id: userId }, select: { phoneE164: true, qaTestAccount: true, status: true, acceptedTermsAt: true, acceptedPrivacyAt: true } });
+    if (!eligibleQaDemoAccount(user)) throw qaSpinUnavailable();
+  }
+  private async qaCounts(tx: Prisma.TransactionClient, userId: string) {
+    const rows = await tx.$queryRaw<Array<{ available: bigint; ads: bigint; carts: bigint }>>(Prisma.sql`
+      SELECT COALESCE(sum(delta),0)::bigint AS available,
+             count(*) FILTER (WHERE kind='AD_TEST' AND created_at>=now()-interval '24 hours') AS ads,
+             count(*) FILTER (WHERE kind='CART_TEST' AND created_at>=now()-interval '24 hours') AS carts
+      FROM qa_spin_operations WHERE user_id=${userId}::uuid`);
+    return { available: Number(rows[0]?.available ?? 0), ads: Number(rows[0]?.ads ?? 0), carts: Number(rows[0]?.carts ?? 0) };
+  }
+  private async qaView(tx: Prisma.TransactionClient, userId: string, result?: QaSpinStatus["result"]): Promise<QaSpinStatus> {
+    const counts = await this.qaCounts(tx, userId);
+    return { testOnly: true, availableTestSpins: Math.max(0, counts.available), sampleViewsRemaining: Math.max(0, 10-counts.ads), packages: QA_SPIN_PACKAGES, ...(result ? { result } : {}) };
+  }
+  private async qaPrior(tx: Prisma.TransactionClient, userId: string, kind: string, key: string) {
+    const rows = await tx.$queryRaw<QaOperation[]>(Prisma.sql`SELECT id, detail FROM qa_spin_operations WHERE user_id=${userId}::uuid AND kind=${kind} AND idempotency_key=${key}`);
+    return rows[0] ?? null;
+  }
+  private async qaAppend(tx: Prisma.TransactionClient, userId: string, kind: string, key: string, detail: string, delta: number) {
+    const id = randomUUID();
+    await tx.$executeRaw(Prisma.sql`INSERT INTO qa_spin_operations(id,user_id,kind,idempotency_key,detail,delta) VALUES (${id}::uuid,${userId}::uuid,${kind},${key},${detail},${delta})`);
+    return id;
+  }
+  async qaStatus(userId: string): Promise<QaSpinStatus> {
+    return this.prisma.$transaction(async tx => { await this.assertQaSpin(tx,userId); return this.qaView(tx,userId); });
+  }
+  async completeQaAd(userId: string, attemptId: string): Promise<QaSpinStatus> {
+    if (!hasQaAdPlayback()) throw qaSpinUnavailable();
+    return this.prisma.$transaction(async tx => {
+      await this.lockUser(tx,userId); await this.assertQaSpin(tx,userId);
+      const old = await this.qaPrior(tx,userId,"AD_TEST",attemptId);
+      if (old) return this.qaView(tx,userId);
+      const attempt = await tx.spinAdGrant.findUnique({ where: { id: attemptId } });
+      const times = await this.attemptTimes(tx,attemptId);
+      if (!attempt || attempt.userId !== userId || attempt.verifiedAt || attempt.providerEventId ||
+        !Object.values(ADMOB_TEST_UNITS).some(unit => unit === attempt.adUnit) || !times || times.expiresAtMs <= Date.now()) throw expiredAd();
+      if ((await this.qaCounts(tx,userId)).ads >= 10) throw limitAd();
+      // An SDK assertion is NOT verified provider proof. It can create only an
+      // isolated test animation entitlement. Close the proof attempt so a late
+      // callback cannot double-classify this particular playback.
+      await this.qaAppend(tx,userId,"AD_TEST",attemptId,"SDK_COMPLETED_UNVERIFIED",1);
+      await tx.spinAdGrant.update({where:{id:attemptId},data:{expiresAt:new Date()}});
+      return this.qaView(tx,userId);
+    },{isolationLevel:"ReadCommitted"});
+  }
+  async qaCart(userId: string, packageId: string, key: string): Promise<QaSpinStatus> {
+    const selected = QA_SPIN_PACKAGES.find(item => item.id === packageId);
+    if (!selected) throw new BadRequestException({code:"QA_SPIN_PACKAGE_UNKNOWN",message:"Choose a sample test package."});
+    return this.prisma.$transaction(async tx => {
+      await this.lockUser(tx,userId); await this.assertQaSpin(tx,userId);
+      const old = await this.qaPrior(tx,userId,"CART_TEST",key);
+      if (old) {
+        if (old.detail !== packageId) throw new ConflictException({code:"QA_SPIN_CART_CONFLICT",message:"Test request used for a different package."});
+        return this.qaView(tx,userId);
+      }
+      if ((await this.qaCounts(tx,userId)).carts >= 3) throw new ConflictException({code:"QA_SPIN_CART_LIMIT",message:"Three test cart checkouts per 24 hours."});
+      await this.qaAppend(tx,userId,"CART_TEST",key,packageId,selected.spins);
+      return this.qaView(tx,userId);
+    },{isolationLevel:"ReadCommitted"});
+  }
+  async claimQaSpin(userId: string, key: string): Promise<QaSpinStatus> {
+    return this.prisma.$transaction(async tx => {
+      await this.lockUser(tx,userId); await this.assertQaSpin(tx,userId);
+      const previous = await this.qaPrior(tx,userId,"SPIN_TEST",key);
+      if (previous) {
+        const segment=QA_SEGMENTS.find(item=>item===previous.detail);
+        if (!segment) throw qaSpinUnavailable();
+        return this.qaView(tx,userId,{id:previous.id,segment});
+      }
+      if ((await this.qaCounts(tx,userId)).available<1) throw new ConflictException({code:"QA_TEST_SPIN_EMPTY",message:"No test spins available."});
+      const segment=QA_SEGMENTS[randomInt(QA_SEGMENTS.length)] ?? "A";
+      const id=await this.qaAppend(tx,userId,"SPIN_TEST",key,segment,-1);
+      return this.qaView(tx,userId,{id,segment});
+    },{isolationLevel:"ReadCommitted"});
   }
 
   async startRewardedAd(userId: string, platform: RewardedAdPlatform, idempotencyKey: string): Promise<SpinRewardedAdAttempt> {

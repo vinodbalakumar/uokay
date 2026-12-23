@@ -43,6 +43,7 @@ import type {
   RoomCategory,
   DemoWalletView,
   SpinStatus,
+  QaSpinStatus,
   SpinRewardedAdAttempt,
   SpinClaimHistoryItem,
   RoomGift,
@@ -569,6 +570,19 @@ export function claimSpinReward(session: AuthSession, idempotencyKey: string) {
     headers: { "Cache-Control": "no-cache, no-store", Pragma: "no-cache" },
     body: JSON.stringify(idempotencyKey.startsWith("spin-ad-") ? { idempotencyKey, source: "REWARDED_AD" } : { idempotencyKey }),
   }, accessToken(session));
+}
+
+export function getQaSpinStatus(session: AuthSession) {
+  return request<QaSpinStatus>(API_ROUTES.spinQa, { headers: { "Cache-Control": "no-store" } }, accessToken(session));
+}
+export function completeQaSpinAd(session: AuthSession, attemptId: string) {
+  return request<QaSpinStatus>(API_ROUTES.spinQaAd, {method:"POST",body:JSON.stringify({attemptId})},accessToken(session));
+}
+export function checkoutQaSpinCart(session: AuthSession, packageId: string, idempotencyKey: string) {
+  return request<QaSpinStatus>(API_ROUTES.spinQaCart, {method:"POST",body:JSON.stringify({packageId,idempotencyKey,paymentMethod:"UPI_TEST"})},accessToken(session));
+}
+export function claimQaTestSpin(session: AuthSession, idempotencyKey: string) {
+  return request<QaSpinStatus>(API_ROUTES.spinQaClaim, {method:"POST",body:JSON.stringify({idempotencyKey})},accessToken(session));
 }
 
 export function startSpinRewardedAd(session: AuthSession, platform: "android" | "ios", idempotencyKey: string) {

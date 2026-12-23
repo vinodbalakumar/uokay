@@ -26,3 +26,16 @@ export class SpinHistoryQueryDto {
   @IsOptional() @IsInt() @Min(1) @Max(100)
   limit?: number;
 }
+
+export class QaSpinCartDto {
+  @IsString() @Length(16,80) @Matches(/^[A-Za-z0-9._:-]+$/)
+  idempotencyKey!: string;
+  @IsString() @Length(2,32) @Matches(/^[a-z0-9_-]+$/)
+  packageId!: string;
+  @IsIn(["UPI_TEST"])
+  paymentMethod!: "UPI_TEST";
+}
+export class QaSpinClaimDto {
+  @IsString() @Length(16,80) @Matches(/^[A-Za-z0-9._:-]+$/)
+  idempotencyKey!: string;
+}
