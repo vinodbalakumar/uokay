@@ -16,6 +16,7 @@
 - [FRND public feature comparison](35-FRND-FEATURE-PARITY.md)
 - [Master traceability matrix](MASTER-TRACEABILITY-MATRIX.md)
 - [Machine-readable traceability](MASTER-TRACEABILITY-MATRIX.csv)
+- [Master feature register](MASTER_FEATURE_REGISTER.md)
 
 ## Database documentation
 
