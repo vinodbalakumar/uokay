@@ -9,6 +9,19 @@ const { DiscoveryController } = await import("./discovery.controller.js");
 const user = { sub: "viewer" } as never;
 
 describe("DiscoveryController availability fallback", () => {
+  it("returns the typed nearby payload in the standard data envelope", async () => {
+    const nearby = jest.fn(async (...args: [string, number, number, Record<string, unknown>]) => {
+      void args;
+      return { status: "READY", matches: [], languageFallback: [] } as const;
+    });
+    const controller = new DiscoveryController({ nearby } as never);
+
+    await expect(controller.nearby(user, "12", "Telugu", "Music", "3")).resolves.toEqual({
+      data: { status: "READY", matches: [], languageFallback: [] },
+    });
+    expect(nearby).toHaveBeenCalledWith("viewer", 12, 3, { languages: ["Telugu"], topics: ["Music"] });
+  });
+
   it("serves offline profiles only when primary recommendations are empty", async () => {
     const recommended = jest.fn(async () => []);
     const offlineFallback = jest.fn(async () => [{ id: "offline", online: false }]);

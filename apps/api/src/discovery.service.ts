@@ -1,6 +1,6 @@
 import { Injectable } from "@nestjs/common";
 import type { Prisma } from "@prisma/client";
-import type { UserProfile } from "@uokay/contracts";
+import type { NearbyDiscoveryResponse, NearbyMatchScope, UserProfile } from "@uokay/contracts";
 import { PrismaService } from "./prisma.service.js";
 import { toUserProfile } from "./users.js";
 
@@ -45,9 +45,137 @@ function preferredTargetGender(viewer: { gender: string | null; discoveryPrefere
   return undefined;
 }
 
+type ApproximateLocality = {
+  locationCity: string | null;
+  locationState: string | null;
+  locationCountryCode: string | null;
+};
+
+function normalizeLocality(value: string | null | undefined): string | null {
+  const normalized = value?.normalize("NFKC").trim().replace(/\s+/g, " ").toLocaleLowerCase("en-US");
+  return normalized || null;
+}
+
+function nearbyScope(viewer: ApproximateLocality, candidate: ApproximateLocality): NearbyMatchScope | null {
+  const viewerCountry = viewer.locationCountryCode?.trim().toUpperCase();
+  const candidateCountry = candidate.locationCountryCode?.trim().toUpperCase();
+  if (!viewerCountry || viewerCountry !== candidateCountry) return null;
+
+  const viewerCity = normalizeLocality(viewer.locationCity);
+  const candidateCity = normalizeLocality(candidate.locationCity);
+  const viewerState = normalizeLocality(viewer.locationState);
+  const candidateState = normalizeLocality(candidate.locationState);
+  if (viewerCity && viewerCity === candidateCity && !(viewerState && candidateState && viewerState !== candidateState)) return "CITY";
+  if (viewerState && viewerState === candidateState) return "STATE";
+  return null;
+}
+
 @Injectable()
 export class DiscoveryService {
   constructor(private readonly prisma: PrismaService) {}
+
+  async nearby(
+    userId: string,
+    limit: number,
+    offset: number,
+    filters: { languages?: string[]; topics?: string[] } = {},
+  ): Promise<NearbyDiscoveryResponse> {
+    const viewer = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        gender: true,
+        discoveryPreference: true,
+        languages: true,
+        autoLocationEnabled: true,
+        showLocation: true,
+        locationCity: true,
+        locationState: true,
+        locationCountryCode: true,
+        locationSource: true,
+        locationIsApproximate: true,
+      },
+    });
+    const empty = (status: NearbyDiscoveryResponse["status"], languageFallback: UserProfile[] = []): NearbyDiscoveryResponse => ({
+      status,
+      matches: [],
+      languageFallback,
+    });
+    const languageFilters = filters.languages?.length ? filters.languages : (viewer?.languages ?? []);
+    const languageFallback = async () => languageFilters.length
+      ? this.recommended(userId, Math.min(Math.max(offset + limit, 1), MAX_DISCOVERY_WINDOW), { ...filters, languages: languageFilters })
+      : [];
+
+    if (!viewer?.autoLocationEnabled || !viewer.showLocation) {
+      return empty("LOCATION_SHARING_DISABLED", await languageFallback());
+    }
+    if (viewer.locationSource !== "DEVICE_GPS" || viewer.locationIsApproximate !== true ||
+        !viewer.locationCountryCode?.trim() || (!viewer.locationCity?.trim() && !viewer.locationState?.trim())) {
+      return empty("GPS_LOCATION_UNAVAILABLE", await languageFallback());
+    }
+    if (viewer.gender === "OTHER" && !viewer.discoveryPreference) return empty("NO_MATCHES");
+
+    const boundedLimit = Math.min(Math.max(limit, 1), 25);
+    const boundedOffset = Math.min(Math.max(offset, 0), MAX_DISCOVERY_WINDOW - boundedLimit);
+    const targetGender = preferredTargetGender(viewer);
+    const availableSince = new Date(Date.now() - PRESENCE_TTL_MS);
+    const relationships = await this.prisma.userBlock.findMany({
+      where: { OR: [{ blockerId: userId }, { blockedId: userId }] },
+      select: { blockerId: true, blockedId: true },
+    });
+    const excludedIds = new Set<string>([userId]);
+    for (const relation of relationships) {
+      excludedIds.add(relation.blockerId);
+      excludedIds.add(relation.blockedId);
+    }
+    const localityClauses: Prisma.UserWhereInput[] = [];
+    if (viewer.locationCity?.trim()) localityClauses.push({ locationCity: { equals: viewer.locationCity.trim(), mode: "insensitive" } });
+    if (viewer.locationState?.trim()) localityClauses.push({ locationState: { equals: viewer.locationState.trim(), mode: "insensitive" } });
+    const candidates = await this.prisma.user.findMany({
+      where: {
+        id: { notIn: [...excludedIds] },
+        status: "ACTIVE",
+        ...instantCallPresenceFilter(),
+        dateOfBirth: { lte: adultBirthdateCutoff() },
+        lastSeenAt: { gt: availableSince },
+        AND: [{ OR: [{ audioCallsEnabled: true }, { videoCallsEnabled: true }] }],
+        ...(targetGender ? { gender: targetGender } : {}),
+        ...(filters.languages?.length ? { languages: { hasSome: filters.languages } } : {}),
+        ...(filters.topics?.length ? { interests: { hasSome: filters.topics } } : {}),
+        autoLocationEnabled: true,
+        showLocation: true,
+        locationSource: "DEVICE_GPS",
+        locationIsApproximate: true,
+        locationCountryCode: { equals: viewer.locationCountryCode.trim(), mode: "insensitive" },
+        OR: localityClauses,
+      },
+      orderBy: [{ lastSeenAt: "desc" }, { createdAt: "desc" }],
+      take: MAX_DISCOVERY_WINDOW,
+      select: {
+        id: true, dateOfBirth: true, nickname: true, avatarUrl: true, bio: true, languages: true,
+        interests: true, lastSeenAt: true, offlineSinceAt: true, callAvailability: true, gender: true,
+        audioCallsEnabled: true, videoCallsEnabled: true, defaultAvatarId: true, presencePreference: true,
+        presencePreferenceStartsAt: true, presencePreferenceExpiresAt: true, locationName: true,
+        autoLocationEnabled: true, showLocation: true, locationCity: true, locationState: true,
+        locationCountry: true, locationCountryCode: true, locationSource: true, locationIsApproximate: true,
+        locationDetectedAt: true, locationUpdatedAt: true,
+        initiatedCalls: { where: { status: { in: [...ENGAGED_CALL_STATUSES] } }, select: { id: true } },
+        receivedCalls: { where: { status: { in: [...ENGAGED_CALL_STATUSES] } }, select: { id: true } },
+        defaultAvatar: { select: { id: true, avatarCode: true, genderCategory: true, assetKey: true, displayName: true } },
+      },
+    });
+    const matches = candidates.flatMap((candidate) => {
+      const matchScope = nearbyScope(viewer, candidate);
+      return matchScope ? [{ profile: toUserProfile(candidate), matchScope }] : [];
+    }).sort((left, right) => {
+      const scopePriority = (scope: NearbyMatchScope) => scope === "CITY" ? 0 : 1;
+      return scopePriority(left.matchScope) - scopePriority(right.matchScope) ||
+        PRESENCE_PRIORITY[left.profile.presence] - PRESENCE_PRIORITY[right.profile.presence];
+    });
+    if (matches.length) {
+      return { status: "READY", matches: matches.slice(boundedOffset, boundedOffset + boundedLimit), languageFallback: [] };
+    }
+    return empty("NO_MATCHES", await languageFallback());
+  }
 
   async recommended(
     userId: string,

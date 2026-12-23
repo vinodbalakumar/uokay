@@ -1,7 +1,120 @@
-import { describe, expect, it } from "@jest/globals";
+import { describe, expect, it, jest } from "@jest/globals";
 import { DiscoveryService } from "./discovery.service.js";
 
 describe("DiscoveryService", () => {
+  it("returns only consented same-city/state GPS matches, ranked by locality, without private location fields", async () => {
+    const candidateQueries: unknown[] = [];
+    const base = (id: string, city: string, state: string | null) => ({
+      id,
+      dateOfBirth: new Date("1990-01-01T00:00:00.000Z"),
+      nickname: id,
+      avatarUrl: null,
+      bio: null,
+      languages: ["Telugu"],
+      interests: ["Music"],
+      lastSeenAt: new Date(),
+      offlineSinceAt: null,
+      callAvailability: "AUDIO",
+      gender: "FEMALE",
+      audioCallsEnabled: true,
+      videoCallsEnabled: false,
+      defaultAvatarId: null,
+      defaultAvatar: null,
+      initiatedCalls: [],
+      receivedCalls: [],
+      locationCity: city,
+      locationState: state,
+      locationCountryCode: "US",
+      locationSource: "DEVICE_GPS",
+      locationIsApproximate: true,
+      autoLocationEnabled: true,
+      showLocation: true,
+    });
+    const service = new DiscoveryService({
+      user: {
+        findUnique: async () => ({
+          gender: "MALE", discoveryPreference: "WOMEN", languages: ["Telugu"],
+          autoLocationEnabled: true, showLocation: true,
+          locationCity: "Austin", locationState: "Texas", locationCountryCode: "US",
+          locationSource: "DEVICE_GPS", locationIsApproximate: true,
+        }),
+        findMany: async (args: unknown) => {
+          candidateQueries.push(args);
+          return [base("state-match", "Dallas", "Texas"), base("city-match", "aUsTiN", "TEXAS"), base("other-state-city", "Austin", "Oklahoma")];
+        },
+      },
+      userBlock: { findMany: async () => [{ blockerId: "blocked-viewer", blockedId: "viewer" }] },
+    } as never);
+
+    const result = await service.nearby("viewer", 10, 0);
+
+    expect(result.status).toBe("READY");
+    expect(result.matches.map(({ profile, matchScope }) => [profile.id, matchScope])).toEqual([
+      ["city-match", "CITY"], ["state-match", "STATE"],
+    ]);
+    expect(result.languageFallback).toEqual([]);
+    const query = candidateQueries[0] as { where: Record<string, unknown>; select: Record<string, unknown> };
+    expect(query.where).toMatchObject({
+      id: { notIn: ["viewer", "blocked-viewer"] },
+      status: "ACTIVE",
+      dateOfBirth: { lte: expect.any(Date) },
+      lastSeenAt: { gt: expect.any(Date) },
+      gender: "FEMALE",
+      autoLocationEnabled: true,
+      showLocation: true,
+      locationSource: "DEVICE_GPS",
+      locationIsApproximate: true,
+      locationCountryCode: { equals: "US", mode: "insensitive" },
+    });
+    expect(query.where.lastSeenAt).toEqual({ gt: expect.any(Date) });
+    expect(query.select.locationCity).toBe(true);
+    expect("latitude" in query.select).toBe(false);
+    expect("longitude" in query.select).toBe(false);
+    expect(JSON.stringify(result)).not.toMatch(/locationCountryCode|locationSource|locationCity|latitude|longitude|distance/i);
+  });
+
+  it("keeps language recommendations separate when no same-city/state candidates exist", async () => {
+    const service = new DiscoveryService({
+      user: {
+        findUnique: async () => ({
+          gender: "MALE", discoveryPreference: "EVERYONE", languages: ["Hindi"],
+          autoLocationEnabled: true, showLocation: true,
+          locationCity: "Austin", locationState: "Texas", locationCountryCode: "US",
+          locationSource: "DEVICE_GPS", locationIsApproximate: true,
+        }),
+        findMany: async () => [],
+      },
+      userBlock: { findMany: async () => [] },
+    } as never);
+    const fallback = [{ id: "language-only", presence: "AVAILABLE" }] as never;
+    const recommendation = jest.fn(async (_userId: string, _limit: number, _filters: { languages?: string[]; topics?: string[] } = {}) => fallback);
+    service.recommended = recommendation;
+
+    const result = await service.nearby("viewer", 10, 0);
+
+    expect(result).toEqual({ status: "NO_MATCHES", matches: [], languageFallback: fallback });
+    expect(recommendation).toHaveBeenCalledWith("viewer", 10, { languages: ["Hindi"] });
+  });
+
+  it("does not infer nearby matches from country-only data or disabled location sharing", async () => {
+    const findMany = jest.fn(async () => { throw new Error("must not query candidates"); });
+    const disabled = new DiscoveryService({
+      user: { findUnique: async () => ({ autoLocationEnabled: true, showLocation: false, languages: [] }), findMany },
+    } as never);
+    const result = await disabled.nearby("viewer", 10, 0);
+    expect(result).toEqual({ status: "LOCATION_SHARING_DISABLED", matches: [], languageFallback: [] });
+    expect(findMany).not.toHaveBeenCalled();
+
+    const countryOnly = await (new DiscoveryService({
+      user: { findUnique: async () => ({
+        gender: "MALE", discoveryPreference: "EVERYONE", languages: [], autoLocationEnabled: true,
+        showLocation: true, locationCity: null, locationState: null, locationCountryCode: "US",
+        locationSource: "DEVICE_GPS", locationIsApproximate: true,
+      }) },
+    } as never)).nearby("viewer", 10, 0);
+    expect(countryOnly).toEqual({ status: "GPS_LOCATION_UNAVAILABLE", matches: [], languageFallback: [] });
+  });
+
   it("returns a deterministic window from a bounded online-first discovery result", async () => {
     const service = new DiscoveryService({
       user: { findUnique: async () => ({ languages: [] }) },
@@ -183,9 +296,13 @@ describe("DiscoveryService", () => {
       status: "ACTIVE",
       dateOfBirth: { lte: expect.any(Date) },
       AND: [
-        { OR: [{ lastSeenAt: null }, { lastSeenAt: { lte: expect.any(Date) } }] },
         { initiatedCalls: { none: { status: { in: ["QUEUED", "RINGING", "ACTIVE"] } } } },
         { receivedCalls: { none: { status: { in: ["QUEUED", "RINGING", "ACTIVE"] } } } },
+      ],
+      OR: [
+        { offlineSinceAt: { not: null } },
+        { lastSeenAt: null },
+        { lastSeenAt: { lte: expect.any(Date) } },
       ],
       gender: "FEMALE",
       languages: { hasSome: ["Telugu"] },

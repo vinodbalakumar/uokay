@@ -57,6 +57,20 @@ export interface UserProfile {
   defaultAvatar: DefaultAvatarSummary | null;
 }
 
+export type NearbyMatchScope = "CITY" | "STATE";
+export type NearbyDiscoveryStatus = "READY" | "LOCATION_SHARING_DISABLED" | "GPS_LOCATION_UNAVAILABLE" | "NO_MATCHES";
+
+/**
+ * Approximate same-city/state discovery. This deliberately carries no
+ * coordinates, distances, or private location provenance.
+ */
+export interface NearbyDiscoveryResponse {
+  status: NearbyDiscoveryStatus;
+  matches: Array<{ profile: UserProfile; matchScope: NearbyMatchScope }>;
+  /** Language-compatible discovery is kept separate from locality matches. */
+  languageFallback: UserProfile[];
+}
+
 export interface BusyCallDurationEstimate {
   lowerMinutes: 0 | 5 | 10 | 15 | 30 | 60;
   upperMinutes: 5 | 10 | 15 | 30 | 60 | 120;

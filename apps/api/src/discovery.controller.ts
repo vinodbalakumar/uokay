@@ -1,5 +1,5 @@
 import { BadRequestException, Controller, Get, Query, UseGuards } from "@nestjs/common";
-import type { UserProfile } from "@uokay/contracts";
+import type { NearbyDiscoveryResponse, UserProfile } from "@uokay/contracts";
 import { CurrentUser, type UserClaims } from "./current-user.decorator.js";
 import { data } from "./http.js";
 import { DiscoveryService } from "./discovery.service.js";
@@ -10,6 +10,20 @@ import { UserAuthGuard } from "./user-auth.guard.js";
 @UseGuards(UserAuthGuard)
 export class DiscoveryController {
   constructor(private readonly discovery: DiscoveryService) {}
+
+  @Get("nearby")
+  async nearby(
+    @CurrentUser() user: UserClaims,
+    @Query("limit") limit?: string,
+    @Query("languages") languages?: string | string[],
+    @Query("topics") topics?: string | string[],
+    @Query("offset") rawOffset?: string,
+  ): Promise<{ data: NearbyDiscoveryResponse }> {
+    const filters = parseDiscoveryFilters({ languages, topics });
+    const pageSize = parseDiscoveryLimit(limit);
+    const offset = parseDiscoveryOffset(rawOffset);
+    return data(await this.discovery.nearby(user.sub, pageSize, offset, filters));
+  }
 
   @Get("recommended")
   async recommended(
