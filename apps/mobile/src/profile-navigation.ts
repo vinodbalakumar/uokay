@@ -7,6 +7,7 @@ export const PROFILE_ROUTE_BY_ACTION = {
   gender: "gender-settings",
   showMe: "discovery-settings",
   languages: "language-settings",
+  location: "location-settings",
   interests: "interest-settings",
   callAvailability: "call-settings",
   privacySafety: "privacy",
@@ -18,7 +19,7 @@ export type ProfileRoute = (typeof PROFILE_ROUTE_BY_ACTION)[ProfileAction];
 
 export const PROFILE_CHILD_ROUTES = [
   "edit-profile", "photo", "gender-settings", "discovery-settings", "language-settings",
-  "interest-settings", "call-settings", "avatar-selection", "wallet", "host", "privacy",
+  "location-settings", "interest-settings", "call-settings", "avatar-selection", "wallet", "host", "privacy",
   "settings", "notifications", "blocked",
 ] as const;
 

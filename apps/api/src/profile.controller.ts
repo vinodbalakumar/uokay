@@ -7,7 +7,7 @@ import { ProfileService } from "./profile.service.js";
 import { UserAuthGuard } from "./user-auth.guard.js";
 import { AccountPrivacyService } from "./account-privacy.service.js";
 import { IpGeolocationService } from "./ip-geolocation.service.js";
-import { trustedClientIp } from "./trusted-client-ip.js";
+import { trustedClientIp, trustedSingleGeoClientIp } from "./trusted-client-ip.js";
 import { configuration } from "./config.js";
 
 @Controller()
@@ -63,6 +63,15 @@ export class ProfileController {
   }
 
   private resolveClientIp(request: Request): string | null {
+    if (configuration.geoipSingleTrustedProxy) {
+      return trustedSingleGeoClientIp({
+        remoteAddress: request.socket.remoteAddress ?? null,
+        clientHeader: request.headers["x-uokay-geo-client-ip"] ?? null,
+        proxyAuthHeader: request.headers["x-uokay-geo-proxy-auth"] ?? null,
+        expectedProxyToken: configuration.geoipProxyToken,
+        trustedProxyCidrs: configuration.trustedProxyCidrs,
+      });
+    }
     return trustedClientIp({
       remoteAddress: request.socket.remoteAddress ?? null,
       forwardedFor: request.headers["x-forwarded-for"] ?? null,

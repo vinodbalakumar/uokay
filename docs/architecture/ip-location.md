@@ -48,3 +48,7 @@ Unit coverage exercises IPv4/IPv6, trusted and untrusted proxy chains, forwarded
 
 
 See [private QA results and exact enablement prerequisites](../qa/ip-location-verification.md). Turning off automatic detection immediately excludes retained IP-derived output from public profiles, while the separate manual label remains available. Owner-only settings retain private detected city/country when sharing is disabled. Location timestamp writes and CAS are transaction-local UTC; authenticated serialization uses exact epoch milliseconds. No database migration or global timezone change.
+
+## Private development tunnel hardening and mobile choice
+
+The optional strict mode, GEOIP_INGRESS_MODE=single-trusted-proxy, requires an exact controlled gateway peer and a protected runtime-only gateway authentication token as well as a sanitized single public IP. It is fail-closed on missing/malformed headers, broad peer ranges or token mismatch. Location settings now have their own Profile entry and onboarding offers the independent opt-in and sharing choices, neither enabled silently. See [private tunnel deployment and verification](../qa/private-tunnel-location-enable.md) for rollout gates, source tests and rollback. Real device location has not been verified by the synthetic checks.

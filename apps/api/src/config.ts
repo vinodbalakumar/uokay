@@ -18,6 +18,8 @@ export const configuration = {
     ? process.env.IP_GEOLOCATION_DB_PATH?.trim() || "data/dbip-city-lite-2026-12.mmdb"
     : process.env.GEOLITE2_CITY_DB_PATH?.trim()) || null,
   trustedProxyCidrs: (process.env.GEOIP_TRUSTED_PROXY_CIDRS ?? "").split(",").map((value) => value.trim()).filter(Boolean),
+  geoipSingleTrustedProxy: process.env.GEOIP_INGRESS_MODE?.trim() === "single-trusted-proxy",
+  geoipProxyToken: process.env.GEOIP_PROXY_TOKEN?.trim() || null,
   accessSecret:
     configuredSecret && configuredSecret !== DEVELOPMENT_PLACEHOLDER
       ? configuredSecret

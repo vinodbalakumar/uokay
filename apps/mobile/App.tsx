@@ -64,7 +64,7 @@ import { sessionSwitchPrompt } from "./src/session-switch-copy";
 
 void SplashScreen.preventAutoHideAsync().catch(() => undefined);
 
-type Screen = "welcome" | "about" | "auth" | "verify" | "onboarding" | "home" | "discover" | "creator-connect" | "friends" | "rooms" | "room-category" | "room" | "games" | "history" | "spin" | "spin-history" | "spin-rules" | "profile" | "edit-profile" | "photo" | "gender-settings" | "discovery-settings" | "language-settings" | "interest-settings" | "call-settings" | "avatar-selection" | "wallet" | "host" | "privacy" | "person" | "call" | "chat" | "report" | "settings" | "notifications" | "blocked" | "release-notes";
+type Screen = "welcome" | "about" | "auth" | "verify" | "onboarding" | "home" | "discover" | "creator-connect" | "friends" | "rooms" | "room-category" | "room" | "games" | "history" | "spin" | "spin-history" | "spin-rules" | "profile" | "edit-profile" | "photo" | "gender-settings" | "discovery-settings" | "language-settings" | "location-settings" | "interest-settings" | "call-settings" | "avatar-selection" | "wallet" | "host" | "privacy" | "person" | "call" | "chat" | "report" | "settings" | "notifications" | "blocked" | "release-notes";
 type Tab = Extract<Screen, "home" | "discover" | "friends" | "rooms" | "history">;
 type PendingAuth = { countryCode: string; phoneNumber: string };
 const API_BOOTSTRAP_TIMEOUT_MS = 3_500;
@@ -251,7 +251,8 @@ const HomeProfileCard = React.memo(function HomeProfileCard({ profile, width, bu
   const shadowOpacity = scrollX.interpolate({ inputRange, outputRange: [0.04, 0.18, 0.04], extrapolate: "clamp" });
   const presence = profile.presence;
   const statusColor = presenceColor(presence);
-  const locationName = profile.locationName?.trim();
+  const locationName = profile.showLocation ? profile.locationName?.trim() : null;
+  const locationLabel = locationName || (profile.showLocation ? "Location unavailable" : "Location not shared");
   return <Animated.View style={[homeCardStyles.card, { width, transform: [{ scale }], opacity, borderColor, shadowOpacity }]}>
       <Pressable accessibilityRole="button" accessibilityLabel={`View ${profile.nickname}'s profile`} onPress={onOpen} style={homeCardStyles.portrait}>
         <ProfileAvatar imageUri={profile.avatarUrl} fallbackImageUri={profile.defaultAvatar?.assetKey} displayName={profile.nickname} gender={profile.gender} variant="portrait" width={width} height={100} borderRadius={17} style={homeCardStyles.portraitImage} />
@@ -261,7 +262,7 @@ const HomeProfileCard = React.memo(function HomeProfileCard({ profile, width, bu
           <Pressable accessibilityRole="button" accessibilityLabel={`View ${profile.nickname}'s profile`} onPress={onOpen} style={uconnectCardPresenceCopy(presence) === "Online" && onlineNameStyles.name}><Text numberOfLines={uconnectCardPresenceCopy(presence) === "Online" ? 1 : undefined} style={homeCardStyles.name}>{profile.nickname}{profile.age !== null && profile.age !== undefined ? `, ${profile.age}` : ""}</Text></Pressable>
           {uconnectCardPresenceCopy(presence) === "Online" ? <Text accessibilityLabel="Status: Online" style={[onlineNameStyles.label, { color: statusColor }]}>Online</Text> : <View accessibilityRole="text" accessibilityLabel={`Status: ${uconnectCardPresenceCopy(presence)}`} style={homeCardStyles.statusPill}><View style={[homeCardStyles.statusDot, { backgroundColor: statusColor }]} /><Text style={[homeCardStyles.statusText, { color: statusColor }]}>{uconnectCardPresenceCopy(presence)}</Text></View>}
         </View>
-        <View accessibilityLabel={locationName ? `Location: ${locationName}` : "Location not shared"} style={homeCardStyles.metaRow}><Ionicons name="location-outline" size={14} color={colors.textMuted} /><Text numberOfLines={1} style={[homeCardStyles.languages, !locationName && homeCardStyles.locationUnavailable]}>{locationName || "Location not shared"}</Text></View>
+        <View accessibilityLabel={locationLabel} style={homeCardStyles.metaRow}><Ionicons name="location-outline" size={14} color={colors.textMuted} /><Text numberOfLines={1} style={[homeCardStyles.languages, !locationName && homeCardStyles.locationUnavailable]}>{locationLabel}</Text></View>
         {profile.languages.length ? <View style={homeCardStyles.metaRow}><Ionicons name="globe-outline" size={14} color={colors.textMuted} /><Text numberOfLines={2} style={homeCardStyles.languages}>{profile.languages.join(" · ")}</Text></View> : null}
         {modes.length ? <View style={homeCardStyles.actions}>{modes.map(mode => {
           const audio = mode === "AUDIO";
@@ -1572,6 +1573,7 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
       </View>
     </View>
     <Pressable accessibilityRole="button" accessibilityLabel="Open Spin and Win" onPress={() => { setSpinStage("intro"); setScreen("spin"); }} style={s.spinBanner}><MiniSpinWheel /><View style={s.spinBannerCopy}><Text style={s.spinBannerTitle}>Spin &amp; Win</Text><Text numberOfLines={1} style={s.small}>{spinBannerSubtitle}</Text></View>{width >= 350 ? <MiniRewardArt compact={width < 390} /> : null}<View style={[s.spinBannerActionButton, homeSpinStyles.actionButton]}><Text style={s.spinBannerAction}>{spinBannerActionLabel}</Text></View></Pressable>
+    {session && !session.user.autoLocationEnabled && !session.user.manualLocationName ? <Pressable accessibilityRole="button" accessibilityLabel="Optional location preferences" onPress={() => openProfileRoute("location")} style={s.homeEmpty}><Ionicons name="location-outline" size={19} color={colors.primaryButton} /><View style={{ flex: 1, minWidth: 0 }}><Text style={s.profileName}>Set your location (optional)</Text><Text style={s.small}>Choose approximate city/country and whether to show it.</Text></View><Ionicons name="chevron-forward" size={18} color={colors.primaryButton} /></Pressable> : null}
     {returnableCall ? <Pressable accessibilityRole="button" onPress={() => { if (session) void reconcileCurrentCall(session, true); }} style={homeCallStyles.returnCall}><Ionicons name="call-outline" size={17} color={colors.white} /><Text style={homeCallStyles.returnCallText}>{callRecoveryLoading ? "Checking your call…" : "Return to Call"}</Text><Ionicons name="chevron-forward" size={17} color={colors.white} /></Pressable> : callRecoveryError ? <Pressable accessibilityRole="button" onPress={() => { if (session) void reconcileCurrentCall(session); }} style={homeCallStyles.callRecovery}><Ionicons name="refresh-outline" size={16} color={colors.secondary} /><Text style={s.small}>Could not verify your call. Tap to retry.</Text></Pressable> : null}
     <View style={s.sectionHeading}><View><Text style={s.sectionTitle}>UOkay Connect</Text><Text style={s.small}>{homeLanguageContext}</Text></View><Pressable accessibilityRole="button" disabled={busy} onPress={selectRandomCallType} style={[s.randomButton, busy && s.disabled]}><Ionicons name="shuffle-outline" size={15} color={colors.primary} /><Text style={s.randomButtonLabel}>Random</Text></Pressable></View>
     {profilesLoading && homeProfiles.length === 0 ? <Loading label="Finding people to connect with…" /> : null}
@@ -1875,6 +1877,7 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
       <ProfileNavigationRow icon="compass-outline" label="Show me" summary={session?.user.discoveryPreference ?? "Choose who you’d like to meet"} onPress={() => openProfileRoute("showMe")} />
       <ProfileNavigationRow icon="heart-outline" label="My Interests" summary={shortSummary(session?.user.interests ?? [])} onPress={() => openProfileRoute("interests")} />
       <ProfileNavigationRow icon="globe-outline" label="Language Preference" summary={shortSummary(session?.user.languages ?? [])} onPress={() => openProfileRoute("languages")} />
+      <ProfileNavigationRow icon="location-outline" label="Location" summary={session?.user.showLocation ? session.user.locationName ?? "Location unavailable" : "Location hidden"} onPress={() => openProfileRoute("location")} />
       <ProfileNavigationRow icon="call-outline" label="Call Preferences" summary={session?.user.audioCallsEnabled && session.user.videoCallsEnabled ? "Audio & Video" : session?.user.audioCallsEnabled ? "Audio Only" : session?.user.videoCallsEnabled ? "Video Only" : "Calls Off"} onPress={() => openProfileRoute("callAvailability")} />
       <ProfileNavigationRow icon="heart-circle-outline" label="Matrimony" disabled />
       <ProfileNavigationRow icon="settings-outline" label="Settings" onPress={() => openProfileRoute("accountSettings")} />
@@ -1914,6 +1917,7 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
     "gender-settings": "gender",
     "discovery-settings": "discovery",
     "language-settings": "languages",
+    "location-settings": "location",
     "interest-settings": "interests",
     "call-settings": "calls",
   };
@@ -1923,10 +1927,11 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
     initialScreen={profileSettingsView[screen] as Exclude<ProfileSettingsView, "menu">}
     onClose={closeProfileChild}
     onBack={closeProfileChild}
-    onSaved={(updated) => {
+    onSaved={(updated, stayOpen) => {
       setSession((current) => current ? { ...current, user: updated } : current);
       setFullName(updated.fullName ?? ""); setName(updated.nickname); setAvatarUrl(updated.avatarUrl); setBio(updated.bio ?? "");
-      setScreen("profile"); setMessage("");
+      if (!stayOpen) setScreen("profile");
+      setMessage("");
     }}
   /> : welcome;
   const walletPage = session ? <ScrollView contentContainerStyle={[s.page, centered]}><View style={profileStyles.navigation}><Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => setScreen(walletReturnScreen)} style={profileStyles.back}><Ionicons name="chevron-back" size={23} color={colors.textPrimary} /></Pressable><Text style={profileStyles.navigationTitle}>Demo Wallet</Text><View style={profileStyles.navigationSpacer} /></View><WalletPanel session={session} /></ScrollView> : welcome;
@@ -2016,7 +2021,7 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
 
   const blockedAccountsPage = <ScrollView contentContainerStyle={[s.page, centered]}><Pressable accessibilityRole="button" accessibilityLabel="Back to Settings" onPress={() => setScreen("settings")} style={s.back}><Ionicons name="chevron-back" size={24} color={colors.textPrimary} /></Pressable><Text style={s.eyebrow}>PRIVACY & SAFETY</Text><Text style={s.title}>Blocked accounts</Text>{message ? <Notice text={message} error={error} /> : null}<BlockedAccounts accounts={blockedAccounts} loading={blockedAccountsLoading} error={blockedAccountsError} unblockingId={blockedAccountsUpdatingId} onRefresh={() => void refreshBlockedAccounts()} onUnblock={(account) => void unblockAccount(account)} /></ScrollView>;
 
-  const page = ({ welcome, about, auth, verify, onboarding, home, discover, "creator-connect": session ? <CelebrityConnectScreen session={session} onBack={() => setScreen("home")} onJoinRoom={(roomId, mediaMode) => void openCreatorRoom(roomId, mediaMode)} onCall={(creator: CreatorDiscoveryProfile, mode) => void callProfile(creator, mode)} /> : welcome, friends: friendsPage, rooms: roomsPage, "room-category": roomCategoryPage, room: roomPage, games: <ConversationGames onBack={() => setScreen("home")} />, chat: chatScreen, history: historyPage, spin: spinPage, "spin-history": spinHistoryPage, "spin-rules": spinRulesPage, profile, "edit-profile": profileEdit, photo: profilePhoto, "gender-settings": profileSettingsPage, "discovery-settings": profileSettingsPage, "language-settings": profileSettingsPage, "interest-settings": profileSettingsPage, "call-settings": profileSettingsPage, "avatar-selection": avatarSelectionPage, wallet: walletPage, host: hostPage, privacy: privacyPage, person: personPage, call: callPage, report: reportPage, settings, "release-notes": <ReleaseNotesScreen onBack={() => setScreen("settings")} />, notifications: notificationsPage, blocked: blockedAccountsPage } as const)[screen];
+  const page = ({ welcome, about, auth, verify, onboarding, home, discover, "creator-connect": session ? <CelebrityConnectScreen session={session} onBack={() => setScreen("home")} onJoinRoom={(roomId, mediaMode) => void openCreatorRoom(roomId, mediaMode)} onCall={(creator: CreatorDiscoveryProfile, mode) => void callProfile(creator, mode)} /> : welcome, friends: friendsPage, rooms: roomsPage, "room-category": roomCategoryPage, room: roomPage, games: <ConversationGames onBack={() => setScreen("home")} />, chat: chatScreen, history: historyPage, spin: spinPage, "spin-history": spinHistoryPage, "spin-rules": spinRulesPage, profile, "edit-profile": profileEdit, photo: profilePhoto, "gender-settings": profileSettingsPage, "discovery-settings": profileSettingsPage, "language-settings": profileSettingsPage, "location-settings": profileSettingsPage, "interest-settings": profileSettingsPage, "call-settings": profileSettingsPage, "avatar-selection": avatarSelectionPage, wallet: walletPage, host: hostPage, privacy: privacyPage, person: personPage, call: callPage, report: reportPage, settings, "release-notes": <ReleaseNotesScreen onBack={() => setScreen("settings")} />, notifications: notificationsPage, blocked: blockedAccountsPage } as const)[screen];
   const activeTabKey: Tab = screen === "creator-connect" || screen === "profile" ? "friends" : screen as Tab;
   const showTabBar = tabs.some(tab => tab.key === screen) || screen === "creator-connect" || screen === "profile";
   const tabBar = session && showTabBar ? <View style={[s.tabs, wide && s.rail]}>{wide ? <View style={{ paddingHorizontal: 12, paddingBottom: 22 }}><Brand /></View> : null}{tabs.map(tab => <Pressable key={tab.key} accessibilityRole="tab" accessibilityState={{ selected: activeTabKey === tab.key }} onPress={() => { setScreen(tab.key); setMessage(""); }} style={[s.tab, wide && s.tabWide, activeTabKey === tab.key && s.tabActive]}><Ionicons name={tab.icon} size={21} color={activeTabKey === tab.key ? colors.primaryButton : colors.textMuted} /><Text style={[s.tabLabel, activeTabKey === tab.key && s.tabLabelActive]}>{tab.label}</Text></Pressable>)}</View> : null;

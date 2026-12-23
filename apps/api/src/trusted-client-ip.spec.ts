@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@jest/globals";
-import { isPublicIp, trustedClientIp } from "./trusted-client-ip.js";
+import { isPublicIp, trustedClientIp, trustedSingleGeoClientIp } from "./trusted-client-ip.js";
 
 describe("trusted client IP resolution", () => {
   it("ignores forwarded headers from an untrusted direct peer", () => {
@@ -54,6 +54,26 @@ describe("trusted client IP resolution", () => {
     expect(isPublicIp("::8.8.8.8")).toBe(false);
     expect(isPublicIp("2001:db8::192.0.2.1")).toBe(false);
     expect(isPublicIp("3fff::1")).toBe(false);
+  });
+
+  it("accepts a single public address only from a pinned trusted tunnel gateway", () => {
+    const trustedProxyCidrs = ["172.30.0.7/32"];
+    const token = "a".repeat(43);
+    const input = { remoteAddress: "172.30.0.7", clientHeader: "8.8.8.8", proxyAuthHeader: token, expectedProxyToken: token, trustedProxyCidrs };
+    expect(trustedSingleGeoClientIp(input)).toBe("8.8.8.8");
+    expect(trustedSingleGeoClientIp({ ...input, remoteAddress: "::ffff:172.30.0.7", clientHeader: "2001:4860:4860::8888" })).toBe("2001:4860:4860:0:0:0:0:8888");
+    expect(trustedSingleGeoClientIp({ ...input, remoteAddress: "172.30.0.8" })).toBeNull();
+    expect(trustedSingleGeoClientIp({ ...input, remoteAddress: "8.8.4.4" })).toBeNull();
+    for (const proxyAuthHeader of [null, "", "b".repeat(43), [token], token + ", " + token]) {
+      expect(trustedSingleGeoClientIp({ ...input, proxyAuthHeader })).toBeNull();
+    }
+    expect(trustedSingleGeoClientIp({ ...input, expectedProxyToken: null })).toBeNull();
+    for (const clientHeader of [null, "", "8.8.8.8, 1.1.1.1", ["8.8.8.8"], "127.0.0.1", "203.0.113.7", "::ffff:7f00:1", "172.30.0.7", "8.8.8.8:444", "2001:4860::8888%eth0", "invalid"]) {
+      expect(trustedSingleGeoClientIp({ ...input, clientHeader })).toBeNull();
+    }
+    for (const ranges of [[], ["0.0.0.0/0"], ["172.30.0.0/24"], ["172.30.0.7/32", "invalid"], ["::/0", "172.30.0.7/32"]]) {
+      expect(trustedSingleGeoClientIp({ ...input, trustedProxyCidrs: ranges })).toBeNull();
+    }
   });
 
   it("blocks private, loopback, link-local, multicast and reserved ranges from lookup", () => {

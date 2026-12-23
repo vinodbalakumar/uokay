@@ -4,16 +4,16 @@ import { ActivityIndicator, Alert, BackHandler, Linking, Platform, ScrollView, S
 import type { AuthSession, AuthenticatedUserProfile, DiscoveryPreference, UserGender } from "@uokay/contracts";
 import { LocalizedPressable as LocalPressable, LocalizedText as Text, LocalizedTextInput } from "./localization";
 import { getInterestCatalogue, getLanguageCatalogue, getV2Profile, refreshProfileLocation, updateProfile, updateV2Interests, updateV2Languages, updateV2Preferences, type InterestCatalogueCategory, type LanguageCatalogueEntry } from "./services/api";
-import { formatPrivateDetectedLocation, resolveInterestSelection, resolveLanguageSelection, toggleSelectedId } from "./profile-settings";
+import { formatPrivateDetectedLocation, refreshSavedLocation, resolveInterestSelection, resolveLanguageSelection, toggleSelectedId } from "./profile-settings";
 import { colors, spacing, typography } from "./theme";
 
-export type ProfileSettingsView = "menu" | "gender" | "discovery" | "languages" | "interests" | "calls";
+export type ProfileSettingsView = "menu" | "gender" | "discovery" | "languages" | "location" | "interests" | "calls";
 
 export type ProfileSettingsScreensProps = {
   session: AuthSession;
   currentProfile: AuthenticatedUserProfile;
   initialScreen?: Exclude<ProfileSettingsView, "menu">;
-  onSaved: (updated: AuthenticatedUserProfile) => void;
+  onSaved: (updated: AuthenticatedUserProfile, stayOpen?: boolean) => void;
   onClose: () => void;
   onBack?: () => void;
 };
@@ -22,6 +22,7 @@ const MENUS: { key: Exclude<ProfileSettingsView, "menu">; title: string; subtitl
   { key: "gender", title: "Gender", subtitle: "How you identify", icon: "person-outline" },
   { key: "discovery", title: "Show me", subtitle: "Who you would like to meet", icon: "compass-outline" },
   { key: "languages", title: "Languages", subtitle: "Languages you speak", icon: "chatbubble-ellipses-outline" },
+  { key: "location", title: "Location", subtitle: "Approximate city and profile visibility", icon: "location-outline" },
   { key: "interests", title: "Interests", subtitle: "Topics you enjoy", icon: "heart-outline" },
   { key: "calls", title: "Call availability", subtitle: "Audio and video preferences", icon: "call-outline" },
 ];
@@ -115,9 +116,9 @@ export function ProfileSettingsScreens({ session, currentProfile, initialScreen,
     : view === "discovery" ? discovery !== profile.discoveryPreference
       : view === "calls" ? audio !== profile.audioCallsEnabled || video !== profile.videoCallsEnabled
       : view === "languages" ? !sameIds(selectedLanguageIds, initialLanguageIds)
-        || manualLocationName.trim() !== (profile.manualLocationName ?? "")
-        || autoLocationEnabled !== profile.autoLocationEnabled
-        || showLocation !== profile.showLocation
+        : view === "location" ? manualLocationName.trim() !== (profile.manualLocationName ?? "")
+          || autoLocationEnabled !== profile.autoLocationEnabled
+          || showLocation !== profile.showLocation
           : view === "interests" ? !sameIds(selectedInterestIds, initialInterestIds)
             : false;
 
@@ -125,6 +126,7 @@ export function ProfileSettingsScreens({ session, currentProfile, initialScreen,
     setSearch("");
     setLoadError("");
     setSaveError("");
+    setLocationNotice("");
     setView(next);
   }
 
@@ -157,12 +159,27 @@ export function ProfileSettingsScreens({ session, currentProfile, initialScreen,
         updated = await updateV2Preferences(session, { discoveryPreference: discovery });
       } else if (view === "languages") {
         if (selectedLanguageIds.length === 0 && !sameIds(selectedLanguageIds, initialLanguageIds)) { setSaveError("Choose at least one language."); return; }
-        updated = sameIds(selectedLanguageIds, initialLanguageIds) ? await getV2Profile(session) : await updateV2Languages(session, selectedLanguageIds);
+        updated = await updateV2Languages(session, selectedLanguageIds);
+      } else if (view === "location") {
+        setLocationNotice("");
+        // Save consent and visibility together first; only then may the API look up the connection.
         updated = await updateProfile(session, {
-          locationName: manualLocationName.trim() || null,
+          manualLocationName: manualLocationName.trim() || null,
           autoLocationEnabled,
           showLocation,
         });
+        const lookup = await refreshSavedLocation(updated, () => refreshProfileLocation(session));
+        updated = lookup.profile;
+        setLocationNotice(lookup.result === "disabled" ? "Location preferences saved."
+          : lookup.result === "unavailable" ? "Preferences saved. Could not refresh the approximate location yet. Try again."
+          : formatPrivateDetectedLocation(updated) ? "Preferences saved. Your approximate location is available."
+          : "Preferences saved. No approximate location is available from this network yet. You can add a manual city instead.");
+        setProfile(updated);
+        setManualLocationName(updated.manualLocationName ?? "");
+        setAutoLocationEnabled(updated.autoLocationEnabled);
+        setShowLocation(updated.showLocation);
+        onSaved(updated, true);
+        return;
       } else if (view === "interests") {
         if (selectedInterestIds.length < 3) { setSaveError("Choose at least three interests."); return; }
         updated = await updateV2Interests(session, selectedInterestIds);
@@ -183,8 +200,8 @@ export function ProfileSettingsScreens({ session, currentProfile, initialScreen,
   async function refreshLocation() {
     setSaveError("");
     setLocationNotice("");
-    if (!profile.autoLocationEnabled) {
-      setSaveError("Turn on automatic location and save first, then refresh the approximate location.");
+    if (dirty || !profile.autoLocationEnabled) {
+      setSaveError("Save your location preferences with automatic detection enabled, then refresh.");
       return;
     }
     setLoading(true);
@@ -192,7 +209,7 @@ export function ProfileSettingsScreens({ session, currentProfile, initialScreen,
       const updated = await refreshProfileLocation(session);
       setProfile(updated);
       setManualLocationName(updated.manualLocationName ?? "");
-      onSaved(updated);
+      onSaved(updated, true);
       const detected = formatPrivateDetectedLocation(updated);
       setLocationNotice(detected ? `Saved approximate location: ${detected}` : "Location is unavailable from this network right now.");
     } catch (error) {
@@ -226,18 +243,23 @@ export function ProfileSettingsScreens({ session, currentProfile, initialScreen,
 
       {view === "gender" ? <View style={styles.card}>{GENDER_OPTIONS.map((option) => <SelectRow key={option.value} title={option.label} selected={gender === option.value} icon={option.icon} accent={option.accent} onPress={() => setGender(option.value)} />)}</View> : null}
       {view === "discovery" ? <View style={styles.card}>{DISCOVERY_OPTIONS.map((option) => <SelectRow key={option.value} title={option.label} selected={discovery === option.value} onPress={() => setDiscovery(option.value)} />)}</View> : null}
-      {view === "languages" ? <View style={styles.card}>
+      {view === "location" ? <View style={styles.card}>
         <Text style={styles.listHeading}>Your location</Text>
         <Text style={styles.rowSubtitle}>Optional and approximate. When enabled, UOkay estimates a city from your internet connection. It does not use GPS or store your IP address.</Text>
         <LocalPressable accessibilityRole="link" onPress={() => void Linking.openURL("https://db-ip.com")}><Text style={styles.locationLookupText}>IP Geolocation by DB-IP</Text></LocalPressable>
-        <PreferenceSwitch title="Detect approximate location" detail="Refresh from your public internet connection when you come online" icon="globe-outline" color={colors.secondary} value={autoLocationEnabled} onChange={setAutoLocationEnabled} />
+        <PreferenceSwitch title="Detect approximate location" detail="Approximate city/country from your internet connection when you sign in or come online" icon="globe-outline" color={colors.secondary} value={autoLocationEnabled} onChange={(value) => { setAutoLocationEnabled(value); setLocationNotice(""); }} />
         <View style={styles.separator} />
-        <PreferenceSwitch title="Show location on my profile" detail="Allow your approximate city or manual place name on profile cards" icon="location-outline" color={colors.primary} value={showLocation} onChange={setShowLocation} />
+        <PreferenceSwitch title="Show location on my profile" detail="Allow your approximate city or manual place name on profile cards" icon="location-outline" color={colors.primary} value={showLocation} onChange={(value) => { setShowLocation(value); setLocationNotice(""); }} />
         <Text style={styles.listHeading}>Manual city or region</Text>
         <LocalizedTextInput accessibilityLabel="Manual public city or region" value={manualLocationName} onChangeText={(value) => { setManualLocationName(value); setLocationNotice(""); }} placeholder="Optional manual location" placeholderTextColor={colors.textMuted} maxLength={120} style={styles.search} />
-        {detectedLocation ? <Text style={styles.rowSubtitle}>Detected approximately: {detectedLocation}</Text> : null}
-        <LocalPressable accessibilityRole="button" accessibilityState={{ disabled: loading || !profile.autoLocationEnabled, busy: loading }} disabled={loading || !profile.autoLocationEnabled} onPress={() => void refreshLocation()} style={[styles.locationLookup, (!profile.autoLocationEnabled || loading) && styles.buttonDisabled]}><Ionicons name="refresh-outline" size={19} color={colors.primaryButton} /><Text style={styles.locationLookupText}>{loading ? "Refreshing…" : "Refresh approximate location"}</Text></LocalPressable>
+        <Text style={styles.rowSubtitle}>Use a city or region only, not an address or live location.</Text>
+        {autoLocationEnabled ? <Text style={styles.rowSubtitle}>{detectedLocation ? "Detected approximately: " + detectedLocation : "No city or country detected yet. Save and refresh, or enter a manual city."}</Text> : <Text style={styles.rowSubtitle}>Automatic detection is off. Your manual city is optional.</Text>}
+        <Text style={styles.rowSubtitle}>{showLocation ? "Sharing enabled: cards can show your detected or manual city when available." : "Sharing off: other people cannot see your saved location."}</Text>
+        <LocalPressable accessibilityRole="button" accessibilityState={{ disabled: loading || dirty || !profile.autoLocationEnabled, busy: loading }} disabled={loading || dirty || !profile.autoLocationEnabled} onPress={() => void refreshLocation()} style={[styles.locationLookup, (!profile.autoLocationEnabled || loading || dirty) && styles.buttonDisabled]}><Ionicons name="refresh-outline" size={19} color={colors.primaryButton} /><Text style={styles.locationLookupText}>{loading ? "Refreshing…" : "Refresh approximate location"}</Text></LocalPressable>
+        {dirty ? <Text style={styles.rowSubtitle}>Save changes before refreshing.</Text> : null}
         {locationNotice ? <Text accessibilityRole="text" style={styles.locationNotice}>{locationNotice}</Text> : null}
+      </View> : null}
+      {view === "languages" ? <View style={styles.card}>
         <LocalizedTextInput accessibilityLabel="Search languages" value={search} onChangeText={setSearch} placeholder="Search languages, native names or aliases" placeholderTextColor={colors.textMuted} style={styles.search} />
         <Text style={styles.count}>Selected {selectedLanguageIds.length}</Text>
         {catalogueLoading ? <ActivityIndicator color={colors.primaryButton} style={styles.loader} /> : visibleLanguages.length ? <>
@@ -271,7 +293,8 @@ export function ProfileSettingsScreens({ session, currentProfile, initialScreen,
 function summaryFor(key: Exclude<ProfileSettingsView, "menu">, profile: AuthenticatedUserProfile): string {
   if (key === "gender") return profile.gender ? titleCase(profile.gender) : "Choose your gender";
   if (key === "discovery") return profile.discoveryPreference ? titleCase(profile.discoveryPreference) : "Choose who you’d like to meet";
-  if (key === "languages") return [profile.languages.slice(0, 2).join(" · "), profile.showLocation ? profile.locationName ?? "Location unavailable" : "Location hidden"].filter(Boolean).join(" · ") || "Add languages and location";
+  if (key === "languages") return profile.languages.slice(0, 2).join(" · ") || "Add languages";
+  if (key === "location") return profile.showLocation ? profile.locationName ?? "Location unavailable" : "Location hidden";
   if (key === "interests") return `${profile.interests.length} selected`;
   return `${profile.audioCallsEnabled ? "Audio" : ""}${profile.audioCallsEnabled && profile.videoCallsEnabled ? " · " : ""}${profile.videoCallsEnabled ? "Video" : ""}` || "Calls unavailable";
 }

@@ -1,6 +1,7 @@
 import test from "node:test";
+import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
-import { formatPrivateDetectedLocation, hasRequiredSelection, resolveInterestSelection, resolveLanguageSelection, toggleSelectedId } from "../src/profile-settings.ts";
+import { formatPrivateDetectedLocation, refreshSavedLocation, hasRequiredSelection, resolveInterestSelection, resolveLanguageSelection, toggleSelectedId } from "../src/profile-settings.ts";
 
 test("language selection resolves legacy profile labels and catalogue identifiers", () => {
   const catalogue = [
@@ -35,4 +36,31 @@ test("owner's detected city and country are independent of public sharing and re
   assert.equal(formatPrivateDetectedLocation({ ...privateProfile, autoLocationEnabled: false }), null);
   assert.equal(formatPrivateDetectedLocation({ ...privateProfile, locationSource: "MANUAL" }), null);
   assert.equal(formatPrivateDetectedLocation({ ...privateProfile, locationCity: null }), "Country");
+});
+
+test("explicit location save uses only server-confirmed consent and keeps sharing independent", async () => {
+  const off = { autoLocationEnabled: false, showLocation: false, manualLocationName: "Manual city" };
+  let requests = 0;
+  const shouldNotRun = async () => { requests += 1; return off; };
+  assert.deepEqual(await refreshSavedLocation(off, shouldNotRun), { profile: off, result: "disabled" });
+  assert.equal(requests, 0);
+  const on = { ...off, autoLocationEnabled: true };
+  const detected = { ...on, locationSource: "IP_GEOLOCATION", locationCity: "City", locationCountry: "Country" };
+  assert.deepEqual(await refreshSavedLocation(on, async () => { requests += 1; return detected; }), { profile: detected, result: "refreshed" });
+  assert.equal(requests, 1);
+  assert.equal(detected.showLocation, false);
+  assert.deepEqual(await refreshSavedLocation(on, async () => { throw new Error("lookup unavailable"); }), { profile: on, result: "unavailable" });
+});
+
+test("onboarding offers separate optional location detection and sharing, neither silently enabled", () => {
+  const onboarding = readFileSync(new URL("../src/OnboardingFlow.tsx", import.meta.url), "utf8");
+  const settings = readFileSync(new URL("../src/ProfileSettingsScreens.tsx", import.meta.url), "utf8");
+  assert.match(onboarding, /useState\(initialProfile\.autoLocationEnabled === true\)/);
+  assert.match(onboarding, /useState\(initialProfile\.showLocation === true\)/);
+  assert.match(onboarding, /title="Detect approximate location"/);
+  assert.match(onboarding, /title="Show location on my profile"/);
+  assert.match(onboarding, /await refreshSavedLocation\(savedProfile/);
+  assert.match(settings, /view === "location" \? <View style=\{styles\.card\}>/);
+  assert.match(settings, /manualLocationName: manualLocationName\.trim\(\) \|\| null/);
+  assert.match(settings, /onSaved\(updated, true\)/);
 });

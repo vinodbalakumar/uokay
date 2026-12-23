@@ -70,7 +70,9 @@ export class IpGeolocationService implements OnModuleInit {
       select: { autoLocationEnabled: true },
     });
     if (!user?.autoLocationEnabled) return;
-    await this.detect(userId, clientIp);
+    // A transient lookup/write error must not undo saved consent or hide the
+    // currently stored profile from an owner explicitly refreshing it.
+    await this.detect(userId, clientIp).catch(() => undefined);
   }
 
   private async detect(userId: string, clientIp: string, fromLogin = false): Promise<void> {

@@ -28,3 +28,18 @@ export function formatPrivateDetectedLocation(profile: { autoLocationEnabled: bo
   const parts = [profile.locationCity, profile.locationCountry].map(part => part?.trim()).filter((part): part is string => Boolean(part));
   return [...new Map(parts.map(part => [part.toLocaleLowerCase(), part])).values()].join(", ") || null;
 }
+
+/** Resolve a best-effort lookup after the server confirms the opt-in was saved. */
+export async function refreshSavedLocation<T extends { autoLocationEnabled: boolean }>(
+  saved: T,
+  refresh: () => Promise<T>,
+): Promise<{ profile: T; result: "disabled" | "refreshed" | "unavailable" }> {
+  if (!saved.autoLocationEnabled) return { profile: saved, result: "disabled" };
+  try {
+    return { profile: await refresh(), result: "refreshed" };
+  } catch {
+    // Consent and manual settings were already saved; a lookup outage does not
+    // turn the successful write into a failed save or alter public sharing.
+    return { profile: saved, result: "unavailable" };
+  }
+}

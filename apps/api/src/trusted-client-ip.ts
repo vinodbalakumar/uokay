@@ -1,3 +1,4 @@
+import { timingSafeEqual } from "node:crypto";
 import { isIP } from "node:net";
 
 type IpFamily = 4 | 6;
@@ -37,6 +38,39 @@ export function trustedClientIp(input: {
   while (index > 0 && trusted.some((cidr) => contains(cidr, hops[index]!))) index -= 1;
   if (trusted.some((cidr) => contains(cidr, hops[index]!))) return null;
   return formatIp(hops[index]!);
+}
+
+/**
+ * Strict private-tunnel mode: the gateway first authenticates its ingress
+ * boundary and emits exactly one sanitized header. Accept no claims from
+ * direct peers, no comma chains, no wildcards or shared network CIDRs.
+ */
+export function trustedSingleGeoClientIp(input: {
+  remoteAddress?: string | null;
+  clientHeader?: string | string[] | null;
+  proxyAuthHeader?: string | string[] | null;
+  expectedProxyToken?: string | null;
+  trustedProxyCidrs?: readonly string[];
+}): string | null {
+  // A Docker address could be recycled after a container is recreated.
+  // Authenticate the exact proxy using an independent runtime-only secret.
+  const tokenPattern = /^[A-Za-z0-9_-]{43}$/;
+  const expected = input.expectedProxyToken;
+  const presented = input.proxyAuthHeader;
+  if (!expected || !tokenPattern.test(expected) || typeof presented !== "string" || !tokenPattern.test(presented) ||
+      !timingSafeEqual(Buffer.from(expected), Buffer.from(presented))) return null;
+  const remote = parseIp(input.remoteAddress ?? "");
+  if (!remote) return null;
+  const configured = (input.trustedProxyCidrs ?? []).map(parseCidr).filter((range): range is Cidr => range !== null);
+  const exact = configured.filter(range => range.prefix === (range.family === 4 ? IPV4_BITS : IPV6_BITS));
+  // Fail closed on any malformed, broad or shared trusted-peer configuration.
+  if (!exact.length || exact.length !== (input.trustedProxyCidrs ?? []).length ||
+      !exact.some(range => contains(range, remote))) return null;
+  if (typeof input.clientHeader !== "string" || !/^[0-9a-fA-F:.]+$/.test(input.clientHeader) || !isIP(input.clientHeader)) return null;
+  const candidate = parseIp(input.clientHeader);
+  if (!candidate || exact.some(range => contains(range, candidate))) return null;
+  const address = formatIp(candidate);
+  return isPublicIp(address) ? address : null;
 }
 
 /** Geo databases should never be queried for local, private, or reserved IPs. */

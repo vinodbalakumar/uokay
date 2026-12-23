@@ -13,6 +13,7 @@ test("each profile dashboard action has its own destination", () => {
     gender: "gender-settings",
     showMe: "discovery-settings",
     languages: "language-settings",
+    location: "location-settings",
     interests: "interest-settings",
     callAvailability: "call-settings",
     privacySafety: "privacy",
@@ -32,6 +33,7 @@ test("the profile dashboard no longer sends preference buttons into onboarding",
   }
   assert.match(app, /"gender-settings": profileSettingsPage/);
   assert.match(app, /"language-settings": profileSettingsPage/);
+  assert.match(app, /"location-settings": profileSettingsPage/);
   assert.match(app, /"interest-settings": profileSettingsPage/);
   assert.match(app, /"call-settings": profileSettingsPage/);
   assert.match(app, /accessibilityLabel="Go back" onPress=\{goBackFromProfile\}/);
