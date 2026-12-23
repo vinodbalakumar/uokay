@@ -2,16 +2,12 @@ import { defineConfig, loadEnv, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 
 const publicPages = [
-  { path: "/", title: "UOkay — make room for a good conversation", description: "Meet through thoughtful audio and video conversations in an adults-only community." },
-  { path: "/about", title: "About UOkay", description: "Why UOkay makes space for real voices, new perspectives, and respectful connection." },
+  { path: "/", title: "UOkay | Meet new people, make real connections", description: "Learn about UOkay, a mobile app in development for adults, and find contact and account request information." },
+  { path: "/about", title: "About UOkay", description: "Learn about the idea behind UOkay, a mobile app in development for adults." },
   { path: "/contact", title: "Contact UOkay", description: "Send a question to the UOkay team using the support contact form." },
-  { path: "/community-guidelines", title: "UOkay Community Guidelines", description: "The standards that help make UOkay conversations respectful, safe, and welcoming for adults." },
-  { path: "/privacy", title: "UOkay Privacy Policy", description: "Learn how UOkay handles personal information, permissions, privacy, and account deletion." },
-  { path: "/terms", title: "UOkay Terms of Use", description: "Read the terms for using UOkay and participating in its community." },
-  { path: "/help", title: "Help and frequently asked questions", description: "Find answers about UOkay, account safety, calls, and getting support." },
-  { path: "/refunds", title: "Refund and Cancellation Policy", description: "Information about digital purchases, cancellations, and refund requests for UOkay." },
-  { path: "/account-deletion", title: "Request UOkay account deletion", description: "Learn how to request deletion of your UOkay account and associated information." },
-  { path: "/download", title: "Get the UOkay app", description: "UOkay is made for Android and iPhone. Store availability will be announced here." },
+  { path: "/help", title: "Help and frequently asked questions", description: "Find answers about UOkay and getting support." },
+  { path: "/account-deletion", title: "Request UOkay account deletion", description: "Learn how to submit an account deletion request. Requests are reviewed and do not delete accounts automatically." },
+  { path: "/download", title: "UOkay app availability", description: "UOkay is a mobile app in development. Verified store links will be shared here when available." },
 ];
 
 function seoFiles(origin: string): Plugin {
@@ -20,6 +16,7 @@ function seoFiles(origin: string): Plugin {
   const robots = `User-agent: *\nAllow: /\n${base ? `Sitemap: ${base}/sitemap.xml\n` : ""}`;
   return {
     name: "uokay-public-seo-files",
+    enforce: "post",
     configureServer(server) {
       server.middlewares.use((request, response, next) => {
         const pathname = new URL(request.url ?? "/", "http://localhost").pathname;

@@ -4,7 +4,7 @@ This is UOkay’s informational and marketing website. The consumer experience s
 
 ## Shared brand system
 
-Use the same approved palette as the mobile Welcome screen. The public-site stylesheet mirrors the canonical mobile color roles as CSS custom properties in `src/styles.css`. Keep brand actions pink, secondary emphasis electric blue, restrained decoration purple, page surfaces light, and text navy. Header, footer, and in-page brand marks use the original transparent UOkay logo assets copied from `apps/mobile/assets`, with contain scaling to preserve their proportions. Do not recreate the scripted logo with typed text, CSS shapes, or the app icon.
+The public website uses an editorial Pearl/off-white (`#F9F7FC`), Midnight navy (`#10121F`), soft pink (`#F04491`), electric blue (`#4776FF`), and plum (`#28172E`) palette. Website tokens are scoped to this stylesheet; mobile app tokens remain unchanged. Header, footer, and in-page brand marks use the original transparent UOkay logo assets copied from `apps/mobile/assets`, with contain scaling to preserve their proportions. Do not recreate the scripted logo with typed text, CSS shapes, or the app icon.
 
 ## Local development
 
@@ -31,14 +31,10 @@ The contact form includes native browser field validation, length checks, status
 - `/` home
 - `/about`
 - `/contact`
-- `/community-guidelines`
-- `/privacy`
-- `/terms`
 - `/help`
-- `/refunds`
 - `/account-deletion`
 - `/download`
 
-Unknown URLs and legacy consumer paths lead to the Download App page. Store actions remain labelled Coming Soon until verified Play Store and App Store URLs are supplied.
+Unknown URLs and legacy consumer paths lead to the app availability page. There are no store links or public downloads until verified Play Store and App Store listings exist. The app remains in development.
 
-Privacy, terms, refund, and community guideline text is draft content and requires product, safety, and legal review before production publication. Confirm the host and deployment rewrite rules preserve these client-side public routes.
+Privacy, terms, refund, and community guideline text is draft content. Those direct paths remain available for internal review but are excluded from public navigation and the generated sitemap until owners approve publication. Confirm the host and deployment rewrite rules preserve the linked public routes.

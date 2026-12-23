@@ -5,13 +5,13 @@
 ## Frontend boundaries
 
 - `apps/mobile` is a React Native app for Android phones/tablets and iPhone/iPad. It has no React Native Web dependency or browser consumer build.
-- `apps/website` is a public React/Vite site for marketing, About, Contact, Community Guidelines, legal drafts, Help/FAQ, Refunds, Account Deletion, and Download App.
+- `apps/website` is a public React/Vite site for About, Contact, Help/FAQ, account deletion requests, and app availability.
 - `apps/admin` remains the separate secured operations portal. Consumer login, profiles, matchmaking, calls, rooms, chat, wallet, and transaction screens are not public-site features.
 - Legacy consumer web paths are mapped to the public Download App page.
 
 ## Shared brand system
 
-The public website uses the same pink, electric-blue, purple, navy, and light-surface color roles as the approved mobile Welcome screen. Its named CSS custom properties mirror the canonical mobile values. Header, phone preview, and footer use the original scripted UOkay logo assets from the mobile app, preserving their proportions with contain scaling. Follow the [shared UOkay design system](mobile-design-system.md) when adding or updating site pages.
+The public site uses an editorial Pearl/off-white (`#F9F7FC`), Midnight navy (`#10121F`), soft pink (`#F04491`), electric blue (`#4776FF`), and plum (`#28172E`) palette. Website tokens are local to `apps/website/src/styles.css`; mobile tokens are unchanged. Header and footer use the original scripted UOkay logo assets from the mobile app, preserving their proportions with contain scaling. Follow the [shared UOkay design system](mobile-design-system.md) when adding or updating site pages.
 
 ## Public intake endpoints
 
@@ -37,6 +37,6 @@ Website requests are CORS-allowed only for `PUBLIC_WEB_ORIGIN`; admin browser or
 
 ## Legal and production limits
 
-Website legal and community text is original draft content with a visible legal-review notice. Legal counsel and product owners must reconcile it with implemented data flows, moderation, retention, payment, and consumer-law requirements before publication. Store links remain Coming Soon until verified URLs are configured. No production host, company address, phone number, support email, store URL, or service statistic is invented.
+Privacy, terms, refund, and community text is original draft content with a visible review notice. Direct routes remain available for review, but the public navigation and sitemap omit them until owners approve publication. Legal counsel and product owners must reconcile the drafts with implemented data flows and applicable requirements. Store links are not shown until verified listings exist; the site states that the app is in development. No production host, company address, phone number, support email, store URL, or service statistic is invented.
 
 The intake tables currently have no automated deletion/retention job and there is no email confirmation/verification workflow. Define approved retention periods, notification/delivery, identity verification and deletion handling before production.
