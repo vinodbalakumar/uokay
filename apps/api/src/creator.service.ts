@@ -5,6 +5,7 @@ import { RoomsService, type CreatorLiveMediaSnapshot } from "./rooms.service.js"
 import { toUserProfile } from "./users.js";
 import { configuration } from "./config.js";
 import { isActiveTemporaryQaCreatorAccess } from "./qa-temporary-creator-access.js";
+import { isQaOtpAccountAllowlisted } from "./qa-otp-credentials.js";
 
 const ENGAGED_CALL_STATUSES = ["QUEUED", "RINGING", "ACTIVE"] as const;
 const CREATOR_PRESENCE_PRIORITY = { AVAILABLE: 0, BUSY: 1, DO_NOT_DISTURB: 2, AWAY: 3, OFFLINE: 4, UNKNOWN: 5 } as const;
@@ -74,6 +75,9 @@ export class CreatorService {
         },
       },
     });
+    const temporaryQaAccount = configuration.qaTemporaryCreatorUserId
+      ? await this.temporaryQaAccount(configuration.qaTemporaryCreatorUserId)
+      : null;
     const creatorRooms = applications.flatMap(({ user }) => (user.hostedRooms ?? []).map((room) => ({ roomId: room.id, hostUserId: user.id })));
     let mediaSnapshots = new Map<string, CreatorLiveMediaSnapshot>();
     try { if (this.rooms) mediaSnapshots = await this.rooms.getCreatorLiveMediaSnapshots(creatorRooms); } catch { /* Hide live state when LiveKit cannot verify it. */ }
@@ -84,7 +88,7 @@ export class CreatorService {
         ...toUserProfile(user),
         displayName,
         isFollowing: (user.creatorFollowsReceived?.length ?? 0) > 0,
-        ...(this.hasActiveQaAssignment(user) ? { qaTemporary: true as const } : {}),
+        ...(this.hasActiveQaAssignment(user, temporaryQaAccount?.id === user.id) ? { qaTemporary: true as const } : {}),
         liveRoom: room && media ? {
           id: room.id,
           title: room.title,
@@ -95,7 +99,7 @@ export class CreatorService {
         } : null,
       };
     });
-    const temporaryUserId = configuration.qaTemporaryCreatorUserId;
+    const temporaryUserId = temporaryQaAccount?.id;
     if (temporaryUserId && !excludedUserIds.has(temporaryUserId) && !profiles.some((profile) => profile.id === temporaryUserId)) {
       const account = await this.prisma.user.findUnique({
         where: { id: temporaryUserId },
@@ -107,7 +111,7 @@ export class CreatorService {
           hostedRooms: { where: { status: "LIVE", category: "CELEBRITY_LIVE" }, orderBy: { createdAt: "desc" }, take: 1 },
         },
       });
-      if (account && this.hasActiveQaAssignment(account)) {
+      if (account && this.hasActiveQaAssignment(account, temporaryQaAccount.id === account.id)) {
         const room = account.hostedRooms?.[0];
         let media = room ? mediaSnapshots.get(room.id) : null;
         if (room && !media && this.rooms) media = await this.rooms.getCreatorLiveMediaSnapshot(room.id, account.id).catch(() => null);
@@ -196,15 +200,18 @@ export class CreatorService {
 
   private async temporaryQaAccount(userId: string) {
     if (configuration.qaTemporaryCreatorUserId !== userId) return null;
+    const qaCredentialAllowlisted = await isQaOtpAccountAllowlisted(configuration.qaOtpCredentialsFile, userId);
+    if (!qaCredentialAllowlisted) return null;
     const account = await this.prisma.user.findUnique({ where: { id: userId }, select: { id: true, nickname: true, status: true, dateOfBirth: true, qaTestAccount: true } });
-    return account && this.hasActiveQaAssignment(account) ? account : null;
+    return account && this.hasActiveQaAssignment(account, qaCredentialAllowlisted) ? account : null;
   }
 
-  private hasActiveQaAssignment(account: { id: string; status: string; dateOfBirth: Date | null; qaTestAccount: boolean }): boolean {
+  private hasActiveQaAssignment(account: { id: string; status: string; dateOfBirth: Date | null; qaTestAccount: boolean }, qaCredentialAllowlisted: boolean): boolean {
     return account.status === "ACTIVE" && account.dateOfBirth !== null && account.dateOfBirth <= adultBirthdateCutoff() && isActiveTemporaryQaCreatorAccess({
       assignment: { userId: configuration.qaTemporaryCreatorUserId, startsAt: configuration.qaTemporaryCreatorStartsAt, expiresAt: configuration.qaTemporaryCreatorExpiresAt },
       userId: account.id,
       qaTestAccount: account.qaTestAccount,
+      qaCredentialAllowlisted,
       nodeEnv: configuration.nodeEnv,
     });
   }

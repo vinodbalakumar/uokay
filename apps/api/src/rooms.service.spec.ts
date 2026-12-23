@@ -1,6 +1,10 @@
 import { ForbiddenException, ConflictException, ServiceUnavailableException } from "@nestjs/common";
 import { jest } from "@jest/globals";
+import { randomBytes } from "node:crypto";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { RoomServiceClient, TrackSource } from "livekit-server-sdk";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { RoomsService } from "./rooms.service.js";
 import { configuration } from "./config.js";
 import type { PrismaService } from "./prisma.service.js";
@@ -21,7 +25,7 @@ function room(speakerCount = 1) {
 }
 
 describe("RoomsService", () => {
-  const originalRtc = { rtcProvider: configuration.rtcProvider, livekitUrl: configuration.livekitUrl, livekitApiKey: configuration.livekitApiKey, livekitApiSecret: configuration.livekitApiSecret, livekitPublicMediaReady: configuration.livekitPublicMediaReady, qaTemporaryCreatorUserId: configuration.qaTemporaryCreatorUserId, qaTemporaryCreatorStartsAt: configuration.qaTemporaryCreatorStartsAt, qaTemporaryCreatorExpiresAt: configuration.qaTemporaryCreatorExpiresAt };
+  const originalRtc = { rtcProvider: configuration.rtcProvider, livekitUrl: configuration.livekitUrl, livekitApiKey: configuration.livekitApiKey, livekitApiSecret: configuration.livekitApiSecret, livekitPublicMediaReady: configuration.livekitPublicMediaReady, qaTemporaryCreatorUserId: configuration.qaTemporaryCreatorUserId, qaTemporaryCreatorStartsAt: configuration.qaTemporaryCreatorStartsAt, qaTemporaryCreatorExpiresAt: configuration.qaTemporaryCreatorExpiresAt, qaOtpCredentialsFile: configuration.qaOtpCredentialsFile };
   afterEach(() => { Object.assign(configuration, originalRtc); jest.restoreAllMocks(); });
 
   it("filters live rooms by persisted language without changing block visibility rules", async () => {
@@ -149,6 +153,10 @@ describe("RoomsService", () => {
     configuration.qaTemporaryCreatorUserId = hostId;
     configuration.qaTemporaryCreatorStartsAt = new Date(Date.now() - 60_000).toISOString();
     configuration.qaTemporaryCreatorExpiresAt = new Date(Date.now() + 60_000).toISOString();
+    const directory = await mkdtemp(join(tmpdir(), "uokay-qa-room-test-"));
+    const credentialsFile = join(directory, "qa-credentials.json");
+    await writeFile(credentialsFile, JSON.stringify({ accounts: [{ phoneE164: "+12025550161", userId: hostId, code: randomBytes(32).toString("base64url") }] }), { encoding: "utf8", mode: 0o600 });
+    configuration.qaOtpCredentialsFile = credentialsFile;
     try {
       const prisma = {
         user: { findFirst: async () => ({ id: hostId }), findUnique: async () => ({ id: hostId, status: "ACTIVE", qaTestAccount: true, dateOfBirth: new Date("1990-01-01T00:00:00.000Z") }) },
@@ -157,7 +165,7 @@ describe("RoomsService", () => {
       const service = new RoomsService(prisma as unknown as PrismaService);
       await expect(service.create(hostId, { title: "QA Radio", language: "English", category: "RADIO" }))
         .rejects.toMatchObject({ response: { code: "ROOM_MEDIA_UNAVAILABLE" } });
-    } finally { configuration.nodeEnv = previousEnv; }
+    } finally { configuration.nodeEnv = previousEnv; await rm(directory, { recursive: true, force: true }); }
   });
 
   it("requires explicit Flirt Room consent and an adult account before creating a room", async () => {

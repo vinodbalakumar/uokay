@@ -82,7 +82,7 @@ export function QaSpinExperience({ session, status, initialStep, onUpdate, onClo
   </Modal>;
 }
 function Action({label,onPress,disabled,busy=false}:{label:string;onPress:()=>void;disabled?:boolean;busy?:boolean}) {
-  return <Pressable accessibilityRole="button" accessibilityState={{disabled:!!disabled}} disabled={disabled} onPress={onPress} style={[styles.button,disabled&&{opacity:0.45}]}>{busy?<ActivityIndicator color="#fff"/>:null}<Text style={styles.buttonText}>{label}</Text></Pressable>;
+  return <Pressable accessibilityRole="button" accessibilityState={{disabled:!!disabled}} disabled={disabled} onPress={onPress} style={[styles.button,disabled&&{opacity:0.45}]}>{busy?<ActivityIndicator color={colors.white}/>:null}<Text style={styles.buttonText}>{label}</Text></Pressable>;
 }
 const styles=StyleSheet.create({
   page:{flexGrow:1,width:"100%",maxWidth:580,alignSelf:"center",paddingHorizontal:20,paddingTop:58,paddingBottom:30,gap:18,backgroundColor:colors.background},
@@ -96,7 +96,7 @@ const styles=StyleSheet.create({
   card:{flexDirection:"row",alignItems:"center",gap:10,padding:16,borderWidth:1,borderColor:colors.pinkSurface,borderRadius:18,backgroundColor:colors.white},
   selected:{borderColor:colors.primaryButton,borderWidth:2},
   button:{flexDirection:"row",gap:10,justifyContent:"center",alignItems:"center",minHeight:54,borderRadius:18,padding:12,backgroundColor:colors.primaryButton},
-  buttonText:{fontSize:15,fontWeight:"900",color:"#fff",textAlign:"center"},
+  buttonText:{fontSize:15,fontWeight:"900",color:colors.white,textAlign:"center"},
   cancel:{fontWeight:"800",color:colors.primaryButton,textAlign:"center",padding:10},
-  error:{color:"#A12237",fontSize:14,lineHeight:20}
+  error:{color:colors.qaTestError,fontSize:14,lineHeight:20}
 });

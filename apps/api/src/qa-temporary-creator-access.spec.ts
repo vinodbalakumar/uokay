@@ -2,13 +2,14 @@ import { describe, expect, it } from "@jest/globals";
 import { isActiveTemporaryQaCreatorAccess } from "./qa-temporary-creator-access.js";
 
 const assignment = { userId: "qa-1681-user-id", startsAt: "2026-12-23T10:00:00.000Z", expiresAt: "2026-12-25T10:00:00.000Z" };
-const base = { assignment, userId: "qa-1681-user-id", qaTestAccount: true, nodeEnv: "development", now: new Date("2026-12-24T10:00:00.000Z") };
+const base = { assignment, userId: "qa-1681-user-id", qaTestAccount: true, qaCredentialAllowlisted: true, nodeEnv: "development", now: new Date("2026-12-24T10:00:00.000Z") };
 
 describe("temporary QA creator access", () => {
   it("accepts only the exact QA account during the assignment window", () => {
     expect(isActiveTemporaryQaCreatorAccess(base)).toBe(true);
     expect(isActiveTemporaryQaCreatorAccess({ ...base, userId: "same-name-non-qa" })).toBe(false);
     expect(isActiveTemporaryQaCreatorAccess({ ...base, qaTestAccount: false })).toBe(false);
+    expect(isActiveTemporaryQaCreatorAccess({ ...base, qaCredentialAllowlisted: false })).toBe(false);
   });
 
   it("automatically expires, respects the start time, and refuses production", () => {

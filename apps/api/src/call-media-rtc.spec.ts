@@ -69,7 +69,7 @@ describe("call media grants and cleanup", () => {
     const tx = { callSession: { updateManyAndReturn } } as unknown as Prisma.TransactionClient;
     const changed = await terminateCallsAndCollectMedia(tx, { status: "ACTIVE" }, { status: "ENDED" });
     expect(changed).toEqual([room]);
-    expect(updateManyAndReturn).toHaveBeenCalledWith({ where: { status: "ACTIVE" }, data: { status: "ENDED" }, select: { id: true, provider: true, initiatorId: true, receiverId: true } });
+    expect(updateManyAndReturn).toHaveBeenCalledWith({ where: { status: "ACTIVE" }, data: { status: "ENDED", initiatorProviderPresent: false, receiverProviderPresent: false }, select: { id: true, provider: true, initiatorId: true, receiverId: true } });
     const remove = jest.spyOn(RoomServiceClient.prototype, "removeParticipant").mockResolvedValue(undefined);
     const deleteRoom = jest.spyOn(RoomServiceClient.prototype, "deleteRoom").mockResolvedValue(undefined);
     await closeLiveKitCallRooms([...changed, room]);

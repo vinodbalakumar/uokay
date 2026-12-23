@@ -71,3 +71,12 @@ export async function readQaOtpCredentials(filePath: string | null): Promise<QaO
     throw invalidConfiguration();
   }
 }
+
+export async function isQaOtpAccountAllowlisted(filePath: string | null, userId: string): Promise<boolean> {
+  if (!userId) return false;
+  try {
+    return (await readQaOtpCredentials(filePath)).some((account) => account.userId === userId && account.enrollment !== true);
+  } catch {
+    return false;
+  }
+}

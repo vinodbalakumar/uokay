@@ -11,10 +11,11 @@ export function isActiveTemporaryQaCreatorAccess(input: {
   assignment: TemporaryCreatorAssignment;
   userId: string;
   qaTestAccount: boolean;
+  qaCredentialAllowlisted: boolean;
   nodeEnv: string;
   now?: Date;
 }): boolean {
-  if (input.nodeEnv === "production" || input.qaTestAccount !== true || input.userId !== input.assignment.userId) return false;
+  if (input.nodeEnv === "production" || input.qaTestAccount !== true || input.qaCredentialAllowlisted !== true || input.userId !== input.assignment.userId) return false;
   if (!input.assignment.startsAt || !input.assignment.expiresAt) return false;
   const startsAt = Date.parse(input.assignment.startsAt);
   const expiresAt = Date.parse(input.assignment.expiresAt);

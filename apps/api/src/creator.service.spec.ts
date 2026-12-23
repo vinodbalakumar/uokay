@@ -1,7 +1,30 @@
 import { describe, expect, it } from "@jest/globals";
+import { randomBytes } from "node:crypto";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { ForbiddenException } from "@nestjs/common";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { CreatorService } from "./creator.service.js";
 import { configuration } from "./config.js";
+
+async function withSyntheticQaCredentialAllowlist(userIds: readonly string[], run: () => Promise<void>) {
+  const directory = await mkdtemp(join(tmpdir(), "uokay-qa-creator-test-"));
+  const file = join(directory, "qa-credentials.json");
+  const previous = configuration.qaOtpCredentialsFile;
+  const accounts = userIds.map((userId, index) => ({
+    phoneE164: `+120255501${String(40 + index).padStart(2, "0")}`,
+    userId,
+    code: randomBytes(32).toString("base64url"),
+  }));
+  await writeFile(file, JSON.stringify({ accounts }), { encoding: "utf8", mode: 0o600 });
+  configuration.qaOtpCredentialsFile = file;
+  try {
+    await run();
+  } finally {
+    configuration.qaOtpCredentialsFile = previous;
+    await rm(directory, { recursive: true, force: true });
+  }
+}
 
 describe("CreatorService.discover", () => {
   it("returns approved adult active profiles with authoritative presence and excludes blocked users", async () => {
@@ -156,13 +179,37 @@ describe("temporary QA creator profile", () => {
     configuration.qaTemporaryCreatorStartsAt = startsAt;
     configuration.qaTemporaryCreatorExpiresAt = expiresAt;
     try {
-      const prisma = {
-        creatorApplication: { findUnique: async () => null },
-        user: { findUnique: async () => ({ id: "qa-user-1681", nickname: "QA profile", status: "ACTIVE", qaTestAccount: true, dateOfBirth: new Date("1990-01-01T00:00:00.000Z") }) },
-      };
-      const application = await new CreatorService(prisma as never).getApplication("qa-user-1681");
-      expect(application).toMatchObject({ displayName: "QA profile", status: "APPROVED", qaTemporary: true, qaAccessExpiresAt: expiresAt });
-      expect(await new CreatorService(prisma as never).getApplication("same-name-non-qa")).toBeNull();
+      await withSyntheticQaCredentialAllowlist(["qa-user-1681"], async () => {
+        const prisma = {
+          creatorApplication: { findUnique: async () => null },
+          user: { findUnique: async () => ({ id: "qa-user-1681", nickname: "QA profile", status: "ACTIVE", qaTestAccount: true, dateOfBirth: new Date("1990-01-01T00:00:00.000Z") }) },
+        };
+        const application = await new CreatorService(prisma as never).getApplication("qa-user-1681");
+        expect(application).toMatchObject({ displayName: "QA profile", status: "APPROVED", qaTemporary: true, qaAccessExpiresAt: expiresAt });
+        expect(await new CreatorService(prisma as never).getApplication("same-name-non-qa")).toBeNull();
+      });
+    } finally {
+      configuration.qaTemporaryCreatorUserId = previous.userId;
+      configuration.qaTemporaryCreatorStartsAt = previous.startsAt;
+      configuration.qaTemporaryCreatorExpiresAt = previous.expiresAt;
+    }
+  });
+
+  it("fails closed when the configured account id is missing from the protected QA credential allowlist", async () => {
+    const previous = { userId: configuration.qaTemporaryCreatorUserId, startsAt: configuration.qaTemporaryCreatorStartsAt, expiresAt: configuration.qaTemporaryCreatorExpiresAt };
+    configuration.qaTemporaryCreatorUserId = "qa-user-1681";
+    configuration.qaTemporaryCreatorStartsAt = new Date(Date.now() - 60_000).toISOString();
+    configuration.qaTemporaryCreatorExpiresAt = new Date(Date.now() + 60_000).toISOString();
+    let userLookups = 0;
+    try {
+      await withSyntheticQaCredentialAllowlist(["different-approved-qa-user"], async () => {
+        const service = new CreatorService({
+          creatorApplication: { findUnique: async () => null },
+          user: { findUnique: async () => { userLookups += 1; return { id: "qa-user-1681", nickname: "QA profile", status: "ACTIVE", qaTestAccount: true, dateOfBirth: new Date("1990-01-01T00:00:00.000Z") }; } },
+        } as never);
+        await expect(service.getApplication("qa-user-1681")).resolves.toBeNull();
+      });
+      expect(userLookups).toBe(0);
     } finally {
       configuration.qaTemporaryCreatorUserId = previous.userId;
       configuration.qaTemporaryCreatorStartsAt = previous.startsAt;
@@ -178,20 +225,22 @@ describe("temporary QA creator profile", () => {
     configuration.qaTemporaryCreatorStartsAt = startsAt;
     configuration.qaTemporaryCreatorExpiresAt = expiresAt;
     try {
-      const account = {
+      await withSyntheticQaCredentialAllowlist(["qa-user-1681"], async () => {
+        const account = {
         id: "qa-user-1681", nickname: "Saved QA name", dateOfBirth: new Date("1990-01-01T00:00:00.000Z"),
         status: "ACTIVE", qaTestAccount: true, avatarUrl: null, bio: "Saved profile bio", languages: ["Telugu"], interests: [],
         lastSeenAt: new Date(), callAvailability: "AUDIO", gender: "FEMALE", audioCallsEnabled: true, videoCallsEnabled: false,
         defaultAvatarId: null, defaultAvatar: null, initiatedCalls: [], receivedCalls: [], creatorFollowsReceived: [], hostedRooms: [],
       };
-      const prisma = {
-        userBlock: { findMany: async () => [] },
-        creatorApplication: { findMany: async () => [] },
-        user: { findUnique: async () => account },
-      };
-      const profiles = await new CreatorService(prisma as never).discover("viewer", 20);
-      expect(profiles).toMatchObject([{ id: "qa-user-1681", nickname: "Saved QA name", displayName: "Saved QA name", bio: "Saved profile bio", qaTemporary: true, liveRoom: null }]);
-      expect(await new CreatorService({ ...prisma, user: { findUnique: async () => ({ ...account, id: "other-user", qaTestAccount: false }) } } as never).discover("viewer", 20)).toEqual([]);
+        const prisma = {
+          userBlock: { findMany: async () => [] },
+          creatorApplication: { findMany: async () => [] },
+          user: { findUnique: async () => account },
+        };
+        const profiles = await new CreatorService(prisma as never).discover("viewer", 20);
+        expect(profiles).toMatchObject([{ id: "qa-user-1681", nickname: "Saved QA name", displayName: "Saved QA name", bio: "Saved profile bio", qaTemporary: true, liveRoom: null }]);
+        expect(await new CreatorService({ ...prisma, user: { findUnique: async () => ({ ...account, id: "other-user", qaTestAccount: false }) } } as never).discover("viewer", 20)).toEqual([]);
+      });
     } finally {
       configuration.qaTemporaryCreatorUserId = previous.userId;
       configuration.qaTemporaryCreatorStartsAt = previous.startsAt;

@@ -16,7 +16,7 @@ type Props = {
   testMode?: boolean;
 };
 
-const SEGMENT_COLORS = ["#F9DCE9", "#EAE1F7", "#FFF8FC", "#DDEAFF", "#F0E4FA", "#F9E8E2"];
+const SEGMENT_COLORS = colors.spinWheelArtwork.segments;
 export const SPIN_ANIMATION_MS = 4600;
 
 /** Equal visual segments; probabilities are shown separately, never inferred from artwork. */
@@ -76,9 +76,9 @@ export function SpinRewardWheel({ rewards, result, onAnimationComplete, maxSize 
     <Animated.View accessibilityRole="image" accessibilityLabel={testMode ? "Test-only wheel. No prizes or UCoins." : count ? `Prize wheel with ${count} server-configured rewards: ${safeRewards.map(reward => reward.displayName ?? segmentText(reward.credits)).join(", ")}. Actual chances are in Prizes and Rules.` : "Reward wheel unavailable until the server provides rewards"} style={[styles.wheel, { width: size, height: size, borderRadius: size / 2, transform: [{ rotate }] }]}>
       <Svg width={size} height={size} viewBox={`0 0 ${size} ${size}`}>
         <Defs>
-          <LinearGradient id="premium-gold-rim" x1="0" y1="0" x2="1" y2="1"><Stop offset="0" stopColor="#FFF5CA" /><Stop offset="0.25" stopColor="#BE8533" /><Stop offset="0.47" stopColor="#FFEBA4" /><Stop offset="0.73" stopColor="#C48A2E" /><Stop offset="1" stopColor="#895A19" /></LinearGradient>
-          <LinearGradient id="coin-metal" x1="0" y1="0" x2="1" y2="1"><Stop offset="0" stopColor="#FFED9C"/><Stop offset="0.52" stopColor="#EFB647"/><Stop offset="1" stopColor="#A66A20"/></LinearGradient>
-          <LinearGradient id="center-hub" x1="0" y1="0" x2="1" y2="1"><Stop offset="0" stopColor="#FFFFFF"/><Stop offset="1" stopColor="#F7DCEA"/></LinearGradient>
+          <LinearGradient id="premium-gold-rim" x1="0" y1="0" x2="1" y2="1"><Stop offset="0" stopColor={colors.spinWheelArtwork.rimLight} /><Stop offset="0.25" stopColor={colors.spinWheelArtwork.rimBronze} /><Stop offset="0.47" stopColor={colors.spinWheelArtwork.rimHighlight} /><Stop offset="0.73" stopColor={colors.spinWheelArtwork.rimGold} /><Stop offset="1" stopColor={colors.spinWheelArtwork.rimDark} /></LinearGradient>
+          <LinearGradient id="coin-metal" x1="0" y1="0" x2="1" y2="1"><Stop offset="0" stopColor={colors.spinWheelArtwork.coinLight}/><Stop offset="0.52" stopColor={colors.spinWheelArtwork.coinGold}/><Stop offset="1" stopColor={colors.spinWheelArtwork.coinDark}/></LinearGradient>
+          <LinearGradient id="center-hub" x1="0" y1="0" x2="1" y2="1"><Stop offset="0" stopColor={colors.white}/><Stop offset="1" stopColor={colors.spinWheelArtwork.hubRose}/></LinearGradient>
         </Defs>
         <Circle cx={center} cy={center} r={size * 0.48} fill="url(#premium-gold-rim)" />
         {count === 0 ? <Circle cx={center} cy={center} r={outerRadius} fill={colors.pinkSurface} /> : safeRewards.map((reward, index) => {
@@ -94,25 +94,25 @@ export function SpinRewardWheel({ rewards, result, onAnimationComplete, maxSize 
           const labelFontSize = Math.max(8, Math.min(14, size * (count > 8 ? 0.032 : 0.043)));
           const coinRadius = size * 0.038;
           return <G key={reward.id ?? `${index}-${reward.credits}`}>
-            {count === 1 ? <Circle cx={center} cy={center} r={outerRadius} fill={fill} /> : <Path d={path} fill={fill} stroke="#FFFFFF" strokeWidth={2} />}
+            {count === 1 ? <Circle cx={center} cy={center} r={outerRadius} fill={fill} /> : <Path d={path} fill={fill} stroke={colors.white} strokeWidth={2} />}
             {reward.credits > 0 && count <= 10 ? <G>
-              <Circle cx={labelPoint.x} cy={labelPoint.y - labelFontSize * 1.2} r={coinRadius} fill="url(#coin-metal)" stroke="#B67824" strokeWidth={1.1} />
-              <Circle cx={labelPoint.x} cy={labelPoint.y - labelFontSize * 1.2} r={coinRadius * 0.75} fill="none" stroke="#FFF2B1" strokeWidth={1.2} />
-              <SvgText x={labelPoint.x} y={labelPoint.y - labelFontSize * 1.2 + coinRadius * 0.4} fill="#8C551A" fontSize={coinRadius * 1.0} fontWeight="900" textAnchor="middle">U</SvgText>
+              <Circle cx={labelPoint.x} cy={labelPoint.y - labelFontSize * 1.2} r={coinRadius} fill="url(#coin-metal)" stroke={colors.spinWheelArtwork.coinStroke} strokeWidth={1.1} />
+              <Circle cx={labelPoint.x} cy={labelPoint.y - labelFontSize * 1.2} r={coinRadius * 0.75} fill="none" stroke={colors.spinWheelArtwork.coinInnerStroke} strokeWidth={1.2} />
+              <SvgText x={labelPoint.x} y={labelPoint.y - labelFontSize * 1.2 + coinRadius * 0.4} fill={colors.spinWheelArtwork.coinLabel} fontSize={coinRadius * 1.0} fontWeight="900" textAnchor="middle">U</SvgText>
             </G> : null}
-            <SvgText x={labelPoint.x} y={labelPoint.y + (reward.credits > 0 && count <= 10 ? labelFontSize * 0.6 : -3)} fill="#221B38" fontSize={labelFontSize} fontWeight="900" textAnchor="middle">
+            <SvgText x={labelPoint.x} y={labelPoint.y + (reward.credits > 0 && count <= 10 ? labelFontSize * 0.6 : -3)} fill={colors.spinWheelArtwork.segmentLabel} fontSize={labelFontSize} fontWeight="900" textAnchor="middle">
               <TSpan x={labelPoint.x} dy={0}>{labelLines[0]}</TSpan>
               <TSpan x={labelPoint.x} dy={labelFontSize}>{labelLines[1]}</TSpan>
             </SvgText>
           </G>;
         })}
-        <Circle cx={center} cy={center} r={outerRadius + size * 0.011} fill="none" stroke="#FFF0B2" strokeWidth={size * 0.009} />
+        <Circle cx={center} cy={center} r={outerRadius + size * 0.011} fill="none" stroke={colors.spinWheelArtwork.rimOutline} strokeWidth={size * 0.009} />
         {Array.from({ length: 30 }, (_, index) => {
           const light = point(size * 0.462, -90 + index * 12, center);
-          return <Circle key={`bulb-${index}`} cx={light.x} cy={light.y} r={size * 0.0085} fill={index % 3 === 0 ? "#FFFCE1" : "#FFE9A1"} stroke="#C98B35" strokeWidth={0.5} />;
+          return <Circle key={`bulb-${index}`} cx={light.x} cy={light.y} r={size * 0.0085} fill={index % 3 === 0 ? colors.spinWheelArtwork.bulbBright : colors.spinWheelArtwork.bulbWarm} stroke={colors.spinWheelArtwork.bulbStroke} strokeWidth={0.5} />;
         })}
         <Circle cx={center} cy={center} r={size * 0.14} fill="url(#premium-gold-rim)" />
-        <Circle cx={center} cy={center} r={size * 0.118} fill="url(#center-hub)" stroke="#FFFFFF" strokeWidth={2} />
+        <Circle cx={center} cy={center} r={size * 0.118} fill="url(#center-hub)" stroke={colors.white} strokeWidth={2} />
       </Svg>
     </Animated.View>
     <UOkayLogo variant="light" width={size * 0.19} height={size * 0.105} style={{ position: "absolute", left: size * 0.405, top: size * 0.447 + 10 }} />
@@ -126,7 +126,7 @@ function point(radius: number, degrees: number, center: number) {
 }
 const styles = StyleSheet.create({
   container: { alignItems: "center", justifyContent: "center", marginTop: 8, marginBottom: 0 },
-  wheel: { backgroundColor: colors.background, elevation: 7, shadowColor: "#986A36", shadowOpacity: 0.22, shadowRadius: 13, shadowOffset: { width: 0, height: 6 } },
-  pointerOuter: { position: "absolute", top: 0, left: "50%", transform: [{ translateX: -18 }], zIndex: 3, width: 0, height: 0, borderLeftWidth: 18, borderRightWidth: 18, borderTopWidth: 35, borderLeftColor: "transparent", borderRightColor: "transparent", borderTopColor: "#92581C" },
-  pointer: { position: "absolute", top: 3, left: "50%", transform: [{ translateX: -13 }], zIndex: 4, width: 0, height: 0, borderLeftWidth: 13, borderRightWidth: 13, borderTopWidth: 27, borderLeftColor: "transparent", borderRightColor: "transparent", borderTopColor: "#FFDA7A" },
+  wheel: { backgroundColor: colors.background, elevation: 7, shadowColor: colors.spinWheelArtwork.wheelShadow, shadowOpacity: 0.22, shadowRadius: 13, shadowOffset: { width: 0, height: 6 } },
+  pointerOuter: { position: "absolute", top: 0, left: "50%", transform: [{ translateX: -18 }], zIndex: 3, width: 0, height: 0, borderLeftWidth: 18, borderRightWidth: 18, borderTopWidth: 35, borderLeftColor: "transparent", borderRightColor: "transparent", borderTopColor: colors.spinWheelArtwork.pointerOuter },
+  pointer: { position: "absolute", top: 3, left: "50%", transform: [{ translateX: -13 }], zIndex: 4, width: 0, height: 0, borderLeftWidth: 13, borderRightWidth: 13, borderTopWidth: 27, borderLeftColor: "transparent", borderRightColor: "transparent", borderTopColor: colors.spinWheelArtwork.pointerInner },
 });

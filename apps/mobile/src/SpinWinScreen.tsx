@@ -90,7 +90,7 @@ export function SpinWinScreen({ status, receipt, stage, loading, submitting, err
   return <ScrollView contentContainerStyle={[styles.page, { paddingHorizontal: layout.horizontalPadding, gap: layout.contentGap + 4 }]} showsVerticalScrollIndicator={false}>
     <SpinTopBar balance={status?.balance} onBack={onBack} onHistory={onHistory} onRules={onRules} />
     <View style={styles.hero}>
-      <View style={styles.eyebrow}><Ionicons name="sparkles" color="#A96C22" size={15} /><Text style={styles.eyebrowText}>DAILY REWARDS</Text></View>
+      <View style={styles.eyebrow}><Ionicons name="sparkles" color={colors.spinWinScreen.accentGold} size={15} /><Text style={styles.eyebrowText}>DAILY REWARDS</Text></View>
       <Text accessibilityRole="header" style={styles.title}>Spin &amp; Win</Text>
       <Text style={styles.subtitle}>A little luck. A little delight. Try for UCoins every day.</Text>
     </View>
@@ -113,16 +113,16 @@ export function SpinWinScreen({ status, receipt, stage, loading, submitting, err
         <Text style={styles.primaryActionText}>{isRevealing || submitting ? "Spinning…" : canSpin ? "SPIN THE WHEEL" : cooldown ? "NO SPINS AVAILABLE" : "SPIN UNAVAILABLE"}</Text>
       </Pressable>
       <View style={styles.adCard}>
-        <View style={styles.adIcon}><Ionicons name="play-circle" size={30} color="#2775E6" /></View>
+        <View style={styles.adIcon}><Ionicons name="play-circle" size={30} color={colors.spinWinScreen.playBlue} /></View>
         <View style={styles.adCopy}><Text style={styles.cardTitle}>Watch Test Ad &amp; Spin</Text><Text style={styles.cardDetail}>{adsEnabled ? `${adRemaining} of ${status.rewardedAd?.dailyLimit ?? 10} QA test ads remaining` : "Rewarded ads are unavailable · 10 verified views / 24h when enabled"}</Text>{adsEnabled && testRemaining !== null ? <><Text style={styles.adProgressText}>Test ads completed: {qaCompleted}/10</Text><View accessible accessibilityRole="progressbar" accessibilityLabel="Completed test ads" accessibilityValue={{ min: 0, max: 10, now: qaCompleted }} style={styles.adProgressTrack}><View style={[styles.adProgressFill, { width: (qaCompleted * 10 + "%") as `${number}%` }]} /></View></> : null}</View>
         <Pressable accessibilityRole="button" accessibilityState={{ disabled: !adsEnabled || busy || adRemaining <= 0 }} disabled={!adsEnabled || busy || adRemaining <= 0} onPress={onWatchAd} style={[styles.adButton, (!adsEnabled || busy || adRemaining <= 0) && styles.disabledAction]}>
-          {adPlaying ? <ActivityIndicator color="#FFFFFF" /> : <Text style={styles.adButtonText}>{adsEnabled ? "Watch" : "Unavailable"}</Text>}
+          {adPlaying ? <ActivityIndicator color={colors.white} /> : <Text style={styles.adButtonText}>{adsEnabled ? "Watch" : "Unavailable"}</Text>}
         </Pressable>
       </View>
       {adMessage ? <Text accessibilityLiveRegion="polite" style={styles.hint}>{adMessage}</Text> : null}
       {onAddCoins ? <Pressable accessibilityRole="button" disabled={busy} onPress={onAddCoins} style={styles.rulesCard}><Ionicons name="add-circle-outline" color={colors.primaryButton} size={23}/><View style={styles.adCopy}><Text style={styles.cardTitle}>Add UCoins</Text><Text style={styles.cardDetail}>View demo UCoin options (no actual payment).</Text></View><Ionicons name="chevron-forward" color={colors.primaryButton} size={20}/></Pressable> : null}
       {qaStatus?<Pressable accessibilityRole="button" disabled={busy} onPress={()=>setQaStep("spin")} style={styles.rulesCard}><Ionicons name="sparkles-outline" color={colors.primaryButton} size={23}/><View style={styles.adCopy}><Text style={styles.cardTitle}>Test Spin � {qaStatus.availableTestSpins} available</Text><Text style={styles.cardDetail}>Separate QA simulation. No UCoins or prizes.</Text></View><Ionicons name="chevron-forward" color={colors.primaryButton} size={20}/></Pressable>:null}
-      {qaStatus?<Pressable accessibilityRole="button" disabled={busy} onPress={()=>setQaStep("cart")} style={styles.buyCard}><Ionicons name="cart-outline" size={24} color="#A96C22"/><View style={styles.adCopy}><Text style={styles.cardTitle}>Buy Spins � TEST</Text><Text style={styles.cardDetail}>QA cart and UPI-style simulated checkout, no charge.</Text></View><Ionicons name="chevron-forward" size={18} color={colors.textMuted}/></Pressable>:<View style={styles.buyCard}><Ionicons name="wallet-outline" size={24} color="#A96C22"/><View style={styles.adCopy}><Text style={styles.cardTitle}>Buy Spins</Text><Text style={styles.cardDetail}>Spin packages are unavailable</Text></View><Ionicons name="lock-closed-outline" size={18} color={colors.textMuted}/></View>}
+      {qaStatus?<Pressable accessibilityRole="button" disabled={busy} onPress={()=>setQaStep("cart")} style={styles.buyCard}><Ionicons name="cart-outline" size={24} color={colors.spinWinScreen.accentGold}/><View style={styles.adCopy}><Text style={styles.cardTitle}>Buy Spins � TEST</Text><Text style={styles.cardDetail}>QA cart and UPI-style simulated checkout, no charge.</Text></View><Ionicons name="chevron-forward" size={18} color={colors.textMuted}/></Pressable>:<View style={styles.buyCard}><Ionicons name="wallet-outline" size={24} color={colors.spinWinScreen.accentGold}/><View style={styles.adCopy}><Text style={styles.cardTitle}>Buy Spins</Text><Text style={styles.cardDetail}>Spin packages are unavailable</Text></View><Ionicons name="lock-closed-outline" size={18} color={colors.textMuted}/></View>}
       <Pressable accessibilityRole="button" onPress={onRules} style={styles.rulesCard}><Ionicons name="information-circle-outline" color={colors.primaryButton} size={23}/><View style={styles.adCopy}><Text style={styles.cardTitle}>Prizes &amp; Rules</Text><Text style={styles.cardDetail}>See reward chances, free spin timing and ad eligibility.</Text></View><Ionicons name="chevron-forward" color={colors.primaryButton} size={20}/></Pressable>
       <Text style={styles.disclosure}>DEMO UCOINS · NO CASH VALUE</Text>
     </> : null}
@@ -157,13 +157,13 @@ function SpinResultModal({ receipt, balance, canSpin, adsEnabled, onNext, onClos
   return <Modal visible transparent animationType="none" onRequestClose={onClose}>
     <View style={styles.modalRoot}>
       <Animated.View accessibilityViewIsModal style={[styles.modal, { opacity, transform: [{ scale }] }]}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Close spin result" onPress={onClose} style={styles.close}><Ionicons name="close" size={25} color="#FFFFFF" /></Pressable>
+        <Pressable accessibilityRole="button" accessibilityLabel="Close spin result" onPress={onClose} style={styles.close}><Ionicons name="close" size={25} color={colors.white} /></Pressable>
         <ScrollView style={{ width: "100%" }} showsVerticalScrollIndicator={false} contentContainerStyle={styles.modalContent}>
-        <View style={[styles.resultArt, !won && styles.noWinArt]}>{won ? <SpinGiftCoins /> : <Ionicons name="sparkles-outline" size={52} color="#D8C5EE" />}{won && !reducedMotion ? <View pointerEvents="none" style={StyleSheet.absoluteFill}>{Array.from({ length: 12 }, (_, index) => <Animated.View key={index} style={{ position: "absolute", left: 8 + (index * 31) % 104, top: 30 + (index * 17) % 50, width: index % 2 ? 6 : 4, height: index % 2 ? 9 : 4, borderRadius: 2, backgroundColor: ["#FFDB83", "#F04491", "#4776FF", "#EAE3F5"][index % 4], opacity: celebration.interpolate({ inputRange: [0, 0.3, 1], outputRange: [0, 1, 0.15] }), transform: [{ translateY: celebration.interpolate({ inputRange: [0, 1], outputRange: [-40, 8] }) }, { rotate: `${index * 29}deg` }] }} />)}</View> : null}</View>
+        <View style={[styles.resultArt, !won && styles.noWinArt]}>{won ? <SpinGiftCoins /> : <Ionicons name="sparkles-outline" size={52} color={colors.spinWinScreen.noWinLavender} />}{won && !reducedMotion ? <View pointerEvents="none" style={StyleSheet.absoluteFill}>{Array.from({ length: 12 }, (_, index) => <Animated.View key={index} style={{ position: "absolute", left: 8 + (index * 31) % 104, top: 30 + (index * 17) % 50, width: index % 2 ? 6 : 4, height: index % 2 ? 9 : 4, borderRadius: 2, backgroundColor: [colors.spinWinScreen.celebrationGold, colors.spinWinScreen.celebrationPink, colors.spinWinScreen.celebrationBlue, colors.spinWinScreen.celebrationLavender][index % 4], opacity: celebration.interpolate({ inputRange: [0, 0.3, 1], outputRange: [0, 1, 0.15] }), transform: [{ translateY: celebration.interpolate({ inputRange: [0, 1], outputRange: [-40, 8] }) }, { rotate: `${index * 29}deg` }] }} />)}</View> : null}</View>
         <Text accessibilityRole="header" style={styles.resultTitle}>{won ? "HOORAY!" : "Better Luck Next Time"}</Text>
         {won ? <Text style={styles.resultAmountText}>{receipt.credits} UCoins</Text> : <Text style={styles.resultAmountText}>0 UCoins</Text>}
         <Text style={styles.resultCopy}>{won ? "Your reward is already added to your demo balance." : "You didn’t win this time. Your next free spin is coming soon."}</Text>
-        {balance !== undefined ? <View style={styles.resultBalanceBox}><Ionicons name="checkmark-circle" size={19} color="#F9D98B"/><Text style={styles.resultBalance}>Updated balance · {balance.toLocaleString()} UCoins</Text></View> : null}
+        {balance !== undefined ? <View style={styles.resultBalanceBox}><Ionicons name="checkmark-circle" size={19} color={colors.spinWinScreen.balanceGold}/><Text style={styles.resultBalance}>Updated balance · {balance.toLocaleString()} UCoins</Text></View> : null}
         <Pressable accessibilityRole="button" onPress={onNext} style={styles.modalPrimary}><Text style={styles.primaryActionText}>{canSpin ? "NEXT SPIN" : "BACK TO SPIN"}</Text></Pressable>
         {adsEnabled ? <Pressable accessibilityRole="button" onPress={onWatchAd} style={styles.modalSecondary}><Text style={styles.modalSecondaryText}>Watch Test Ad &amp; Spin</Text></Pressable> : null}
         <Pressable accessibilityRole="button" onPress={onHistory} style={styles.modalSecondary}><Text style={styles.modalSecondaryText}>Spin history</Text></Pressable>
@@ -188,52 +188,52 @@ const styles = StyleSheet.create({
   page: { flexGrow: 1, width: "100%", alignSelf: "center", maxWidth: 560, paddingTop: 5, paddingBottom: 28, backgroundColor: colors.background },
   hero: { alignItems: "center", gap: 4, paddingTop: 5 },
   eyebrow: { flexDirection: "row", alignItems: "center", gap: 5 },
-  eyebrowText: { color: "#A96C22", fontSize: 10, fontWeight: "900", letterSpacing: 1.8 },
-  title: { color: "#10121F", fontSize: 36, lineHeight: 42, letterSpacing: -1.4, fontWeight: "900" },
+  eyebrowText: { color: colors.spinWinScreen.accentGold, fontSize: 10, fontWeight: "900", letterSpacing: 1.8 },
+  title: { color: colors.spinWinScreen.titleInk, fontSize: 36, lineHeight: 42, letterSpacing: -1.4, fontWeight: "900" },
   subtitle: { color: colors.textSecondary, fontSize: 14, lineHeight: 20, textAlign: "center", fontWeight: "500" },
-  summary: { flexDirection: "row", alignItems: "center", borderRadius: 19, borderColor: "#EDE5F0", borderWidth: 1, backgroundColor: "#FFFFFF", paddingVertical: 10 },
+  summary: { flexDirection: "row", alignItems: "center", borderRadius: 19, borderColor: colors.spinWinScreen.summaryBorder, borderWidth: 1, backgroundColor: colors.white, paddingVertical: 10 },
   summaryColumn: { flex: 1, alignItems: "center", gap: 4 },
-  summaryDivider: { width: 1, height: 30, backgroundColor: "#EEE4EE" },
+  summaryDivider: { width: 1, height: 30, backgroundColor: colors.spinWinScreen.summaryDivider },
   summaryLabel: { color: colors.textSecondary, fontSize: 10, letterSpacing: 0.8, fontWeight: "800" },
-  summaryValue: { color: "#28172E", fontSize: 16, fontWeight: "900", fontVariant: ["tabular-nums"] },
+  summaryValue: { color: colors.spinWinScreen.summaryInk, fontSize: 16, fontWeight: "900", fontVariant: ["tabular-nums"] },
   wheelStage: { alignItems: "center", justifyContent: "center", gap: 4, paddingVertical: 2 },
-  readyPill: { alignSelf: "center", flexDirection: "row", alignItems: "center", gap: 6, paddingVertical: 6, paddingHorizontal: 14, borderRadius: 18, backgroundColor: colors.pinkSurface, borderWidth: 1, borderColor: "#F3C8DC" },
+  readyPill: { alignSelf: "center", flexDirection: "row", alignItems: "center", gap: 6, paddingVertical: 6, paddingHorizontal: 14, borderRadius: 18, backgroundColor: colors.pinkSurface, borderWidth: 1, borderColor: colors.spinWinScreen.readyBorder },
   readyText: { color: colors.primaryButton, fontSize: 12, fontWeight: "900", letterSpacing: 0.7 },
   hint: { color: colors.textSecondary, fontSize: 11, lineHeight: 15, textAlign: "center" },
-  primaryAction: { minHeight: 56, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 9, paddingHorizontal: 14, borderRadius: 27, backgroundColor: "#DE167A", elevation: 4, shadowColor: "#C50C6A", shadowOpacity: .22, shadowRadius: 10, shadowOffset: { width: 0, height: 5 } },
-  primaryActionText: { color: "#FFFFFF", fontSize: 18, fontWeight: "900", textAlign: "center", letterSpacing: 0.5 },
+  primaryAction: { minHeight: 56, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 9, paddingHorizontal: 14, borderRadius: 27, backgroundColor: colors.spinWinScreen.primaryAction, elevation: 4, shadowColor: colors.spinWinScreen.primaryActionShadow, shadowOpacity: .22, shadowRadius: 10, shadowOffset: { width: 0, height: 5 } },
+  primaryActionText: { color: colors.white, fontSize: 18, fontWeight: "900", textAlign: "center", letterSpacing: 0.5 },
   disabledAction: { opacity: 0.48 },
-  adCard: { flexDirection: "row", alignItems: "center", minHeight: 75, gap: 9, padding: 11, borderRadius: 18, borderColor: "#CFDFFF", borderWidth: 1, backgroundColor: "#EDF4FF" },
-  adIcon: { borderRadius: 13, backgroundColor: "#FFFFFF", width: 43, height: 43, alignItems: "center", justifyContent: "center" },
+  adCard: { flexDirection: "row", alignItems: "center", minHeight: 75, gap: 9, padding: 11, borderRadius: 18, borderColor: colors.spinWinScreen.adBorder, borderWidth: 1, backgroundColor: colors.spinWinScreen.adSurface },
+  adIcon: { borderRadius: 13, backgroundColor: colors.white, width: 43, height: 43, alignItems: "center", justifyContent: "center" },
   adCopy: { flex: 1, minWidth: 0, gap: 4 },
-  cardTitle: { color: "#10121F", fontSize: 15, fontWeight: "900" },
-  cardDetail: { color: "#625F76", fontSize: 12, lineHeight: 16 },
-  adProgressText: { color: "#315CA6", fontSize: 11, fontWeight: "800" },
-  adProgressTrack: { height: 5, borderRadius: 4, backgroundColor: "#D7E5FF", overflow: "hidden", width: "100%" },
-  adProgressFill: { height: "100%", borderRadius: 4, backgroundColor: "#4776FF" },
-  adButton: { backgroundColor: "#4776FF", borderRadius: 13, paddingHorizontal: 10, paddingVertical: 10, minHeight: 44, alignItems: "center", justifyContent: "center" },
-  adButtonText: { color: "#FFFFFF", fontSize: 12, fontWeight: "800" },
-  buyCard: { flexDirection: "row", alignItems: "center", minHeight: 58, gap: 12, paddingHorizontal: 14, paddingVertical: 10, borderRadius: 17, borderColor: "#EEDDBF", borderWidth: 1, backgroundColor: "#FFF9ED" },
-  rulesCard: { flexDirection: "row", alignItems: "center", minHeight: 60, gap: 11, paddingHorizontal: 13, paddingVertical: 10, borderRadius: 17, borderColor: "#EEE3EE", borderWidth: 1, backgroundColor: "#FFFFFF" },
+  cardTitle: { color: colors.spinWinScreen.titleInk, fontSize: 15, fontWeight: "900" },
+  cardDetail: { color: colors.spinWinScreen.cardDetailText, fontSize: 12, lineHeight: 16 },
+  adProgressText: { color: colors.spinWinScreen.adProgressText, fontSize: 11, fontWeight: "800" },
+  adProgressTrack: { height: 5, borderRadius: 4, backgroundColor: colors.spinWinScreen.adProgressTrack, overflow: "hidden", width: "100%" },
+  adProgressFill: { height: "100%", borderRadius: 4, backgroundColor: colors.spinWinScreen.celebrationBlue },
+  adButton: { backgroundColor: colors.spinWinScreen.celebrationBlue, borderRadius: 13, paddingHorizontal: 10, paddingVertical: 10, minHeight: 44, alignItems: "center", justifyContent: "center" },
+  adButtonText: { color: colors.white, fontSize: 12, fontWeight: "800" },
+  buyCard: { flexDirection: "row", alignItems: "center", minHeight: 58, gap: 12, paddingHorizontal: 14, paddingVertical: 10, borderRadius: 17, borderColor: colors.spinWinScreen.buyBorder, borderWidth: 1, backgroundColor: colors.spinWinScreen.buySurface },
+  rulesCard: { flexDirection: "row", alignItems: "center", minHeight: 60, gap: 11, paddingHorizontal: 13, paddingVertical: 10, borderRadius: 17, borderColor: colors.spinWinScreen.rulesBorder, borderWidth: 1, backgroundColor: colors.white },
   disclosure: { color: colors.textMuted, fontSize: 9, fontWeight: "800", letterSpacing: 0.7, textAlign: "center" },
   inlineError: { minHeight: 45, flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 10, borderRadius: 13, borderColor: colors.errorBorder, borderWidth: 1, backgroundColor: colors.errorSurface },
   inlineErrorText: { flex: 1, color: colors.error, fontSize: 12, lineHeight: 17 },
-  stateCard: { minHeight: 160, alignItems: "center", justifyContent: "center", gap: 12, padding: 20, borderRadius: 20, backgroundColor: "#FFFFFF" },
+  stateCard: { minHeight: 160, alignItems: "center", justifyContent: "center", gap: 12, padding: 20, borderRadius: 20, backgroundColor: colors.white },
   stateTitle: { color: colors.textPrimary, fontSize: 15, fontWeight: "800", textAlign: "center" },
   secondaryAction: { minHeight: 44, alignItems:"center", justifyContent:"center", borderRadius: 13, borderWidth: 1, borderColor: colors.primaryButton, paddingHorizontal: 20 },
   secondaryActionText: { color: colors.primaryButton, fontWeight:"800" },
-  modalRoot: { flex: 1, backgroundColor: "rgba(16,18,31,.70)", justifyContent: "center", alignItems: "center", padding: 18 },
-  modal: { width: "100%", maxWidth: 430, maxHeight: "92%", borderRadius: 27, backgroundColor: "#291741", borderWidth: 1, borderColor: "#72538B", alignItems: "center", paddingHorizontal: 24, paddingTop: 24, paddingBottom: 18, gap: 13, shadowColor: "#17102A", shadowOpacity: .46, shadowRadius: 20, shadowOffset: { width: 0, height: 10 }, elevation: 8 },
+  modalRoot: { flex: 1, backgroundColor: colors.spinWinScreen.modalScrim, justifyContent: "center", alignItems: "center", padding: 18 },
+  modal: { width: "100%", maxWidth: 430, maxHeight: "92%", borderRadius: 27, backgroundColor: colors.spinWinScreen.modalSurface, borderWidth: 1, borderColor: colors.spinWinScreen.modalBorder, alignItems: "center", paddingHorizontal: 24, paddingTop: 24, paddingBottom: 18, gap: 13, shadowColor: colors.spinWinScreen.modalShadow, shadowOpacity: .46, shadowRadius: 20, shadowOffset: { width: 0, height: 10 }, elevation: 8 },
   modalContent: { alignItems: "center", gap: 13, paddingTop: 18, paddingBottom: 4 },
   close: { position: "absolute", top: 10, right: 10, minWidth: 44, minHeight: 44, alignItems: "center", justifyContent: "center", zIndex: 2 },
   resultArt: { height: 100, justifyContent: "center", alignItems: "center" },
   noWinArt: { height: 80 },
-  resultTitle: { color: "#F9F7FC", textAlign: "center", fontSize: 31, fontWeight: "900", letterSpacing: 0.7 },
-  resultAmountText: { color: "#FFDB83", fontSize: 28, fontWeight: "900", textAlign: "center" },
-  resultCopy: { color: "#DED1EB", fontSize: 15, lineHeight: 21, textAlign: "center", fontWeight: "600" },
-  resultBalanceBox: { minHeight: 53, width: "100%", flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 7, borderWidth: 1, borderColor: "#765791", borderRadius: 15, backgroundColor: "#3D2859", paddingHorizontal: 10 },
-  resultBalance: { color: "#E8DAF7", fontSize: 12, textAlign: "center", fontWeight: "700", flexShrink: 1 },
-  modalPrimary: { minHeight: 54, borderRadius: 21, width: "100%", backgroundColor: "#DE167A", alignItems: "center", justifyContent: "center" },
+  resultTitle: { color: colors.spinWinScreen.resultTitle, textAlign: "center", fontSize: 31, fontWeight: "900", letterSpacing: 0.7 },
+  resultAmountText: { color: colors.spinWinScreen.celebrationGold, fontSize: 28, fontWeight: "900", textAlign: "center" },
+  resultCopy: { color: colors.spinWinScreen.resultBody, fontSize: 15, lineHeight: 21, textAlign: "center", fontWeight: "600" },
+  resultBalanceBox: { minHeight: 53, width: "100%", flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 7, borderWidth: 1, borderColor: colors.spinWinScreen.resultBalanceBorder, borderRadius: 15, backgroundColor: colors.spinWinScreen.resultBalanceSurface, paddingHorizontal: 10 },
+  resultBalance: { color: colors.spinWinScreen.resultBalanceText, fontSize: 12, textAlign: "center", fontWeight: "700", flexShrink: 1 },
+  modalPrimary: { minHeight: 54, borderRadius: 21, width: "100%", backgroundColor: colors.spinWinScreen.primaryAction, alignItems: "center", justifyContent: "center" },
   modalSecondary: { minHeight: 44, alignItems: "center", justifyContent: "center" },
-  modalSecondaryText: { color: "#E8DAF7", fontSize: 13, fontWeight: "800" },
+  modalSecondaryText: { color: colors.spinWinScreen.resultBalanceText, fontSize: 13, fontWeight: "800" },
 });
