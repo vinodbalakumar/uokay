@@ -21,11 +21,11 @@ function room(speakerCount = 1) {
 }
 
 describe("RoomsService", () => {
-  const originalRtc = { rtcProvider: configuration.rtcProvider, livekitUrl: configuration.livekitUrl, livekitApiKey: configuration.livekitApiKey, livekitApiSecret: configuration.livekitApiSecret };
+  const originalRtc = { rtcProvider: configuration.rtcProvider, livekitUrl: configuration.livekitUrl, livekitApiKey: configuration.livekitApiKey, livekitApiSecret: configuration.livekitApiSecret, livekitPublicMediaReady: configuration.livekitPublicMediaReady };
   afterEach(() => { Object.assign(configuration, originalRtc); jest.restoreAllMocks(); });
 
   it("filters live rooms by persisted language without changing block visibility rules", async () => {
-    const found = { ...room(), category: "RADIO" };
+    const found = { ...room(), category: "CONNECT_ROOMS" };
     const prisma = {
       user: { findFirst: async () => ({ id: listenerId }) },
       liveRoom: { findMany: async (args: { where: unknown }) => {
@@ -63,23 +63,53 @@ describe("RoomsService", () => {
     configuration.rtcProvider = "local";
     await expect(service.list(listenerId)).resolves.toMatchObject([{ provider: "LOCAL_SIMULATION" }]);
 
-    configuration.rtcProvider = "livekit-local";
+    Object.assign(configuration, { rtcProvider: "livekit-local", livekitPublicMediaReady: true });
     await expect(service.list(listenerId)).resolves.toMatchObject([{ provider: "LIVEKIT_LOCAL" }]);
   });
 
   it("filters live rooms by category", async () => {
-    const found = { ...room(), category: "RADIO" };
+    const found = { ...room(), category: "CONNECT_ROOMS" };
     const prisma = {
       user: { findFirst: async () => ({ id: listenerId }) },
       liveRoom: { findMany: async (args: { where: unknown }) => {
-        expect(args.where).toEqual({ status: "LIVE", category: "RADIO" });
+        expect(args.where).toEqual({ status: "LIVE", category: "CONNECT_ROOMS" });
         return [found];
       } },
       userBlock: { findFirst: async () => null },
     };
     const service = new RoomsService(prisma as unknown as PrismaService);
 
-    await expect(service.list(listenerId, undefined, "RADIO")).resolves.toMatchObject([{ category: "RADIO" }]);
+    await expect(service.list(listenerId, undefined, "CONNECT_ROOMS")).resolves.toMatchObject([{ category: "CONNECT_ROOMS" }]);
+  });
+
+  it("reports Radio listeners from connected RTC participants only", async () => {
+    Object.assign(configuration, { rtcProvider: "livekit-local", livekitUrl: "wss://rtc.local", livekitApiKey: "local-key", livekitApiSecret: "local-secret", livekitPublicMediaReady: true });
+    jest.spyOn(RoomServiceClient.prototype, "listRooms").mockResolvedValue([{ name: roomId } as never]);
+    jest.spyOn(RoomServiceClient.prototype, "listParticipants").mockResolvedValue([
+      { identity: hostId, tracks: [{ source: TrackSource.MICROPHONE }] },
+      { identity: listenerId, tracks: [] },
+      { identity: "actual-listener-two", tracks: [] },
+    ] as never);
+    const prisma = {
+      user: { findFirst: async () => ({ id: listenerId }) },
+      liveRoom: { findMany: async () => [{ ...room(), category: "RADIO" }] },
+      userBlock: { findFirst: async () => null },
+    };
+    const service = new RoomsService(prisma as unknown as PrismaService);
+    await expect(service.list(listenerId, undefined, "RADIO")).resolves.toMatchObject([{ category: "RADIO", listenerCount: 2, provider: "LIVEKIT_LOCAL" }]);
+  });
+
+  it("hides Radio room metadata when its host has no active microphone track", async () => {
+    Object.assign(configuration, { rtcProvider: "livekit-local", livekitUrl: "wss://rtc.local", livekitApiKey: "local-key", livekitApiSecret: "local-secret", livekitPublicMediaReady: true });
+    jest.spyOn(RoomServiceClient.prototype, "listRooms").mockResolvedValue([{ name: roomId } as never]);
+    jest.spyOn(RoomServiceClient.prototype, "listParticipants").mockResolvedValue([{ identity: hostId, tracks: [] }] as never);
+    const prisma = {
+      user: { findFirst: async () => ({ id: listenerId }) },
+      liveRoom: { findMany: async () => [{ ...room(), category: "RADIO" }] },
+      userBlock: { findFirst: async () => null },
+    };
+    const service = new RoomsService(prisma as unknown as PrismaService);
+    await expect(service.list(listenerId, undefined, "RADIO")).resolves.toEqual([]);
   });
 
   it("persists a selected category when creating a room", async () => {
@@ -113,8 +143,39 @@ describe("RoomsService", () => {
       .rejects.toBeInstanceOf(ForbiddenException);
   });
 
+  it("requires explicit Flirt Room consent and an adult account before creating a room", async () => {
+    const prisma = {
+      user: { findFirst: async () => ({ id: hostId }), findUnique: async () => ({ dateOfBirth: new Date("2012-01-01T00:00:00.000Z") }) },
+    };
+    const service = new RoomsService(prisma as unknown as PrismaService);
+    await expect(service.create(hostId, { title: "Flirt room", language: "English", category: "FLIRT_LOUNGE_18_PLUS" }))
+      .rejects.toMatchObject({ response: { code: "FLIRT_ROOM_CONSENT_REQUIRED" } });
+    await expect(service.create(hostId, { title: "Flirt room", language: "English", category: "FLIRT_LOUNGE_18_PLUS", adultFlirtConsent: true }))
+      .rejects.toMatchObject({ response: { code: "FLIRT_ROOM_ADULT_REQUIRED" } });
+  });
+
+  it("requires explicit adult opt-in when joining a Flirt Room", async () => {
+    const prisma = {
+      user: { findFirst: async () => ({ id: listenerId }), findUnique: async () => ({ dateOfBirth: new Date("1990-01-01T00:00:00.000Z") }) },
+      liveRoom: { findUnique: async () => ({ ...room(), category: "FLIRT_LOUNGE_18_PLUS" }) },
+    };
+    const service = new RoomsService(prisma as unknown as PrismaService);
+    await expect(service.join(listenerId, roomId)).rejects.toMatchObject({ response: { code: "FLIRT_ROOM_CONSENT_REQUIRED" } });
+  });
+
+  it("does not list Flirt Rooms to accounts whose date of birth shows they are under 18", async () => {
+    const prisma = {
+      user: { findFirst: async () => ({ id: listenerId }), findUnique: async () => ({ dateOfBirth: new Date("2012-01-01T00:00:00.000Z") }) },
+      liveRoom: { findMany: jest.fn() },
+    };
+    const service = new RoomsService(prisma as unknown as PrismaService);
+    await expect(service.list(listenerId, undefined, "FLIRT_LOUNGE_18_PLUS"))
+      .rejects.toMatchObject({ response: { code: "FLIRT_ROOM_ADULT_REQUIRED" } });
+    expect(prisma.liveRoom.findMany).not.toHaveBeenCalled();
+  });
+
   it("issues a room-scoped microphone-only publisher token to active speakers", async () => {
-    Object.assign(configuration, { rtcProvider: "livekit-local", livekitUrl: "wss://rtc.local", livekitApiKey: "local-key", livekitApiSecret: "local-secret" });
+    Object.assign(configuration, { rtcProvider: "livekit-local", livekitUrl: "wss://rtc.local", livekitApiKey: "local-key", livekitApiSecret: "local-secret", livekitPublicMediaReady: true });
     const current = room();
     current.participants.find((item) => item.userId === listenerId)!.role = "SPEAKER";
     const prisma = {
@@ -132,7 +193,7 @@ describe("RoomsService", () => {
   });
 
   it("issues a subscribe-only token to listeners and blocks nonmembers or ended rooms", async () => {
-    Object.assign(configuration, { rtcProvider: "livekit-local", livekitUrl: "wss://rtc.local", livekitApiKey: "local-key", livekitApiSecret: "local-secret" });
+    Object.assign(configuration, { rtcProvider: "livekit-local", livekitUrl: "wss://rtc.local", livekitApiKey: "local-key", livekitApiSecret: "local-secret", livekitPublicMediaReady: true });
     const current = room();
     const prisma = {
       user: { findFirst: async () => ({ id: listenerId }) },
@@ -151,7 +212,7 @@ describe("RoomsService", () => {
   });
 
   it("grants an approved creator camera publishing while keeping the broadcast room-scoped", async () => {
-    Object.assign(configuration, { rtcProvider: "livekit-local", livekitUrl: "wss://rtc.local", livekitApiKey: "local-key", livekitApiSecret: "local-secret" });
+    Object.assign(configuration, { rtcProvider: "livekit-local", livekitUrl: "wss://rtc.local", livekitApiKey: "local-key", livekitApiSecret: "local-secret", livekitPublicMediaReady: true });
     const current = { ...room(), category: "CELEBRITY_LIVE", mediaMode: "VIDEO" };
     const prisma = {
       user: { findFirst: async () => ({ id: hostId }) },
@@ -169,7 +230,7 @@ describe("RoomsService", () => {
   });
 
   it("does not grant camera publishing to an approved creator who started audio-only", async () => {
-    Object.assign(configuration, { rtcProvider: "livekit-local", livekitUrl: "wss://rtc.local", livekitApiKey: "local-key", livekitApiSecret: "local-secret" });
+    Object.assign(configuration, { rtcProvider: "livekit-local", livekitUrl: "wss://rtc.local", livekitApiKey: "local-key", livekitApiSecret: "local-secret", livekitPublicMediaReady: true });
     const prisma = {
       user: { findFirst: async () => ({ id: hostId }) },
       liveRoom: { findUnique: async () => ({ ...room(), category: "CELEBRITY_LIVE", mediaMode: "AUDIO" }) },
@@ -185,7 +246,7 @@ describe("RoomsService", () => {
   });
 
   it("rejects a creator host media token after creator approval is absent", async () => {
-    Object.assign(configuration, { rtcProvider: "livekit-local", livekitUrl: "wss://rtc.local", livekitApiKey: "local-key", livekitApiSecret: "local-secret" });
+    Object.assign(configuration, { rtcProvider: "livekit-local", livekitUrl: "wss://rtc.local", livekitApiKey: "local-key", livekitApiSecret: "local-secret", livekitPublicMediaReady: true });
     const prisma = {
       user: { findFirst: async () => ({ id: hostId }) },
       liveRoom: { findUnique: async () => ({ ...room(), category: "CELEBRITY_LIVE" }) },
@@ -198,7 +259,7 @@ describe("RoomsService", () => {
   });
 
   it("reports live creator viewers and video mode from connected LiveKit participants, not DB members", async () => {
-    Object.assign(configuration, { rtcProvider: "livekit-local", livekitUrl: "wss://rtc.local", livekitApiKey: "local-key", livekitApiSecret: "local-secret" });
+    Object.assign(configuration, { rtcProvider: "livekit-local", livekitUrl: "wss://rtc.local", livekitApiKey: "local-key", livekitApiSecret: "local-secret", livekitPublicMediaReady: true });
     jest.spyOn(RoomServiceClient.prototype, "listRooms").mockResolvedValue([{ name: roomId } as never]);
     jest.spyOn(RoomServiceClient.prototype, "listParticipants").mockResolvedValue([
       { identity: hostId, tracks: [{ source: TrackSource.CAMERA }] },
@@ -226,7 +287,7 @@ describe("RoomsService", () => {
     const service = new RoomsService(prisma as unknown as PrismaService);
     await expect(service.getMediaToken(listenerId, roomId)).rejects.toBeInstanceOf(ServiceUnavailableException);
 
-    configuration.rtcProvider = "livekit-local";
+    Object.assign(configuration, { rtcProvider: "livekit-local", livekitPublicMediaReady: true });
     await expect(service.getMediaToken(listenerId, roomId)).rejects.toBeInstanceOf(ForbiddenException);
   });
 

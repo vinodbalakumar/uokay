@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { canStartProfileCall, connectColumnCount, connectProfileLocation, connectProfilePhotoSize, prioritizeAvailableProfiles } from "../src/connect-profile-state.ts";
+import { canStartProfileCall, connectColumnCount, connectProfileLocation, connectProfilePhotoSize, connectProfileStatus, prioritizeAvailableProfiles } from "../src/connect-profile-state.ts";
 
 const profile = (id, overrides = {}) => ({
   id,
@@ -65,5 +65,14 @@ describe("Connect profile call affordances", () => {
     assert.equal(connectProfileLocation(false, "Seattle"), null);
     assert.equal(connectProfileLocation(true, "  "), null);
     assert.equal(connectProfileLocation(true, null), null);
+  });
+
+  it("shows authoritative compact status text without client countdowns", () => {
+    assert.equal(connectProfileStatus(profile("available")), "Online");
+    assert.equal(connectProfileStatus(profile("busy", { presence: "BUSY" })), "Busy");
+    assert.equal(connectProfileStatus(profile("estimated", { presence: "BUSY", busyCallEstimate: { lowerMinutes: 5, upperMinutes: 10, approximate: true, variable: true } })), "Busy · about 5–10 min");
+    assert.equal(connectProfileStatus(profile("invalid", { presence: "BUSY", busyCallEstimate: { lowerMinutes: 5, upperMinutes: 5, approximate: true, variable: true } })), "Busy");
+    assert.equal(connectProfileStatus(profile("offline", { presence: "OFFLINE", online: false })), "Offline");
+    assert.equal(connectProfileStatus(profile("unknown", { presence: "UNKNOWN", online: false })), "Status unavailable");
   });
 });

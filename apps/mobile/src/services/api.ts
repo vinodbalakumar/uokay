@@ -795,7 +795,11 @@ export function createLiveRoom(session: AuthSession, payload: CreateLiveRoom) {
 }
 
 export function joinLiveRoom(session: AuthSession, roomId: string) {
-  return request<LiveRoomDetail>(API_ROUTES.joinRoom(roomId), { method: "POST" }, accessToken(session));
+  return request<LiveRoomDetail>(API_ROUTES.joinRoom(roomId), { method: "POST", body: JSON.stringify({}) }, accessToken(session));
+}
+
+export function joinLiveRoomWithConsent(session: AuthSession, roomId: string, adultFlirtConsent: boolean) {
+  return request<LiveRoomDetail>(API_ROUTES.joinRoom(roomId), { method: "POST", body: JSON.stringify({ adultFlirtConsent }) }, accessToken(session));
 }
 
 export function leaveLiveRoom(session: AuthSession, roomId: string) {

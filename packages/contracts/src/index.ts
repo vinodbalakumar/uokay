@@ -586,6 +586,13 @@ export interface CreateLiveRoom {
   title: string;
   language: string;
   category?: RoomCategory;
+  /** Explicit age-gate acknowledgement for FLIRT_LOUNGE_18_PLUS room creation. */
+  adultFlirtConsent?: boolean;
+}
+
+export interface JoinLiveRoomRequest {
+  /** Explicit age-gate acknowledgement for joining FLIRT_LOUNGE_18_PLUS. */
+  adultFlirtConsent?: boolean;
 }
 
 export interface StartCreatorLiveRoom {

@@ -2,7 +2,7 @@ import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Post, Query
 import type { LiveRoomDetail, LiveRoomSummary, RoomMessage, RoomSpeakerRequest, RoomTriviaGame, RoomTriviaHistoryItem } from "@uokay/contracts";
 import { CurrentUser, type UserClaims } from "./current-user.decorator.js";
 import { UserAuthGuard } from "./user-auth.guard.js";
-import { CreateRoomDto, ListRoomsQueryDto } from "./rooms.dto.js";
+import { CreateRoomDto, JoinRoomDto, ListRoomsQueryDto } from "./rooms.dto.js";
 import { RoomsService } from "./rooms.service.js";
 import { data } from "./http.js";
 import { SubmitTriviaAnswerDto } from "./room-games.dto.js";
@@ -37,8 +37,8 @@ export class RoomsController {
 
   @Post(":id/join")
   @HttpCode(HttpStatus.OK)
-  async join(@CurrentUser() user: UserClaims, @Param("id") id: string): Promise<{ data: LiveRoomDetail }> {
-    return data(await this.rooms.join(user.sub, id));
+  async join(@CurrentUser() user: UserClaims, @Param("id") id: string, @Body() body?: JoinRoomDto): Promise<{ data: LiveRoomDetail }> {
+    return data(await this.rooms.join(user.sub, id, body?.adultFlirtConsent));
   }
 
   @Post(":id/leave")

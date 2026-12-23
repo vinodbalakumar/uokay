@@ -1,5 +1,5 @@
 import { ROOM_CATEGORIES, type RoomCategory } from "@uokay/contracts";
-import { IsIn, IsOptional, IsString, Length, Matches } from "class-validator";
+import { IsBoolean, IsIn, IsOptional, IsString, Length, Matches } from "class-validator";
 
 export class ListRoomsQueryDto {
   @IsOptional() @IsString() @Length(2, 32) @Matches(/\S/)
@@ -18,4 +18,12 @@ export class CreateRoomDto {
 
   @IsOptional() @IsIn(ROOM_CATEGORIES)
   category?: RoomCategory;
+
+  @IsOptional() @IsBoolean()
+  adultFlirtConsent?: boolean;
+}
+
+export class JoinRoomDto {
+  @IsOptional() @IsBoolean()
+  adultFlirtConsent?: boolean;
 }

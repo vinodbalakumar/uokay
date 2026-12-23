@@ -3,7 +3,7 @@ import type { AuthSession, CreatorApplicationView, CreatorLiveStartResult, CallM
 import React, { useCallback, useEffect, useState } from "react";
 import { ActivityIndicator, Alert, StyleSheet, View } from "react-native";
 import { LocalizedPressable as Pressable, LocalizedText as Text, LocalizedTextInput as TextInput } from "./localization";
-import { ApiRequestError, getCreatorApplication, startCreatorLive, submitCreatorApplication, withdrawCreatorApplication } from "./services/api";
+import { ApiRequestError, createLiveRoom, getCreatorApplication, startCreatorLive, submitCreatorApplication, withdrawCreatorApplication } from "./services/api";
 import { colors } from "./theme";
 
 export function CreatorApplicationPanel({ session, onLiveStarted }: { session: AuthSession; onLiveStarted: (live: CreatorLiveStartResult) => void }) {
@@ -58,6 +58,15 @@ export function CreatorApplicationPanel({ session, onLiveStarted }: { session: A
     finally { setBusy(false); }
   }
 
+  async function startRadioRoom() {
+    setBusy(true); setError(""); setNotice("");
+    try {
+      const room = await createLiveRoom(session, { title: liveTitle.trim(), language: liveLanguage.trim(), category: "RADIO" });
+      onLiveStarted({ room, mediaMode: "AUDIO" });
+    } catch (cause) { setError(cause instanceof ApiRequestError ? cause.message : "Public Live Audio is unavailable until media readiness is verified."); }
+    finally { setBusy(false); }
+  }
+
   const canApply = !application || application.status === "REJECTED" || application.status === "WITHDRAWN";
   return <View style={styles.card}>
     <View style={styles.heading}><View style={styles.icon}><Ionicons name="mic-outline" size={20} color={colors.accent} /></View><View style={{ flex: 1 }}><Text style={styles.title}>Creator & host</Text><Text style={styles.caption}>LOCAL APPLICATION · NO KYC</Text></View>{loading ? <ActivityIndicator size="small" color={colors.primaryButton} /> : application ? <Text style={[styles.status, application.status === "APPROVED" && styles.approved]}>{application.status}</Text> : null}</View>
@@ -65,10 +74,11 @@ export function CreatorApplicationPanel({ session, onLiveStarted }: { session: A
     {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
     {notice ? <Text style={styles.notice}>{notice}</Text> : null}
     {application && !canApply ? <View style={styles.application}><Text style={styles.name}>{application.displayName}</Text><Text style={styles.introduction}>{application.introduction}</Text><Text style={styles.updated}>Status updated {new Date(application.updatedAt).toLocaleDateString()}</Text>{application.status === "PENDING" ? <Action label="Withdraw application" icon="close-circle-outline" disabled={busy} onPress={confirmWithdraw} /> : application.status === "APPROVED" ? <>
-      <Text style={styles.note}>Approved creators can start a local LiveKit broadcast. Selected audio or video is shared with joined viewers. No recording, payments, or payouts.</Text>
+      <Text style={styles.note}>Creator approval is not identity verification. Standard broadcasts use the configured local media service; public RJ Audio starts only when the API confirms public media readiness. No recording, payments, gifts, or payouts.</Text>
       <Input label="Live title" value={liveTitle} onChangeText={setLiveTitle} placeholder="Name this live session" maxLength={100} />
       <Input label="Language" value={liveLanguage} onChangeText={setLiveLanguage} placeholder="English" maxLength={32} />
       <View style={styles.liveActions}>
+        <Action label="Start free RJ audio" icon="radio-outline" disabled={busy || loading || liveTitle.trim().length < 3 || liveLanguage.trim().length < 2} onPress={() => void startRadioRoom()} />
         <Action label="Start audio live" icon="mic-outline" disabled={busy || loading || liveTitle.trim().length < 3 || liveLanguage.trim().length < 2} onPress={() => void startLive("AUDIO")} />
         <Action label="Start video live" icon="videocam-outline" variant="video" disabled={busy || loading || liveTitle.trim().length < 3 || liveLanguage.trim().length < 2} onPress={() => void startLive("VIDEO")} />
       </View>

@@ -1,7 +1,7 @@
 import { refreshLocalInstallation } from "./src/installation-identity-platform";
 import { getRandomCallModeChoices } from "./src/random-call-modes";
 import { Ionicons } from "@expo/vector-icons";
-import type { AuthSession, AuthenticatedUserProfile, BlockedAccountView, CallHistoryItem, CallMode, CallSession, ChatMessage, ConversationSummary, CreatorApplicationView, CreatorDiscoveryProfile, CreatorLiveStartResult, FriendRequestView, FriendsOverview, LiveRoomDetail, LiveRoomSummary, NotificationView, ProfileUpdate, RoomCategory, SafetyReport, SpinClaimHistoryItem, SpinClaimReceipt, SpinClaimSource, SpinStatus, UserProfile } from "@uokay/contracts";
+import type { AuthSession, AuthenticatedUserProfile, BlockedAccountView, CallHistoryItem, CallMode, CallSession, ChatMessage, ConversationSummary, CreatorApplicationView, CreatorDiscoveryProfile, CreatorLiveStartResult, FriendRequestView, FriendsOverview, LiveRoomDetail, LiveRoomSummary, NotificationView, ProfileUpdate, RandomConnectPricing, RoomCategory, SafetyReport, SpinClaimHistoryItem, SpinClaimReceipt, SpinClaimSource, SpinStatus, UserProfile } from "@uokay/contracts";
 import { StatusBar } from "expo-status-bar";
 import * as SplashScreen from "expo-splash-screen";
 import * as SecureStore from "expo-secure-store";
@@ -56,7 +56,7 @@ import { UOkayLogo } from "./src/UOkayLogo";
 import { LiveMediaCall } from "./src/LiveMediaCall";
 import { DEFAULT_LANGUAGE_PREFERENCES, UI_LANGUAGE_OPTIONS, CONVERSATION_LANGUAGE_OPTIONS, getSettingsCopy, mergeConversationLanguage, type LanguagePreferences, type UiLanguage } from "./src/language-preferences";
 import { loadLanguagePreferences, saveLanguagePreferences } from "./src/language-preference-storage";
-import { acceptCall, acceptFriendRequest, ApiRequestError, blockUser, cancelCall, claimSpinReward, clearSession, confirmSessionSwitch, consumeSessionReplacedNotice, createConversation, createFriendRequest, createLiveRoom, disconnectPresence, endCall, endLiveRoom, getBlockedAccounts, getCall, getCallHistory, getCurrentCall, getConversationMessages, getConversations, getCreatorApplication, getCreatorDiscovery, getDemoWallet, getFriends, getLiveRoom, getLiveRooms, getNotifications, getOnboardingStatus, getRecommended, getSpinHistory, getSpinStatus, joinLiveRoom, leaveLiveRoom, markAllNotificationsRead as markAllNotificationsReadApi, markNotificationRead, promoteLiveRoomSpeaker, refreshPresence, revalidateSession, removeFriendRequest, requestOtp, restoreSession, sendConversationMessage, startDirectCall, startMatch, submitReport, subscribeSessionInvalidated, unblockUser, updateProfile, verifyOtp } from "./src/services/api";
+import { acceptCall, acceptFriendRequest, ApiRequestError, blockUser, cancelCall, claimSpinReward, clearSession, confirmSessionSwitch, consumeSessionReplacedNotice, createConversation, createFriendRequest, createLiveRoom, disconnectPresence, endCall, endLiveRoom, getBlockedAccounts, getCall, getCallHistory, getCurrentCall, getConversationMessages, getConversations, getCreatorApplication, getCreatorDiscovery, getDemoWallet, getFriends, getLiveRoom, getLiveRooms, getNotifications, getOnboardingStatus, getRandomConnectPricing, getRecommended, getSpinHistory, getSpinStatus, joinLiveRoom, joinLiveRoomWithConsent, leaveLiveRoom, markAllNotificationsRead as markAllNotificationsReadApi, markNotificationRead, promoteLiveRoomSpeaker, refreshPresence, revalidateSession, removeFriendRequest, requestOtp, restoreSession, sendConversationMessage, startDirectCall, startMatch, submitReport, subscribeSessionInvalidated, unblockUser, updateProfile, verifyOtp } from "./src/services/api";
 import { colors, radius, roomCategorySurfaces } from "./src/theme";
 import { needsProfileOnboarding } from "./src/onboarding";
 import { scheduleSplashCompletion } from "./src/splash-layout";
@@ -392,6 +392,8 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
   const [presenceSaving, setPresenceSaving] = useState(false);
   const [presenceError, setPresenceError] = useState("");
   const [randomSheetOpen, setRandomSheetOpen] = useState(false);
+  const [randomPricing, setRandomPricing] = useState<RandomConnectPricing | null>(null);
+  const [randomPricingError, setRandomPricingError] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState(false);
   const [profiles, setProfiles] = useState<UserProfile[]>([]);
@@ -942,10 +944,10 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
   const refreshRooms = useCallback(async () => {
     if (!session) return;
     setRoomsLoading(true); setRoomsError("");
-    try { setLiveRooms(await getLiveRooms(session, appliedRoomLanguageFilter === "all" ? undefined : appliedRoomLanguageFilter, screen === "room-category" ? selectedRoomCategory : undefined)); }
+    try { setLiveRooms(await getLiveRooms(session, appliedRoomLanguageFilter === "all" ? undefined : appliedRoomLanguageFilter, selectedRoomCategory)); }
     catch (e) { setRoomsError(errorText(e)); }
     finally { setRoomsLoading(false); }
-  }, [session, appliedRoomLanguageFilter, screen, selectedRoomCategory]);
+  }, [session, appliedRoomLanguageFilter, selectedRoomCategory]);
   const refreshRoom = useCallback(async (roomId: string) => {
     if (!session) return;
     try { setActiveRoom(await getLiveRoom(session, roomId)); setRoomsError(""); }
@@ -1304,6 +1306,8 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
 
   const selectRandomCallType = () => {
     if (busy || callStartingRef.current) return;
+    setRandomPricing(null); setRandomPricingError(false);
+    if (session) void getRandomConnectPricing(session).then(setRandomPricing).catch(() => setRandomPricingError(true));
     setRandomSheetOpen(true);
   };
 
@@ -1431,22 +1435,36 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
     finally { setChatSending(false); }
   };
 
-  const createRoom = async () => {
+  const createRoom = async (adultFlirtConsent = false) => {
     if (!session) return;
     const title = roomTitle.trim(); const language = roomLanguage.trim();
     if (title.length < 3 || title.length > 60) { setRoomsError("Room title must be 3–60 characters."); return; }
     if (!language || language.length > 40) { setRoomsError("Enter a language (up to 40 characters)."); return; }
+    if (selectedRoomCategory === "FLIRT_LOUNGE_18_PLUS" && !adultFlirtConsent) {
+      Alert.alert("Flirt Room · 18+", "Joining this room requires an account date of birth showing you are 18 or older. It is audio-first and must stay respectful.", [
+        { text: "Cancel", style: "cancel" },
+        { text: "I am 18+ · Continue", onPress: () => void createRoom(true) },
+      ]);
+      return;
+    }
     setRoomActionBusy(true); setRoomsError("");
     try {
-      const created = await createLiveRoom(session, { title, language });
+      const created = await createLiveRoom(session, { title, language, category: selectedRoomCategory, ...(selectedRoomCategory === "FLIRT_LOUNGE_18_PLUS" ? { adultFlirtConsent: true } : {}) });
       setActiveRoom(created); setRoomTitle(""); setScreen("room"); void refreshRooms();
     } catch (e) { setRoomsError(errorText(e)); }
     finally { setRoomActionBusy(false); }
   };
-  const joinRoom = async () => {
+  const joinRoom = async (adultFlirtConsent = false) => {
     if (!session || !activeRoom) return;
+    if (activeRoom.category === "FLIRT_LOUNGE_18_PLUS" && !adultFlirtConsent) {
+      Alert.alert("Flirt Room · 18+", "Your account date of birth must show that you are 18 or older. This room is audio-first, and video is unavailable until mutual-consent video is supported.", [
+        { text: "Cancel", style: "cancel" },
+        { text: "I am 18+ · Join", onPress: () => void joinRoom(true) },
+      ]);
+      return;
+    }
     setRoomActionBusy(true); setRoomsError("");
-    try { setActiveRoom(await joinLiveRoom(session, activeRoom.id)); void refreshRooms(); }
+    try { setActiveRoom(activeRoom.category === "FLIRT_LOUNGE_18_PLUS" ? await joinLiveRoomWithConsent(session, activeRoom.id, true) : await joinLiveRoom(session, activeRoom.id)); void refreshRooms(); }
     catch (e) { setRoomsError(errorText(e)); }
     finally { setRoomActionBusy(false); }
   };
@@ -1592,11 +1610,12 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
     : homeAvailableCount > 0 ? "People available now" : homeProfiles.length > 0 ? "Discover people" : "Discover people who share your interests";
   const spinBannerSubtitle = spinLoading && !spinStatus ? "Checking reward availability…" : spinError && !spinStatus ? "Rewards temporarily unavailable" : spinStatus?.eligible ? "Your free spin is ready" : spinStatus?.nextSpinAt ? `Next spin in ${spinCountdown(spinStatus.nextSpinAt, spinNow)}` : spinStatus ? "No spin available right now" : "Open rewards and check availability";
   const spinBannerActionLabel = spinStatus?.eligible ? "Spin Now" : "View";
-  const roomCategories: { id: RoomCategory; title: string; tint: string; artwork: number; icon: keyof typeof Ionicons.glyphMap }[] = [
+  const roomCategories: { id: RoomCategory; title: string; tint: string; artwork?: number; icon: keyof typeof Ionicons.glyphMap }[] = [
     { id: "CONNECT_ROOMS", title: "Connect Rooms", tint: roomCategorySurfaces.connect, artwork: require("./assets/rooms/connect-rooms.jpg"), icon: "people" },
     { id: "MAKING_FRIENDS", title: "Making Friends", tint: roomCategorySurfaces.friends, artwork: require("./assets/rooms/making-friends.jpg"), icon: "heart" },
     { id: "CELEBRITY_LIVE", title: "Celebrity Connect", tint: roomCategorySurfaces.celebrity, artwork: require("./assets/rooms/celebrity-connect.jpg"), icon: "trophy" },
     { id: "RADIO", title: "Live Audio", tint: colors.blueSurface, artwork: require("./assets/rooms/live-radio.jpg"), icon: "radio" },
+    { id: "FLIRT_LOUNGE_18_PLUS", title: "Flirt Room · 18+", tint: colors.pinkSurface, icon: "heart" },
   ];
   const returnableCall = call && ["QUEUED", "RINGING", "ACTIVE"].includes(call.status);
   const home = <ScrollView contentContainerStyle={[s.homePage, centered]} showsVerticalScrollIndicator={false}>
@@ -1649,10 +1668,10 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
     <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={homeRoomStyles.carousel}>
       {roomCategories.map(category => <Pressable key={category.id} accessibilityRole="button" accessibilityLabel={`Open ${category.title}`} onPress={() => {
         if (category.id === "MAKING_FRIENDS") { setScreen("discover"); return; }
-        if (category.id === "RADIO") { setScreen("rooms"); return; }
+        if (category.id === "RADIO" || category.id === "FLIRT_LOUNGE_18_PLUS") { setSelectedRoomCategory(category.id); setRoomCreateOpen(false); setScreen("rooms"); return; }
         if (category.id === "CELEBRITY_LIVE") { setScreen("creator-connect"); return; }
         setLiveRooms([]); setRoomsError(""); setSelectedRoomCategory(category.id); setScreen("room-category");
-      }} style={homeRoomStyles.card}><Image source={category.artwork} resizeMode="cover" style={homeRoomStyles.artwork} /><View style={[homeRoomStyles.titlePanel, { backgroundColor: category.tint }]}><Text numberOfLines={2} style={homeRoomStyles.title}>{category.title}</Text></View></Pressable>)}
+      }} style={homeRoomStyles.card}>{category.artwork ? <Image source={category.artwork} resizeMode="cover" style={homeRoomStyles.artwork} /> : <View style={[homeRoomStyles.artwork, homeRoomStyles.artworkFallback, { backgroundColor: category.tint }]}><Ionicons name={category.icon} size={37} color={colors.primaryButton} /></View>}<View style={[homeRoomStyles.titlePanel, { backgroundColor: category.tint }]}><Text numberOfLines={2} style={homeRoomStyles.title}>{category.title}</Text></View></Pressable>)}
     </ScrollView>
     {homeCreators.length ? <>
       <View style={s.sectionHeading}><Text style={s.sectionTitle}>Celebrity Connect</Text></View>
@@ -1768,26 +1787,36 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
     setSelectedRoomLanguageFilter(language); setAppliedRoomLanguageFilter(language);
     if (!session) return;
     setRoomsLoading(true); setRoomsError("");
-    void getLiveRooms(session, language === "all" ? undefined : language).then(setLiveRooms).catch(cause => setRoomsError(errorText(cause))).finally(() => setRoomsLoading(false));
+    void getLiveRooms(session, language === "all" ? undefined : language, selectedRoomCategory).then(setLiveRooms).catch(cause => setRoomsError(errorText(cause))).finally(() => setRoomsLoading(false));
   };
+  const chooseRoomCategory = (category: RoomCategory) => {
+    setSelectedRoomCategory(category); setRoomCreateOpen(false); setRoomsError("");
+  };
+  const selectedRoomTitle = selectedRoomCategory === "RADIO" ? "Live Audio · RJ Room" : selectedRoomCategory === "FLIRT_LOUNGE_18_PLUS" ? "Flirt Room · 18+" : "Connect Rooms";
+  const selectedRoomSubtitle = selectedRoomCategory === "RADIO"
+    ? "Free audio rooms hosted by approved RJs. No gifts or payouts."
+    : selectedRoomCategory === "FLIRT_LOUNGE_18_PLUS"
+      ? "Adults only · respectful · audio-first. Video is not available until mutual-consent video is supported."
+      : "Join a live group conversation or host a Connect Room.";
   const roomsPage = <ScrollView contentContainerStyle={[referenceScreenStyles.groupPage, centered]} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
-    <View style={referenceScreenStyles.connectTopbar}><Pressable accessibilityRole="button" accessibilityLabel="Back to Home" onPress={() => setScreen("home")} style={referenceScreenStyles.connectTopAction}><Ionicons name="chevron-back" size={23} color={colors.primaryButton} /></Pressable><View style={referenceScreenStyles.connectTopLogo}><UOkayLogo width={94} height={42} /></View><Pressable accessibilityRole="button" accessibilityLabel="Create a live room" onPress={() => setRoomCreateOpen(value => !value)} style={referenceScreenStyles.groupAddButton}><Ionicons name={roomCreateOpen ? "close" : "add"} size={22} color={colors.white} /></Pressable></View>
-    <View style={referenceScreenStyles.groupHero}><View style={referenceScreenStyles.groupHeroCopy}><Text style={referenceScreenStyles.groupHeroTitle}>Live Audio Rooms</Text><Text style={referenceScreenStyles.groupHeroSubtitle}>Join interesting rooms and talk live</Text></View><View style={referenceScreenStyles.groupHeroMic}><Ionicons name="headset" size={25} color={colors.white} /><Ionicons name="radio" size={18} color={colors.white} /></View></View>
-    <View style={referenceScreenStyles.groupSectionTitle}><View><Text style={s.sectionTitle}>Group Rooms</Text><Text style={s.small}>{liveGroupRooms.length} live now · actual room activity</Text></View><Pressable accessibilityRole="button" accessibilityLabel="Refresh live rooms" onPress={() => void refreshRooms()} style={s.iconButton}><Ionicons name="refresh-outline" size={19} color={colors.primaryButton} /></Pressable></View>
-    <Text style={s.small}>Join local groups, listen in, and meet people through shared conversations.</Text>
+    <View style={referenceScreenStyles.connectTopbar}><Pressable accessibilityRole="button" accessibilityLabel="Back to Home" onPress={() => setScreen("home")} style={referenceScreenStyles.connectTopAction}><Ionicons name="chevron-back" size={23} color={colors.primaryButton} /></Pressable><View style={referenceScreenStyles.connectTopLogo}><UOkayLogo width={94} height={42} /></View>{selectedRoomCategory === "RADIO" ? <View style={referenceScreenStyles.groupAddButtonDisabled}><Ionicons name="mic-outline" size={19} color={colors.textMuted} /></View> : <Pressable accessibilityRole="button" accessibilityLabel={selectedRoomCategory === "FLIRT_LOUNGE_18_PLUS" ? "Create an 18 plus Flirt Room" : "Create a live room"} onPress={() => setRoomCreateOpen(value => !value)} style={referenceScreenStyles.groupAddButton}><Ionicons name={roomCreateOpen ? "close" : "add"} size={22} color={colors.white} /></Pressable>}</View>
+    <View style={[referenceScreenStyles.groupHero, selectedRoomCategory === "RADIO" && referenceScreenStyles.radioHero]}><View style={referenceScreenStyles.groupHeroCopy}><Text style={referenceScreenStyles.groupHeroTitle}>{selectedRoomTitle}</Text><Text style={referenceScreenStyles.groupHeroSubtitle}>{selectedRoomSubtitle}</Text></View><View style={referenceScreenStyles.groupHeroMic}><Ionicons name={selectedRoomCategory === "RADIO" ? "radio" : selectedRoomCategory === "FLIRT_LOUNGE_18_PLUS" ? "heart" : "headset"} size={28} color={colors.white} /></View></View>
+    <View style={referenceScreenStyles.groupSectionTitle}><View><Text style={s.sectionTitle}>{selectedRoomCategory === "RADIO" ? "Live Audio Room" : selectedRoomCategory === "FLIRT_LOUNGE_18_PLUS" ? "Flirt Room" : "Group Rooms"}</Text><Text style={s.small}>{selectedRoomCategory === "RADIO" ? `${liveGroupRooms.length} verified live host${liveGroupRooms.length === 1 ? "" : "s"}` : `${liveGroupRooms.length} live room${liveGroupRooms.length === 1 ? "" : "s"}`}</Text></View><Pressable accessibilityRole="button" accessibilityLabel="Refresh live rooms" onPress={() => void refreshRooms()} style={s.iconButton}><Ionicons name="refresh-outline" size={19} color={colors.primaryButton} /></Pressable></View>
+    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={referenceScreenStyles.groupFilters}>{(["CONNECT_ROOMS", "RADIO", "FLIRT_LOUNGE_18_PLUS"] as const).map(category => { const selected = selectedRoomCategory === category; const label = category === "CONNECT_ROOMS" ? "Connect Rooms" : category === "RADIO" ? "Live Audio" : "Flirt Room · 18+"; return <Pressable key={category} accessibilityRole="radio" accessibilityLabel={label} accessibilityState={{ checked: selected }} onPress={() => chooseRoomCategory(category)} style={[s.discoveryFilterChip, selected && s.discoveryFilterSelected]}><Text style={[s.discoveryFilterText, selected && s.discoveryFilterTextSelected]}>{label}</Text></Pressable>; })}</ScrollView>
+    <Text style={s.small}>Real room and listener activity comes from the authenticated room and RTC services. No demo profiles or live counts are inserted.</Text>
     <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={referenceScreenStyles.groupFilters}>{["all", ...CONVERSATION_LANGUAGE_OPTIONS].map(language => { const selected = selectedRoomLanguageFilter === language; const label = language === "all" ? "All" : language; return <Pressable key={language} accessibilityRole="radio" accessibilityLabel={language === "all" ? "All languages" : language} accessibilityState={{ checked: selected }} onPress={() => chooseRoomLanguage(language)} style={[s.discoveryFilterChip, selected && s.discoveryFilterSelected]}><Text style={[s.discoveryFilterText, selected && s.discoveryFilterTextSelected]}>{label}</Text></Pressable>; })}</ScrollView>
-    {roomCreateOpen ? <Card style={referenceScreenStyles.groupCreateCard}><View style={s.rowBetween}><Text style={s.sectionTitle}>Start a room</Text><Pressable accessibilityRole="button" accessibilityLabel="Close create room" onPress={() => setRoomCreateOpen(false)}><Ionicons name="close" size={20} color={colors.textMuted} /></Pressable></View><Text style={s.small}>Your room uses the current local media configuration.</Text><Field label="Room title" value={roomTitle} onChangeText={setRoomTitle} placeholder="What would you like to talk about?" autoCapitalize="sentences" /><Field label="Language" value={roomLanguage} onChangeText={setRoomLanguage} placeholder="English" autoCapitalize="words" /><Button label="Create room" icon="add-circle-outline" loading={roomActionBusy} onPress={() => void createRoom()} /></Card> : null}
+    {roomCreateOpen ? <Card style={referenceScreenStyles.groupCreateCard}><View style={s.rowBetween}><Text style={s.sectionTitle}>{selectedRoomCategory === "FLIRT_LOUNGE_18_PLUS" ? "Start an 18+ room" : "Start a Connect Room"}</Text><Pressable accessibilityRole="button" accessibilityLabel="Close create room" onPress={() => setRoomCreateOpen(false)}><Ionicons name="close" size={20} color={colors.textMuted} /></Pressable></View><Text style={s.small}>{selectedRoomCategory === "FLIRT_LOUNGE_18_PLUS" ? "Age and opt-in are checked by the API. This room is audio-first; video is unavailable." : "Live media starts only after public RTC readiness is verified."}</Text><Field label="Room title" value={roomTitle} onChangeText={setRoomTitle} placeholder="What would you like to talk about?" autoCapitalize="sentences" /><Field label="Language" value={roomLanguage} onChangeText={setRoomLanguage} placeholder="English" autoCapitalize="words" /><Button label={selectedRoomCategory === "FLIRT_LOUNGE_18_PLUS" ? "Create 18+ Flirt Room" : "Create room"} icon="add-circle-outline" loading={roomActionBusy} onPress={() => void createRoom()} /></Card> : null}
     {roomsError ? <Notice text={roomsError} error /> : null}
     {roomsLoading && liveGroupRooms.length === 0 ? <Loading label="Finding live rooms…" /> : null}
     {roomsError && liveGroupRooms.length === 0 && !roomsLoading ? <Empty icon="cloud-offline-outline" title="Rooms unavailable" body={roomsError} action="Try again" onPress={() => void refreshRooms()} /> : null}
-    {!roomsLoading && !roomsError && liveGroupRooms.length === 0 ? <View style={referenceScreenStyles.groupEmpty}><View style={referenceScreenStyles.groupEmptyIcon}><Ionicons name="musical-notes-outline" size={26} color={colors.primaryButton} /></View><Text style={s.sectionTitle}>No live rooms right now</Text><Text style={s.bodyCentered}>Rooms appear here when someone starts hosting. You can start one with the plus button.</Text><Button label="Create a room" icon="add" onPress={() => setRoomCreateOpen(true)} /></View> : null}
+    {!roomsLoading && !roomsError && liveGroupRooms.length === 0 ? <View style={referenceScreenStyles.groupEmpty}><View style={referenceScreenStyles.groupEmptyIcon}><Ionicons name={selectedRoomCategory === "RADIO" ? "radio-outline" : selectedRoomCategory === "FLIRT_LOUNGE_18_PLUS" ? "heart-outline" : "musical-notes-outline"} size={26} color={colors.primaryButton} /></View><Text style={s.sectionTitle}>{selectedRoomCategory === "RADIO" ? "No verified RJ audio is live" : selectedRoomCategory === "FLIRT_LOUNGE_18_PLUS" ? "No Flirt Rooms are live" : "No live rooms right now"}</Text><Text style={s.bodyCentered}>{selectedRoomCategory === "RADIO" ? "Only approved hosts with a connected microphone appear here. Public LiveKit audio is unavailable until DNS and TURN connectivity are verified." : selectedRoomCategory === "FLIRT_LOUNGE_18_PLUS" ? "Rooms appear here only after an adult account opts in and a host microphone is connected." : "Rooms appear here when someone starts hosting. You can start a Connect Room with the plus button."}</Text>{selectedRoomCategory === "RADIO" ? null : <Button label={selectedRoomCategory === "FLIRT_LOUNGE_18_PLUS" ? "Create an 18+ Flirt Room" : "Create a room"} icon="add" onPress={() => setRoomCreateOpen(true)} />}</View> : null}
     {liveGroupRooms.map((room, index) => {
       const people = [...new Map([room.host, ...room.speakers.map(speaker => speaker.user)].map(person => [person.id, person])).values()].slice(0, 4);
       return <Pressable key={room.id} accessibilityRole="button" accessibilityLabel={`Open room ${room.title}, hosted by ${room.host.nickname}, ${room.speakers.length} speakers and ${room.listenerCount} listeners`} onPress={() => void openRoom(room)} style={referenceScreenStyles.groupRoomCard}>
         <View style={[referenceScreenStyles.groupRoomArtwork, { backgroundColor: index % 2 === 0 ? colors.pinkSurface : colors.blueSurface }]}><View style={referenceScreenStyles.groupRoomArtworkIcon}><Ionicons name={index % 2 === 0 ? "mic" : "heart"} size={25} color={colors.primaryButton} /></View></View>
         <View style={referenceScreenStyles.groupRoomContent}><View style={referenceScreenStyles.groupRoomHead}><View style={{ flex: 1 }}><Text numberOfLines={1} style={s.profileName}>{room.title}</Text><Text style={referenceScreenStyles.groupRoomLanguage}>{room.language}</Text></View><Text style={referenceScreenStyles.groupLiveBadge}>LIVE</Text></View>
-          <Text style={referenceScreenStyles.groupRoomMeta}>{room.listenerCount} listening · {room.speakers.length} speakers · hosted by {room.host.nickname}</Text>
-          <View style={referenceScreenStyles.groupRoomFooter}><View style={referenceScreenStyles.groupRoomAvatars}>{people.map(person => <ProfileAvatar key={person.id} imageUri={person.avatarUrl} fallbackImageUri={person.defaultAvatar?.assetKey} displayName={person.nickname} gender={person.gender} size={27} />)}</View><Text style={referenceScreenStyles.groupProvider}>{room.provider === "LIVEKIT_LOCAL" ? "Live audio" : "Local simulation"}</Text><View style={referenceScreenStyles.groupJoin}><Text style={referenceScreenStyles.groupJoinText}>Join Room</Text></View></View>
+          <Text style={referenceScreenStyles.groupRoomMeta}>{room.category === "RADIO" ? `${room.listenerCount} connected listeners · hosted by ${room.host.nickname}` : `${room.listenerCount} members · ${room.speakers.length} speakers · hosted by ${room.host.nickname}`}</Text>
+          <View style={referenceScreenStyles.groupRoomFooter}><View style={referenceScreenStyles.groupRoomAvatars}>{people.map(person => <ProfileAvatar key={person.id} imageUri={person.avatarUrl} fallbackImageUri={person.defaultAvatar?.assetKey} displayName={person.nickname} gender={person.gender} size={27} />)}</View><Text style={referenceScreenStyles.groupProvider}>{room.category === "RADIO" ? "Free live audio · no gifts" : room.provider === "LIVEKIT_LOCAL" ? "Live audio" : "Audio unavailable"}</Text><View style={referenceScreenStyles.groupJoin}><Text style={referenceScreenStyles.groupJoinText}>{room.category === "RADIO" ? "Listen" : room.provider === "LIVEKIT_LOCAL" ? "Join Room" : "Open Room"}</Text></View></View>
         </View>
       </Pressable>;
     })}
@@ -1828,10 +1857,10 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
           {activeRoom.provider === "LIVEKIT_LOCAL" && activeRoom.status === "LIVE" && me && session ? <LiveMediaRoom session={session} roomId={activeRoom.id} initialMode={activeRoomMediaMode} /> : activeRoom.provider === "LIVEKIT_LOCAL" && activeRoom.status === "LIVE" && !me ? <Notice text="Join as a listener to connect to this live room." /> : activeRoom.provider === "LOCAL_SIMULATION" && activeRoom.status === "LIVE" ? <Notice text="LOCAL SIMULATION · LiveKit is not configured for this room. No audio or video is transmitted." /> : activeRoom.status !== "LIVE" ? <Notice text="This room has ended. Live audio and video are disconnected." /> : null}
         </>;
       })()}
-      {session && activeRoom.category !== "CELEBRITY_LIVE" ? <RoomTriviaGame session={session} roomId={activeRoom.id} isHost={activeRoom.host.id === session.user.id} isMember={activeRoom.participants.some(participant => participant.user.id === session.user.id)} roomLive={activeRoom.status === "LIVE"} /> : null}
-      {session && activeRoom.category !== "CELEBRITY_LIVE" ? <RoomSpeakerRequests session={session} roomId={activeRoom.id} isHost={activeRoom.host.id === session.user.id} isListener={activeRoom.participants.some(participant => participant.user.id === session.user.id && participant.role === "LISTENER")} roomLive={activeRoom.status === "LIVE"} speakerCount={activeRoom.speakers.length} onRoomChange={() => void refreshRoom(activeRoom.id)} /> : null}
+      {session && activeRoom.category === "CONNECT_ROOMS" ? <RoomTriviaGame session={session} roomId={activeRoom.id} isHost={activeRoom.host.id === session.user.id} isMember={activeRoom.participants.some(participant => participant.user.id === session.user.id)} roomLive={activeRoom.status === "LIVE"} /> : null}
+      {session && activeRoom.category !== "CELEBRITY_LIVE" && activeRoom.category !== "RADIO" && activeRoom.category !== "FLIRT_LOUNGE_18_PLUS" ? <RoomSpeakerRequests session={session} roomId={activeRoom.id} isHost={activeRoom.host.id === session.user.id} isListener={activeRoom.participants.some(participant => participant.user.id === session.user.id && participant.role === "LISTENER")} roomLive={activeRoom.status === "LIVE"} speakerCount={activeRoom.speakers.length} onRoomChange={() => void refreshRoom(activeRoom.id)} /> : null}
       {session ? <RoomChat session={session} roomId={activeRoom.id} isMember={activeRoom.participants.some(participant => participant.user.id === session.user.id)} roomLive={activeRoom.status === "LIVE"} onReport={startReport} /> : null}
-      {session && activeRoom.category !== "CELEBRITY_LIVE" ? <RoomGifts session={session} roomId={activeRoom.id} participants={activeRoom.participants} isMember={activeRoom.participants.some(participant => participant.user.id === session.user.id)} roomLive={activeRoom.status === "LIVE"} /> : null}
+      {session && activeRoom.category !== "CELEBRITY_LIVE" && activeRoom.category !== "RADIO" && activeRoom.category !== "FLIRT_LOUNGE_18_PLUS" ? <RoomGifts session={session} roomId={activeRoom.id} participants={activeRoom.participants} isMember={activeRoom.participants.some(participant => participant.user.id === session.user.id)} roomLive={activeRoom.status === "LIVE"} /> : null}
       <Button label="Refresh room" icon="refresh-outline" variant="outline" loading={roomsLoading} onPress={() => void refreshRoom(activeRoom.id)} />
     </>}
   </ScrollView>;
@@ -2087,7 +2116,7 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
       else if (screen === "wallet") setScreen(walletReturnScreen);
       else closeProfileChild();
     }}
-  ><StatusBar style="dark" />{session && wide && tabBar ? <View style={s.wideShell}>{tabBar}<View style={s.wideContent}>{page}</View></View> : <View style={{ flex: 1 }}>{page}{!wide && tabBar}</View>}<LegalDocumentSheet visible={legalDocument !== null} document={legalDocument ?? "terms"} onClose={() => setLegalDocument(null)} /><Modal visible={randomSheetOpen} transparent animationType="slide" onRequestClose={() => setRandomSheetOpen(false)}><View style={s.sheetOverlay}><Pressable accessibilityRole="button" accessibilityLabel="Close call type selector" onPress={() => setRandomSheetOpen(false)} style={StyleSheet.absoluteFill} /><View accessibilityViewIsModal style={s.callTypeSheet}><View style={s.sheetHandle} /><Text style={s.sheetTitle}>Select call type</Text><Text style={s.sheetCopy}>Choose an enabled call type. Matching checks the other person’s availability.</Text>{randomCallModeChoices.map(({ mode, enabled }) => <Pressable key={mode} accessibilityRole="button" accessibilityState={{ disabled: !enabled }} accessibilityLabel={`${mode === "AUDIO" ? "Audio" : "Video"} call${enabled ? "" : ", disabled in call settings"}`} disabled={!enabled} onPress={() => { setRandomSheetOpen(false); void match(mode); }} style={[s.sheetCallAction, mode === "AUDIO" ? s.sheetAudio : s.sheetVideo, !enabled && s.sheetDisabled]}><Ionicons name={mode === "AUDIO" ? "call-outline" : "videocam-outline"} size={20} color={enabled ? colors.white : colors.textMuted} /><View style={s.sheetActionCopy}><Text style={enabled ? s.sheetActionText : s.sheetActionDisabledText}>Join {mode === "AUDIO" ? "Audio" : "Video"} Call</Text>{!enabled ? <Text style={s.sheetDisabledHint}>Turn on in Call Settings</Text> : null}</View></Pressable>)}{randomCallModes.length === 0 ? <View style={s.sheetUnavailable}><Text style={s.sheetCopy}>Calls are off in your preferences.</Text><Pressable accessibilityRole="button" onPress={() => { setRandomSheetOpen(false); openProfileRoute("callAvailability"); }} style={s.sheetCancel}><Text style={s.sheetCancelText}>Open Call Settings</Text></Pressable></View> : null}<Pressable accessibilityRole="button" onPress={() => setRandomSheetOpen(false)} style={s.sheetCancel}><Text style={s.sheetCancelText}>Cancel</Text></Pressable></View></View></Modal></SafeAreaView>}</SafeAreaProvider></LanguageProvider>;
+  ><StatusBar style="dark" />{session && wide && tabBar ? <View style={s.wideShell}>{tabBar}<View style={s.wideContent}>{page}</View></View> : <View style={{ flex: 1 }}>{page}{!wide && tabBar}</View>}<LegalDocumentSheet visible={legalDocument !== null} document={legalDocument ?? "terms"} onClose={() => setLegalDocument(null)} /><Modal visible={randomSheetOpen} transparent animationType="slide" onRequestClose={() => setRandomSheetOpen(false)}><View style={s.sheetOverlay}><Pressable accessibilityRole="button" accessibilityLabel="Close call type selector" onPress={() => setRandomSheetOpen(false)} style={StyleSheet.absoluteFill} /><View accessibilityViewIsModal style={s.callTypeSheet}><View style={s.sheetHandle} /><Text style={s.sheetTitle}>Select call type</Text><Text style={s.sheetCopy}>Choose an enabled call type. Matching uses current availability.</Text><Text accessibilityRole="text" style={s.sheetDisabledHint}>{randomPricing ? `Configured demo rates: Audio ${randomPricing.ratesPerMinute.AUDIO} and Video ${randomPricing.ratesPerMinute.VIDEO} UCoins/min.` : randomPricingError ? "Random Connect rates are unavailable." : "Loading Random Connect rates…"} Billing is disabled; no UCoins are charged.</Text>{randomCallModeChoices.map(({ mode, enabled }) => <Pressable key={mode} accessibilityRole="button" accessibilityState={{ disabled: !enabled }} accessibilityLabel={`${mode === "AUDIO" ? "Audio" : "Video"} call${enabled ? "" : ", disabled in call settings"}`} disabled={!enabled} onPress={() => { setRandomSheetOpen(false); void match(mode); }} style={[s.sheetCallAction, mode === "AUDIO" ? s.sheetAudio : s.sheetVideo, !enabled && s.sheetDisabled]}><Ionicons name={mode === "AUDIO" ? "call-outline" : "videocam-outline"} size={20} color={enabled ? colors.white : colors.textMuted} /><View style={s.sheetActionCopy}><Text style={enabled ? s.sheetActionText : s.sheetActionDisabledText}>Join {mode === "AUDIO" ? "Audio" : "Video"} Call</Text>{!enabled ? <Text style={s.sheetDisabledHint}>Turn on in Call Settings</Text> : null}</View></Pressable>)}{randomCallModes.length === 0 ? <View style={s.sheetUnavailable}><Text style={s.sheetCopy}>Calls are off in your preferences.</Text><Pressable accessibilityRole="button" onPress={() => { setRandomSheetOpen(false); openProfileRoute("callAvailability"); }} style={s.sheetCancel}><Text style={s.sheetCancelText}>Open Call Settings</Text></Pressable></View> : null}<Pressable accessibilityRole="button" onPress={() => setRandomSheetOpen(false)} style={s.sheetCancel}><Text style={s.sheetCancelText}>Cancel</Text></Pressable></View></View></Modal></SafeAreaView>}</SafeAreaProvider></LanguageProvider>;
 }
 
 function Loading({ label }: { label: string }) { return <View style={s.loading}><ActivityIndicator color={colors.primaryButton} /><Text style={s.small}>{label}</Text></View>; }
@@ -2149,6 +2178,7 @@ const homeRoomStyles = StyleSheet.create({
   carousel: { alignItems: "flex-start", gap: 10, paddingVertical: 2, paddingRight: 4 },
   card: { width: 120, height: 164, overflow: "hidden", borderRadius: 18, backgroundColor: colors.white, borderWidth: 1, borderColor: colors.border },
   artwork: { width: "100%", height: 105 },
+  artworkFallback: { alignItems: "center", justifyContent: "center" },
   titlePanel: { flex: 1, alignItems: "center", justifyContent: "center", paddingHorizontal: 6, paddingVertical: 5 },
   title: { width: "100%", color: colors.textPrimary, fontSize: 14, lineHeight: 17, fontWeight: "800", textAlign: "center" },
 });
@@ -2206,7 +2236,9 @@ const referenceScreenStyles = StyleSheet.create({
   connectTopLogo: { flex: 1, alignItems: "center", justifyContent: "center" },
   groupPage: { flexGrow: 1, paddingHorizontal: 16, paddingTop: 8, paddingBottom: 24, gap: 12 },
   groupAddButton: { width: 38, height: 38, alignItems: "center", justifyContent: "center", borderRadius: 14, backgroundColor: colors.primaryButton },
+  groupAddButtonDisabled: { width: 38, height: 38, alignItems: "center", justifyContent: "center", borderRadius: 14, backgroundColor: colors.pinkSurfaceSoft, borderWidth: 1, borderColor: colors.border },
   groupHero: { minHeight: 98, flexDirection: "row", alignItems: "center", gap: 14, padding: 16, borderRadius: 20, backgroundColor: colors.accent },
+  radioHero: { backgroundColor: colors.secondary },
   groupHeroCopy: { flex: 1, gap: 5 },
   groupHeroTitle: { color: colors.white, fontSize: 18, lineHeight: 23, fontWeight: "900" },
   groupHeroSubtitle: { color: colors.white, fontSize: 11, lineHeight: 15, opacity: 0.92 },

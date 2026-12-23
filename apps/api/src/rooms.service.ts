@@ -26,17 +26,19 @@ export class RoomsService {
 
   async getMediaToken(userId: string, roomId: string): Promise<{ serverUrl: string; participantToken: string; canPublishAudio: boolean; canPublishVideo: boolean; isCreatorHost: boolean }> {
     await this.assertActiveUser(userId);
-    if (configuration.rtcProvider !== "livekit-local" || !configuration.livekitUrl || !configuration.livekitApiKey || !configuration.livekitApiSecret) {
-      throw new ServiceUnavailableException({ code: "ROOM_MEDIA_UNAVAILABLE", message: "Live room audio is not configured in this environment." });
-    }
+    if (!this.liveKitRoomService()) throw new ServiceUnavailableException({ code: "ROOM_MEDIA_UNAVAILABLE", message: "Public room audio is unavailable until LiveKit DNS and TURN connectivity have been verified." });
+    const serverUrl = configuration.livekitUrl;
+    if (!serverUrl) throw new ServiceUnavailableException({ code: "ROOM_MEDIA_UNAVAILABLE", message: "Public room media is unavailable." });
     const room = await this.findRoom(roomId);
     this.assertLive(room);
+    if (room.category === "FLIRT_LOUNGE_18_PLUS") await this.assertFlirtAdult(userId);
     const participant = room.participants.find((item) => item.userId === userId && item.user.status === "ACTIVE");
     if (!participant) throw new ForbiddenException({ code: "ROOM_MEMBERSHIP_REQUIRED", message: "Join this live room before connecting to audio." });
     await this.assertNoBlockBetween(userId, room.participants.map((item) => item.userId));
 
     const isCreatorHost = room.category === "CELEBRITY_LIVE" && participant.role === "HOST" && await this.isApprovedCreator(userId);
     if (room.category === "CELEBRITY_LIVE" && participant.role === "HOST" && !isCreatorHost) throw new ForbiddenException({ code: "CREATOR_APPROVAL_REQUIRED", message: "Only an approved creator can publish in this live room." });
+    if (room.category === "RADIO" && participant.role === "HOST" && !(await this.isApprovedCreator(userId))) throw new ForbiddenException({ code: "RADIO_HOST_APPROVAL_REQUIRED", message: "Only an approved live host can publish in an RJ audio room." });
     const canPublishAudio = isCreatorHost || (room.category !== "CELEBRITY_LIVE" && (participant.role === "HOST" || participant.role === "SPEAKER"));
     const canPublishVideo = isCreatorHost && room.mediaMode === "VIDEO";
     const token = new AccessToken(configuration.livekitApiKey, configuration.livekitApiSecret, {
@@ -52,7 +54,7 @@ export class RoomsService {
       canPublishData: false,
       canSubscribe: true,
     });
-    return { serverUrl: configuration.livekitUrl, participantToken: await token.toJwt(), canPublishAudio, canPublishVideo, isCreatorHost };
+    return { serverUrl, participantToken: await token.toJwt(), canPublishAudio, canPublishVideo, isCreatorHost };
   }
 
   async getCreatorLiveMediaSnapshot(roomId: string, hostUserId: string): Promise<CreatorLiveMediaSnapshot | null> {
@@ -66,6 +68,22 @@ export class RoomsService {
     const service = this.liveKitRoomService();
     if (!service || rooms.length === 0) return new Map();
     return this.loadCreatorLiveMediaSnapshots(rooms, service);
+  }
+
+  private async getAudioRoomListenerCount(room: RoomRecord): Promise<number | null> {
+    const service = this.liveKitRoomService();
+    if (!service) return null;
+    try {
+      const [liveRoom] = await service.listRooms([room.id]);
+      if (!liveRoom) return null;
+      const participants = await service.listParticipants(room.id);
+      const host = participants.find((participant) => participant.identity === room.hostUserId);
+      if (!host?.tracks.some((track) => track.source === TrackSource.MICROPHONE)) return null;
+      const speakerIds = new Set(room.participants.filter((participant) => participant.role === "HOST" || participant.role === "SPEAKER").map((participant) => participant.userId));
+      return participants.filter((participant) => !speakerIds.has(participant.identity)).length;
+    } catch {
+      return null;
+    }
   }
 
   private async loadCreatorLiveMediaSnapshots(rooms: Array<{ roomId: string; hostUserId: string }>, service: RoomServiceClient): Promise<Map<string, CreatorLiveMediaSnapshot>> {
@@ -89,6 +107,7 @@ export class RoomsService {
 
   async list(viewerId: string, language?: string, category?: RoomCategory): Promise<LiveRoomSummary[]> {
     await this.assertActiveUser(viewerId);
+    if (category === "FLIRT_LOUNGE_18_PLUS") await this.assertFlirtAdult(viewerId);
     const rooms = await this.prisma.liveRoom.findMany({
       where: {
         status: "LIVE",
@@ -104,23 +123,27 @@ export class RoomsService {
     const visible: LiveRoomSummary[] = [];
     for (const room of rooms) {
       const media = room.category === "CELEBRITY_LIVE" ? creatorMedia.get(room.id) : null;
-      if (room.category === "CELEBRITY_LIVE" && !media) continue;
+      const audioListenerCount = room.category === "RADIO" || room.category === "FLIRT_LOUNGE_18_PLUS" ? await this.getAudioRoomListenerCount(room) : null;
+      if ((room.category === "CELEBRITY_LIVE" && !media) || ((room.category === "RADIO" || room.category === "FLIRT_LOUNGE_18_PLUS") && audioListenerCount === null)) continue;
       const ids = [...new Set([room.hostUserId, ...room.participants.map((p) => p.userId)])].filter((id) => id !== viewerId);
       if (await this.hasBlockBetween(viewerId, ids)) continue;
       const summary = this.toSummary(room);
-      visible.push(media ? { ...summary, listenerCount: media.viewerCount, viewerCount: media.viewerCount, mediaMode: media.mediaMode } : summary);
+      visible.push(media ? { ...summary, listenerCount: media.viewerCount, viewerCount: media.viewerCount, mediaMode: media.mediaMode } : audioListenerCount !== null ? { ...summary, listenerCount: audioListenerCount, provider: "LIVEKIT_LOCAL" } : summary);
     }
     return visible;
   }
 
-  async create(userId: string, input: { title: string; language: string; category?: RoomCategory; mediaMode?: CallMode }): Promise<LiveRoomDetail> {
+  async create(userId: string, input: { title: string; language: string; category?: RoomCategory; mediaMode?: CallMode; adultFlirtConsent?: boolean }): Promise<LiveRoomDetail> {
     await this.assertActiveUser(userId);
     const category = input.category ?? "CONNECT_ROOMS";
+    if (category === "FLIRT_LOUNGE_18_PLUS") await this.assertFlirtConsent(userId, input.adultFlirtConsent);
     if (category === "CELEBRITY_LIVE") {
       if (!(await this.isApprovedCreator(userId))) throw new ForbiddenException({ code: "CREATOR_APPROVAL_REQUIRED", message: "Only an approved creator can start a live broadcast." });
-      const mediaService = this.liveKitRoomService();
-      if (!mediaService) throw new ServiceUnavailableException({ code: "CREATOR_LIVE_UNAVAILABLE", message: "Creator live audio and video require the configured local LiveKit service." });
     }
+    if (category === "RADIO" && !(await this.isApprovedCreator(userId))) throw new ForbiddenException({ code: "RADIO_HOST_APPROVAL_REQUIRED", message: "Only an approved live host can start an RJ audio room." });
+    const needsPublicMedia = category === "CELEBRITY_LIVE" || category === "RADIO" || category === "FLIRT_LOUNGE_18_PLUS";
+    const mediaService = this.liveKitRoomService();
+    if (needsPublicMedia && !mediaService) throw new ServiceUnavailableException({ code: "ROOM_MEDIA_UNAVAILABLE", message: "Public live audio is unavailable until LiveKit DNS and TURN connectivity have been verified." });
     const room = await this.prisma.$transaction(async (tx) => {
       const created = await tx.liveRoom.create({ data: {
         hostUserId: userId,
@@ -132,13 +155,13 @@ export class RoomsService {
       await tx.roomParticipant.create({ data: { roomId: created.id, userId, role: "HOST" } });
       return tx.liveRoom.findUniqueOrThrow({ where: { id: created.id }, include: includeRoom });
     });
-    if (category === "CELEBRITY_LIVE") {
+    if (needsPublicMedia) {
       try {
-        await this.liveKitRoomService()!.createRoom({ name: room.id, metadata: JSON.stringify({ category, mediaMode: input.mediaMode ?? "AUDIO" }) });
+        await mediaService!.createRoom({ name: room.id, metadata: JSON.stringify({ category, mediaMode: input.mediaMode ?? "AUDIO" }) });
       } catch {
         await this.prisma.liveRoom.updateMany({ where: { id: room.id, status: "LIVE" }, data: { status: "ENDED", endedAt: new Date() } });
         await this.prisma.roomParticipant.updateMany({ where: { roomId: room.id, leftAt: null }, data: { leftAt: new Date() } });
-        throw new ServiceUnavailableException({ code: "CREATOR_LIVE_UNAVAILABLE", message: "The local LiveKit room could not be started. Check the local media service and try again." });
+        throw new ServiceUnavailableException({ code: "ROOM_MEDIA_UNAVAILABLE", message: "LiveKit could not start this room. No live media is available." });
       }
     }
     return this.toDetail(room);
@@ -147,9 +170,13 @@ export class RoomsService {
   async get(viewerId: string, roomId: string): Promise<LiveRoomDetail> {
     await this.assertActiveUser(viewerId);
     let room = await this.findRoom(roomId);
+    if (room.category === "FLIRT_LOUNGE_18_PLUS") await this.assertFlirtAdult(viewerId);
     await this.assertNoBlockBetween(viewerId, [...new Set([room.hostUserId, ...room.participants.map((p) => p.userId)])]);
-    if (room.category !== "CELEBRITY_LIVE" || room.status !== "LIVE") return this.toDetail(room);
-    const media = await this.getCreatorLiveMediaSnapshot(room.id, room.hostUserId);
+    if (!isMediaRoomCategory(room.category) || room.status !== "LIVE") return this.toDetail(room);
+    const creatorMedia = room.category === "CELEBRITY_LIVE" ? await this.getCreatorLiveMediaSnapshot(room.id, room.hostUserId) : null;
+    const audioListenerCount = room.category === "RADIO" || room.category === "FLIRT_LOUNGE_18_PLUS" ? await this.getAudioRoomListenerCount(room) : null;
+    if (room.category !== "CELEBRITY_LIVE" && audioListenerCount !== null) return { ...this.toDetail(room), listenerCount: audioListenerCount, provider: "LIVEKIT_LOCAL" };
+    const media = creatorMedia;
     if (!media) {
       if (Date.now() - room.createdAt.getTime() <= CREATOR_LIVE_STARTUP_GRACE_MS) {
         return { ...this.toDetail(room), listenerCount: 0, viewerCount: 0 };
@@ -165,9 +192,10 @@ export class RoomsService {
     return Date.now() - createdAt.getTime() <= CREATOR_LIVE_STARTUP_GRACE_MS;
   }
 
-  async join(userId: string, roomId: string): Promise<LiveRoomDetail> {
+  async join(userId: string, roomId: string, adultFlirtConsent?: boolean): Promise<LiveRoomDetail> {
     await this.assertActiveUser(userId);
     const room = await this.findRoom(roomId);
+    if (room.category === "FLIRT_LOUNGE_18_PLUS") await this.assertFlirtConsent(userId, adultFlirtConsent);
     this.assertLive(room);
     await this.assertNoBlockBetween(userId, [...new Set([room.hostUserId, ...room.participants.map((p) => p.userId)])]);
     const existing = await this.prisma.roomParticipant.findUnique({ where: { roomId_userId: { roomId, userId } } });
@@ -318,7 +346,7 @@ export class RoomsService {
 
   private async closeRoom(roomId: string): Promise<void> {
     const room = await this.prisma.liveRoom.findUnique({ where: { id: roomId }, select: { category: true } });
-    const mediaService = room?.category === "CELEBRITY_LIVE" ? this.liveKitRoomService() : null;
+    const mediaService = room && isMediaRoomCategory(room.category) ? this.liveKitRoomService() : null;
     if (mediaService) {
       const [liveRoom] = await mediaService.listRooms([roomId]);
       if (liveRoom) await mediaService.deleteRoom(roomId);
@@ -343,6 +371,16 @@ export class RoomsService {
     if (!user) throw new ForbiddenException({ code: "ACCOUNT_UNAVAILABLE", message: "An active account is required for this room action." });
   }
 
+  private async assertFlirtAdult(userId: string): Promise<void> {
+    const account = await this.prisma.user.findUnique({ where: { id: userId }, select: { dateOfBirth: true } });
+    if (!account?.dateOfBirth || calculateAge(account.dateOfBirth) < 18) throw new ForbiddenException({ code: "FLIRT_ROOM_ADULT_REQUIRED", message: "Flirt Room is available only to accounts whose date of birth shows they are 18 or older." });
+  }
+
+  private async assertFlirtConsent(userId: string, consent?: boolean): Promise<void> {
+    if (consent !== true) throw new ForbiddenException({ code: "FLIRT_ROOM_CONSENT_REQUIRED", message: "Confirm the 18+ Flirt Room opt-in before continuing." });
+    await this.assertFlirtAdult(userId);
+  }
+
   private async isApprovedCreator(userId: string): Promise<boolean> {
     const application = await this.prisma.creatorApplication.findUnique({ where: { userId }, select: { status: true, user: { select: { status: true, dateOfBirth: true } } } });
     const birthDate = application?.user.dateOfBirth;
@@ -351,7 +389,7 @@ export class RoomsService {
   }
 
   private liveKitRoomService(): RoomServiceClient | null {
-    if (configuration.rtcProvider !== "livekit-local" || !configuration.livekitUrl || !configuration.livekitApiKey || !configuration.livekitApiSecret) return null;
+    if (!configuration.livekitPublicMediaReady || configuration.rtcProvider !== "livekit-local" || !configuration.livekitUrl || !configuration.livekitApiKey || !configuration.livekitApiSecret) return null;
     const httpUrl = configuration.livekitUrl.replace(/^wss:/i, "https:").replace(/^ws:/i, "http:");
     return new RoomServiceClient(httpUrl, configuration.livekitApiKey, configuration.livekitApiSecret);
   }
@@ -378,7 +416,7 @@ export class RoomsService {
     const participants = room.participants.filter((p) => p.user.status === "ACTIVE");
     const speakers = participants.filter((p) => p.role === "HOST" || p.role === "SPEAKER").map((p) => this.toParticipant(p));
     const listeners = participants.filter((p) => p.role === "LISTENER").length;
-    return { id: room.id, title: room.title, language: room.language, category: room.category, status: room.status, provider: configuration.rtcProvider === "livekit-local" ? "LIVEKIT_LOCAL" : "LOCAL_SIMULATION", host: toUserProfile(room.host), speakers, listenerCount: listeners, createdAt: room.createdAt.toISOString() };
+    return { id: room.id, title: room.title, language: room.language, category: room.category, status: room.status, provider: configuration.livekitPublicMediaReady && configuration.rtcProvider === "livekit-local" ? "LIVEKIT_LOCAL" : "LOCAL_SIMULATION", host: toUserProfile(room.host), speakers, listenerCount: listeners, createdAt: room.createdAt.toISOString() };
   }
 
   private toDetail(room: RoomRecord): LiveRoomDetail {
@@ -392,6 +430,10 @@ export class RoomsService {
   private toSpeakerRequest(request: SpeakerRequestRecord): SpeakerRequestView {
     return { id: request.id, roomId: request.roomId, requester: toUserProfile(request.requester), status: request.status, createdAt: request.createdAt.toISOString(), updatedAt: request.updatedAt.toISOString() };
   }
+}
+
+function isMediaRoomCategory(category: RoomCategory): boolean {
+  return category === "CELEBRITY_LIVE" || category === "RADIO" || category === "FLIRT_LOUNGE_18_PLUS";
 }
 
 function isSerializationError(error: unknown): boolean {

@@ -38,6 +38,7 @@ export const configuration = {
   livekitUrl: process.env.LIVEKIT_URL?.trim(),
   livekitApiKey: process.env.LIVEKIT_API_KEY?.trim(),
   livekitApiSecret: process.env.LIVEKIT_API_SECRET,
+  livekitPublicMediaReady: process.env.LIVEKIT_PUBLIC_MEDIA_READY?.trim().toLowerCase() === "true",
 };
 
 export function assertDevelopmentOnlyConfiguration(): void {

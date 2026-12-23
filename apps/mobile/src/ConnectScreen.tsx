@@ -5,7 +5,7 @@ import { ActivityIndicator, FlatList, Pressable, StyleSheet, View, useWindowDime
 import { ProfileAvatar } from "./ProfileAvatar";
 import { LocalizedText as Text } from "./localization";
 import { UOkayLogo } from "./UOkayLogo";
-import { canStartProfileCall, connectColumnCount, connectProfileLocation, connectProfilePhotoSize, prioritizeAvailableProfiles } from "./connect-profile-state";
+import { canStartProfileCall, connectColumnCount, connectProfileLocation, connectProfilePhotoSize, connectProfileStatus, prioritizeAvailableProfiles } from "./connect-profile-state";
 import { colors, radius, shadows } from "./theme";
 
 export type ConnectScreenProps = {
@@ -35,8 +35,6 @@ export type ConnectScreenProps = {
 };
 
 const online = (profile: UserProfile) => profile.presence === "AVAILABLE" && profile.online;
-const busy = (profile: UserProfile) => profile.presence === "BUSY";
-
 const ProfileCard = memo(function ProfileCard({
   profile,
   favourite,
@@ -56,7 +54,8 @@ const ProfileCard = memo(function ProfileCard({
   const portrait = connectProfilePhotoSize(screenWidth, screenHeight);
   const locationName = connectProfileLocation(profile.showLocation, profile.locationName);
   const isOnline = online(profile);
-  const isBusy = busy(profile);
+  const statusText = connectProfileStatus(profile);
+  const statusColor = isOnline ? colors.success : colors.textMuted;
   const callEnabled = isOnline && profile.presence === "AVAILABLE";
   const callButton = (mode: CallMode) => {
     const enabled = callEnabled && canStartProfileCall(profile, mode);
@@ -79,31 +78,20 @@ const ProfileCard = memo(function ProfileCard({
       <Pressable accessibilityRole="button" accessibilityLabel={`View ${profile.nickname}'s profile`} onPress={onOpen} style={StyleSheet.absoluteFill}>
         <ProfileAvatar imageUri={profile.avatarUrl} fallbackImageUri={profile.defaultAvatar?.assetKey} displayName={profile.nickname} gender={profile.gender} variant="portrait" width={portrait.width} height={portrait.height} borderRadius={0} />
       </Pressable>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={onFavourite ? `${favourite ? "Remove" : "Add"} ${profile.nickname} ${favourite ? "from" : "to"} favourites` : "Favourites unavailable"}
-        accessibilityState={{ disabled: !onFavourite }}
-        disabled={!onFavourite}
-        onPress={onFavourite}
-        style={styles.favouriteButton}
-      >
-        <Ionicons name={favourite ? "heart" : "heart-outline"} size={21} color={colors.primary} />
-      </Pressable>
     </View>
     <View style={styles.cardBody}>
-      <Pressable accessibilityRole="button" accessibilityLabel={`Open ${profile.nickname}'s profile`} onPress={onOpen} style={styles.identity}>
-        <View style={styles.nameLine}>
+      <View style={styles.nameLine}>
+        <Pressable accessibilityRole="button" accessibilityLabel={`Open ${profile.nickname}'s profile`} onPress={onOpen} style={styles.namePress}>
           <Text numberOfLines={1} style={styles.name}>{profile.nickname}</Text>
-          {isOnline ? <View accessibilityRole="text" accessibilityLabel="Online" style={styles.onlineStatus}><View style={styles.onlineDot} /><Text style={styles.onlineText}>Online</Text></View> : null}
-        </View>
-        {locationName ? <View style={styles.metaLine}><Ionicons name="location-outline" size={15} color={colors.textMuted} /><Text numberOfLines={1} style={styles.meta}>{locationName}</Text></View> : null}
-      </Pressable>
+        </Pressable>
+        <View accessibilityRole="text" accessibilityLabel={statusText} style={styles.onlineStatus}><View style={[styles.onlineDot, { backgroundColor: statusColor }]} /><Text numberOfLines={1} style={[styles.onlineText, { color: statusColor }]}>{statusText}</Text></View>
+        <Pressable accessibilityRole="button" accessibilityLabel={onFavourite ? `${favourite ? "Remove" : "Add"} ${profile.nickname} ${favourite ? "from" : "to"} favourites` : "Favourites unavailable"} accessibilityState={{ disabled: !onFavourite }} disabled={!onFavourite} onPress={onFavourite} style={styles.favouriteButton}>
+          <Ionicons name={favourite ? "heart" : "heart-outline"} size={20} color={colors.primary} />
+        </Pressable>
+      </View>
+      {locationName ? <Pressable accessibilityRole="button" accessibilityLabel={`Open ${profile.nickname}'s profile`} onPress={onOpen} style={styles.metaLine}><Ionicons name="location-outline" size={15} color={colors.textMuted} /><Text numberOfLines={1} style={styles.meta}>{locationName}</Text></Pressable> : null}
       {profile.languages.length ? <View style={styles.metaLine}><Ionicons name="globe-outline" size={15} color={colors.textMuted} /><Text numberOfLines={1} style={styles.meta}>{profile.languages.join(" · ")}</Text></View> : null}
       {profile.interests.length ? <View style={styles.interests}>{profile.interests.slice(0, 2).map(interest => <View key={interest} style={styles.interestChip}><Text numberOfLines={1} style={styles.interestText}>{interest}</Text></View>)}</View> : null}
-      {!isOnline ? <View style={[styles.availability, isBusy ? styles.busySurface : styles.offlineSurface]}>
-        <View style={[styles.availabilityDot, { backgroundColor: isBusy ? colors.warning : colors.offlineStatus }]} />
-        <Text style={[styles.availabilityText, isBusy && styles.busyText]}>{isBusy ? "Currently on a call" : "Offline"}</Text>
-      </View> : null}
       <View style={styles.callRow}>{callButton("AUDIO")}{callButton("VIDEO")}</View>
     </View>
   </View>;
@@ -213,25 +201,19 @@ const styles = StyleSheet.create({
   refresh: { width: 40, height: 40, alignItems: "center", justifyContent: "center", borderRadius: 14, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white },
   card: { flex: 1, minWidth: 0, overflow: "hidden", flexDirection: "row", alignItems: "stretch", borderRadius: radius.card, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white, ...shadows.card },
   photoFrame: { flexShrink: 0, overflow: "hidden", backgroundColor: colors.pinkSurface },
-  favouriteButton: { position: "absolute", top: 7, right: 7, width: 44, height: 44, alignItems: "center", justifyContent: "center", borderRadius: 22, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white },
+  favouriteButton: { flexShrink: 0, width: 44, height: 44, alignItems: "center", justifyContent: "center", borderRadius: 22, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.pinkSurface },
   cardBody: { flex: 1, minWidth: 0, justifyContent: "center", gap: 5, paddingHorizontal: 10, paddingVertical: 8 },
-  identity: { minWidth: 0, gap: 3 },
-  nameLine: { minHeight: 26, flexDirection: "row", alignItems: "center", gap: 6 },
+  nameLine: { minHeight: 44, flexDirection: "row", alignItems: "center", gap: 6 },
+  namePress: { flex: 1, minWidth: 24, justifyContent: "center" },
   name: { flexShrink: 1, color: colors.textPrimary, fontSize: 17, fontWeight: "800" },
   onlineStatus: { flexDirection: "row", alignItems: "center", gap: 5 },
   onlineDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: colors.success },
-  onlineText: { color: colors.success, fontSize: 11, fontWeight: "700" },
+  onlineText: { color: colors.success, fontSize: 10, fontWeight: "700" },
   metaLine: { minWidth: 0, flexDirection: "row", alignItems: "center", gap: 5 },
   meta: { flex: 1, color: colors.textSecondary, fontSize: 11, lineHeight: 15 },
   interests: { minWidth: 0, flexDirection: "row", flexWrap: "nowrap", gap: 4, overflow: "hidden" },
   interestChip: { maxWidth: "50%", minWidth: 0, paddingHorizontal: 7, paddingVertical: 3, borderRadius: radius.pill, backgroundColor: colors.pinkSurface },
   interestText: { color: colors.textPrimary, fontSize: 9, fontWeight: "700" },
-  availability: { minHeight: 22, flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 7, borderRadius: 9 },
-  busySurface: { backgroundColor: colors.busySurface },
-  offlineSurface: { backgroundColor: colors.offlineSurface },
-  availabilityDot: { width: 7, height: 7, borderRadius: 4 },
-  availabilityText: { color: colors.textSecondary, fontSize: 10, fontWeight: "700" },
-  busyText: { color: colors.textPrimary },
   callRow: { flexDirection: "row", gap: 6, paddingTop: 1 },
   callButton: { flex: 1, minWidth: 0, minHeight: 44, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 5, borderRadius: 12 },
   audioButton: { backgroundColor: colors.primaryButton },

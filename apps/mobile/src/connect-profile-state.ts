@@ -33,3 +33,18 @@ export function connectProfileLocation(showLocation: boolean, locationName: stri
   const trimmed = locationName?.trim();
   return showLocation && trimmed ? trimmed : null;
 }
+
+export function connectProfileStatus(profile: Pick<UserProfile, "online" | "presence" | "busyCallEstimate">): string {
+  if (profile.presence === "AVAILABLE") return profile.online ? "Online" : "Offline";
+  if (profile.presence === "BUSY") {
+    const estimate = profile.busyCallEstimate;
+    if (estimate?.approximate === true && estimate.variable === true && Number.isFinite(estimate.lowerMinutes) && Number.isFinite(estimate.upperMinutes) && estimate.lowerMinutes >= 0 && estimate.upperMinutes > estimate.lowerMinutes) {
+      return `Busy · about ${estimate.lowerMinutes}–${estimate.upperMinutes} min`;
+    }
+    return "Busy";
+  }
+  if (profile.presence === "AWAY") return "Away";
+  if (profile.presence === "DO_NOT_DISTURB") return "Do not disturb";
+  if (profile.presence === "OFFLINE") return "Offline";
+  return "Status unavailable";
+}
