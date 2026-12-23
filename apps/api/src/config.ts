@@ -24,6 +24,7 @@ export const configuration = {
     configuredSecret && configuredSecret !== DEVELOPMENT_PLACEHOLDER
       ? configuredSecret
       : randomBytes(48).toString("base64url"),
+  nativePushTokenEncryptionKey: process.env.NATIVE_PUSH_TOKEN_ENCRYPTION_KEY?.trim() || null,
   qaOtpCredentialsFile: process.env.QA_OTP_CREDENTIALS_FILE?.trim() || null,
   qaOtpOwnerAdminId: process.env.QA_OTP_OWNER_ADMIN_ID?.trim() || null,
   qaOtpReadbackKey: process.env.QA_OTP_READBACK_KEY?.trim() || null,

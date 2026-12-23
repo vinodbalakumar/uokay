@@ -54,6 +54,8 @@ import { AdminPasswordService } from "./admin-password.service.js";
 import { StorePurchaseController } from "./store-purchase.controller.js";
 import { StorePurchaseService } from "./store-purchase.service.js";
 import { STORE_PURCHASE_VERIFIER, UnavailableStorePurchaseVerifier } from "./store-purchase-verifier.js";
+import { NativePushController } from "./native-push.controller.js";
+import { NativePushDispatcher, NativePushService } from "./native-push.service.js";
 
 @Module({
   imports: [JwtModule.register({ secret: configuration.accessSecret })],
@@ -87,6 +89,7 @@ import { STORE_PURCHASE_VERIFIER, UnavailableStorePurchaseVerifier } from "./sto
     ReleaseNotesController,
     AdminReleaseNotesController,
     QaOtpAdminController,
+    NativePushController,
   ],
   providers: [
     PrismaService,
@@ -116,6 +119,9 @@ import { STORE_PURCHASE_VERIFIER, UnavailableStorePurchaseVerifier } from "./sto
     AdminAuthService,
     QaOtpAdminService,
     AdminPasswordService,
+    { provide: "NATIVE_PUSH_TOKEN_ENCRYPTION_KEY", useValue: configuration.nativePushTokenEncryptionKey },
+    NativePushService,
+    NativePushDispatcher,
     UserAuthGuard,
     AdminAuthGuard,
   ],

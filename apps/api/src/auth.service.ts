@@ -279,6 +279,7 @@ export class AuthService implements OnModuleInit {
         data: { revokedAt: now, revokedReason: "SESSION_SWITCH" },
       });
       if (revoked.count !== 1) throw new UnauthorizedException({ code: "SESSION_SWITCH_STALE", message: "The other sign-in changed. Verify your code again." });
+      await tx.nativePushRegistration.deleteMany({ where: { sessionId: challenge.observedSessionId } });
       const created = await tx.refreshSession.create({ data: {
         userId: challenge.userId,
         tokenHash: hashOpaqueToken(refreshToken),
@@ -316,6 +317,7 @@ export class AuthService implements OnModuleInit {
           tokenHash: hashOpaqueToken(nextRefreshToken),
         },
       });
+      await tx.nativePushRegistration.updateMany({ where: { sessionId: existing.id }, data: { sessionId: created.id } });
       if (transitionKey) await this.notifications?.recordFavouriteAvailableInTransaction(tx, existing.userId, transitionKey, now);
       return created;
     });
@@ -331,6 +333,7 @@ export class AuthService implements OnModuleInit {
         where: { id: sessionId, userId, revokedAt: null },
         data: { revokedAt: now, revokedReason: "USER_LOGOUT" },
       });
+      await tx.nativePushRegistration.deleteMany({ where: { userId, sessionId } });
     });
     return { revoked: true };
   }

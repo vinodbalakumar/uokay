@@ -1,0 +1,154 @@
+import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
+import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, Optional, ServiceUnavailableException } from "@nestjs/common";
+import type { NativePushEnvironment, NativePushEvent, NativePushProvider as ProviderName, Prisma } from "@prisma/client";
+import { configuration } from "./config.js";
+import { PrismaService } from "./prisma.service.js";
+
+export const NATIVE_PUSH_PROVIDER = Symbol("NATIVE_PUSH_PROVIDER");
+
+export interface NativePushProvider {
+  send(input: { token: string; event: NativePushEvent; payload: Readonly<Record<string, string>>; idempotencyKey: string }): Promise<void>;
+}
+
+export type NativePushRegistrationInput = {
+  provider: ProviderName;
+  environment: NativePushEnvironment;
+  token: string;
+  authorizedEvents: NativePushEvent[];
+};
+
+export class NativePushTokenVault {
+  private readonly key: Buffer | null;
+
+  constructor(encodedKey: string | null | undefined) {
+    const decoded = encodedKey ? Buffer.from(encodedKey, "base64") : Buffer.alloc(0);
+    this.key = decoded.length === 32 && decoded.toString("base64") === encodedKey ? decoded : null;
+  }
+
+  get configured(): boolean { return this.key !== null; }
+
+  encrypt(token: string): { tokenCiphertext: string; tokenNonce: string; tokenTag: string } {
+    if (!this.key) throw new ServiceUnavailableException({ code: "PUSH_REGISTRATION_UNAVAILABLE", message: "Device notifications are not configured." });
+    const nonce = randomBytes(12);
+    const cipher = createCipheriv("aes-256-gcm", this.key, nonce);
+    const ciphertext = Buffer.concat([cipher.update(token, "utf8"), cipher.final()]);
+    return { tokenCiphertext: ciphertext.toString("base64"), tokenNonce: nonce.toString("base64"), tokenTag: cipher.getAuthTag().toString("base64") };
+  }
+
+  decrypt(row: { tokenCiphertext: string; tokenNonce: string; tokenTag: string; encryptionVersion: number }): string {
+    if (!this.key || row.encryptionVersion !== 1) throw new ServiceUnavailableException({ code: "PUSH_DELIVERY_UNAVAILABLE", message: "Device notifications are not configured." });
+    const decipher = createDecipheriv("aes-256-gcm", this.key, Buffer.from(row.tokenNonce, "base64"));
+    decipher.setAuthTag(Buffer.from(row.tokenTag, "base64"));
+    return Buffer.concat([decipher.update(Buffer.from(row.tokenCiphertext, "base64")), decipher.final()]).toString("utf8");
+  }
+}
+
+@Injectable()
+export class NativePushService {
+  private readonly vault: NativePushTokenVault;
+
+  constructor(private readonly prisma: PrismaService, @Optional() @Inject("NATIVE_PUSH_TOKEN_ENCRYPTION_KEY") encodedKey?: string | null) {
+    this.vault = new NativePushTokenVault(encodedKey ?? configuration.nativePushTokenEncryptionKey);
+  }
+
+  async register(userId: string, sessionId: string, installationId: string, input: NativePushRegistrationInput): Promise<{ registered: true }> {
+    validateRegistration(installationId, input);
+    if (!this.vault.configured) throw new ServiceUnavailableException({ code: "PUSH_REGISTRATION_UNAVAILABLE", message: "Device notifications are not configured." });
+    return this.prisma.$transaction(async (tx) => {
+      const [session, owner] = await Promise.all([
+        tx.refreshSession.findFirst({ where: { id: sessionId, userId, revokedAt: null, OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }] }, select: { id: true } }),
+        tx.user.findFirst({ where: { id: userId, status: "ACTIVE" }, select: { notifyFavouriteOnline: true } }),
+      ]);
+      if (!session || !owner) throw new ForbiddenException({ code: "PUSH_SESSION_INVALID", message: "The active session could not be verified." });
+      if (input.authorizedEvents.includes("FAVOURITE_AVAILABLE") && !owner.notifyFavouriteOnline) {
+        throw new ForbiddenException({ code: "FAVOURITE_ALERTS_DISABLED", message: "Enable favourite online alerts before authorizing this device." });
+      }
+
+      const tokenHash = createHash("sha256").update(`${input.provider}:${input.environment}:`).update(input.token).digest("hex");
+      const [sameToken, sameInstallation] = await Promise.all([
+        tx.nativePushRegistration.findUnique({ where: { tokenHash }, select: { id: true, userId: true, installationId: true, provider: true, environment: true } }),
+        tx.nativePushRegistration.findUnique({ where: { userId_installationId_provider_environment: { userId, installationId, provider: input.provider, environment: input.environment } }, select: { id: true } }),
+      ]);
+      if (sameToken && (sameToken.userId !== userId || sameToken.installationId !== installationId || sameToken.provider !== input.provider || sameToken.environment !== input.environment)) {
+        throw new ConflictException({ code: "PUSH_TOKEN_ALREADY_BOUND", message: "This notification token is registered to another account or installation." });
+      }
+
+      const encrypted = this.vault.encrypt(input.token);
+      if (sameInstallation) {
+        await tx.nativePushRegistration.update({ where: { id: sameInstallation.id }, data: { sessionId, authorizedEvents: input.authorizedEvents, tokenHash, ...encrypted, encryptionVersion: 1 } });
+      } else {
+        await tx.nativePushRegistration.create({ data: { userId, sessionId, installationId, provider: input.provider, environment: input.environment, authorizedEvents: input.authorizedEvents, tokenHash, ...encrypted, encryptionVersion: 1 } });
+      }
+      return { registered: true as const };
+    }).catch((error: unknown) => {
+      if (isPrismaCode(error, "P2002")) throw new ConflictException({ code: "PUSH_TOKEN_ALREADY_BOUND", message: "This notification token is already registered." });
+      throw error;
+    });
+  }
+
+  async unregister(userId: string, sessionId: string, installationId: string): Promise<{ removed: number }> {
+    const result = await this.prisma.nativePushRegistration.deleteMany({ where: { userId, sessionId, installationId } });
+    return { removed: result.count };
+  }
+
+}
+
+@Injectable()
+export class NativePushDispatcher {
+  private readonly vault: NativePushTokenVault;
+
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() @Inject(NATIVE_PUSH_PROVIDER) private readonly provider?: NativePushProvider,
+    @Optional() @Inject("NATIVE_PUSH_TOKEN_ENCRYPTION_KEY") encodedKey?: string | null,
+  ) {
+    this.vault = new NativePushTokenVault(encodedKey ?? configuration.nativePushTokenEncryptionKey);
+  }
+
+  async dispatch(userId: string, event: NativePushEvent, payload: Readonly<Record<string, string>>, idempotencyKey: string, sessionId?: string): Promise<{ status: "DELIVERED" | "NOT_CONFIGURED" | "NOT_AUTHORIZED"; delivered: number }> {
+    if (!this.provider || !this.vault.configured) return { status: "NOT_CONFIGURED", delivered: 0 };
+    if (!idempotencyKey || idempotencyKey.length > 320) return { status: "NOT_AUTHORIZED", delivered: 0 };
+
+    const owner = await this.prisma.user.findFirst({ where: { id: userId, status: "ACTIVE" }, select: { notifyFavouriteOnline: true } });
+    if (!owner || (event === "FAVOURITE_AVAILABLE" && !owner.notifyFavouriteOnline)) return { status: "NOT_AUTHORIZED", delivered: 0 };
+    const now = new Date();
+    const rows = await this.prisma.nativePushRegistration.findMany({
+      where: {
+        userId,
+        authorizedEvents: { has: event },
+        ...(sessionId ? { sessionId } : {}),
+        session: { revokedAt: null, OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] },
+      },
+      select: { id: true, tokenCiphertext: true, tokenNonce: true, tokenTag: true, encryptionVersion: true },
+    });
+    if (!rows.length) return { status: "NOT_AUTHORIZED", delivered: 0 };
+
+    let delivered = 0;
+    for (const row of rows) {
+      await this.provider.send({ token: this.vault.decrypt(row), event, payload, idempotencyKey: `${idempotencyKey}:${row.id}` });
+      delivered++;
+    }
+    return { status: "DELIVERED", delivered };
+  }
+}
+
+function validateRegistration(installationId: string, input: NativePushRegistrationInput): void {
+  if (!/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(installationId)) {
+    throw new BadRequestException({ code: "PUSH_INSTALLATION_INVALID", message: "A valid installation ID is required." });
+  }
+  if (input.provider !== "FCM" && input.provider !== "APNS") throw new BadRequestException({ code: "PUSH_PROVIDER_INVALID", message: "The notification provider is invalid." });
+  if (input.environment !== "DEVELOPMENT" && input.environment !== "PRODUCTION") throw new BadRequestException({ code: "PUSH_ENVIRONMENT_INVALID", message: "The notification environment is invalid." });
+  if (typeof input.token !== "string" || input.token.length < 20 || input.token.length > 4096 || /\s|[\u0000-\u001f\u007f]/.test(input.token)) {
+    throw new BadRequestException({ code: "PUSH_TOKEN_INVALID", message: "The notification token is invalid." });
+  }
+  if (input.provider === "APNS" && !/^[a-f\d]{64}$/i.test(input.token)) throw new BadRequestException({ code: "PUSH_TOKEN_INVALID", message: "The APNs token is invalid." });
+  if (input.provider === "FCM" && !/^[A-Za-z0-9_.:-]{20,4096}$/.test(input.token)) throw new BadRequestException({ code: "PUSH_TOKEN_INVALID", message: "The FCM token is invalid." });
+  const allowed = new Set<NativePushEvent>(["FAVOURITE_AVAILABLE", "INCOMING_CALL", "SESSION_REPLACED"]);
+  if (!Array.isArray(input.authorizedEvents) || input.authorizedEvents.length < 1 || input.authorizedEvents.length > allowed.size || input.authorizedEvents.some((event) => !allowed.has(event)) || new Set(input.authorizedEvents).size !== input.authorizedEvents.length) {
+    throw new BadRequestException({ code: "PUSH_AUTHORIZATION_INVALID", message: "Choose valid notification categories for this device." });
+  }
+}
+
+function isPrismaCode(error: unknown, code: string): boolean {
+  return typeof error === "object" && error !== null && "code" in error && (error as Prisma.PrismaClientKnownRequestError).code === code;
+}

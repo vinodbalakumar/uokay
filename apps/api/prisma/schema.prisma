@@ -247,6 +247,7 @@ model User {
   createdAt                    DateTime                      @default(now())
   updatedAt                    DateTime                      @updatedAt
   refreshSessions              RefreshSession[]
+  nativePushRegistrations      NativePushRegistration[]
   sessionSwitchChallenges      SessionSwitchChallenge[]
   initiatedCalls               CallSession[]                 @relation("CallInitiator")
   receivedCalls                CallSession[]                 @relation("CallReceiver")
@@ -397,10 +398,52 @@ model RefreshSession {
   revokedReason String? @db.VarChar(32)
   createdAt DateTime  @default(now())
   user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  nativePushRegistrations NativePushRegistration[]
 
   @@index([userId, expiresAt])
   @@index([revokedAt])
   @@map("refresh_sessions")
+}
+
+enum NativePushProvider {
+  FCM
+  APNS
+}
+
+enum NativePushEnvironment {
+  DEVELOPMENT
+  PRODUCTION
+}
+
+enum NativePushEvent {
+  FAVOURITE_AVAILABLE
+  INCOMING_CALL
+  SESSION_REPLACED
+}
+
+/// Private, session-bound native device registration. The raw provider token is encrypted at rest.
+model NativePushRegistration {
+  id                 String                @id @default(uuid()) @db.Uuid
+  userId             String                @db.Uuid
+  sessionId          String                @db.Uuid
+  installationId     String                @db.Uuid
+  provider           NativePushProvider
+  environment        NativePushEnvironment
+  authorizedEvents   NativePushEvent[]
+  tokenHash          String                @unique @db.Char(64)
+  tokenCiphertext    String                @db.Text
+  tokenNonce         String                @db.VarChar(32)
+  tokenTag           String                @db.VarChar(32)
+  encryptionVersion  Int                   @default(1)
+  createdAt          DateTime              @default(now())
+  updatedAt          DateTime              @updatedAt
+  user               User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  session            RefreshSession        @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, installationId, provider, environment])
+  @@index([userId, sessionId])
+  @@index([sessionId])
+  @@map("native_push_registrations")
 }
 
 model SessionSwitchChallenge {

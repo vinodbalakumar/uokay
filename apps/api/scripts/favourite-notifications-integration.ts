@@ -1,10 +1,11 @@
 import "reflect-metadata";
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { spawn, type ChildProcess } from "node:child_process";
 import { createServer } from "node:net";
 import { JwtService } from "@nestjs/jwt";
 import { PrismaService } from "../src/prisma.service.js";
+import { hashOpaqueToken } from "../src/security.js";
 
 const databaseUrl = new URL(process.env.DATABASE_URL ?? "");
 const dbName = databaseUrl.pathname.replace(/^\//, "");
@@ -55,8 +56,9 @@ async function user(nickname: string, lastSeenAt: Date | null = new Date(Date.no
     },
   });
   const sid = randomUUID();
-  await prisma.refreshSession.create({ data: { id: sid, userId: id, tokenHash: randomUUID() } });
-  return { id, token: await jwt.signAsync({ sub: id, sid, typ: "user" }) };
+  const refreshToken = randomBytes(32).toString("base64url");
+  await prisma.refreshSession.create({ data: { id: sid, userId: id, tokenHash: hashOpaqueToken(refreshToken) } });
+  return { id, sid, refreshToken, token: await jwt.signAsync({ sub: id, sid, typ: "user" }) };
 }
 
 async function request(path: string, token: string, method = "GET", body?: unknown) {
@@ -79,11 +81,39 @@ async function setOffline(userId: string) {
 }
 
 try {
-  const owner = await user("Synthetic favourite owner", new Date());
+  let owner = await user("Synthetic favourite owner", new Date());
   const target = await user("Synthetic available person");
   const verified = await jwt.verifyAsync<{ sub: string; sid: string; typ: string }>(owner.token);
   const storedSession = await prisma.refreshSession.findUnique({ where: { id: verified.sid } });
   check(verified.sub === owner.id && verified.typ === "user" && storedSession?.userId === owner.id && !storedSession.revokedAt && storedSession.expiresAt === null, "synthetic bearer token matches persisted test session");
+  const installationId = randomUUID();
+  const pushToken = `synthetic-fcm-${randomBytes(24).toString("hex")}`;
+  const registrationInput = { provider: "FCM", environment: "DEVELOPMENT", token: pushToken, authorizedEvents: ["INCOMING_CALL", "SESSION_REPLACED"] };
+  const registered = await request(`/notifications/devices/${installationId}`, owner.token, "PUT", registrationInput);
+  check(registered.status === 200 && JSON.stringify(registered.payload).includes('"registered":true'), "authenticated session can register an installation token without returning it");
+  const storedPush = await prisma.nativePushRegistration.findFirstOrThrow({ where: { userId: owner.id, installationId } });
+  check(storedPush.tokenCiphertext !== pushToken && !JSON.stringify(storedPush).includes(pushToken), "device token is encrypted at rest and absent from API-visible state");
+  const otherAccount = await user("Synthetic other push account", new Date());
+  const stolenTokenAttempt = await request(`/notifications/devices/${randomUUID()}`, otherAccount.token, "PUT", registrationInput);
+  check(stolenTokenAttempt.status === 409, "unique token ownership prevents cross-account registration");
+  const refreshed = await request("/auth/refresh", owner.token, "POST", { refreshToken: owner.refreshToken });
+  const refreshedSession = refreshed.payload.data as { accessToken: string; refreshToken: string };
+  check(refreshed.status === 200 && Boolean(refreshedSession.accessToken), "refresh rotates the authenticated session");
+  const refreshedClaims = await jwt.verifyAsync<{ sid: string }>(refreshedSession.accessToken);
+  const reboundPush = await prisma.nativePushRegistration.findFirstOrThrow({ where: { userId: owner.id, installationId } });
+  check(reboundPush.sessionId === refreshedClaims.sid, "device registration follows refresh rotation for the same account and install");
+  const switchSecret = randomBytes(32).toString("base64url");
+  await prisma.sessionSwitchChallenge.create({ data: { tokenHash: hashOpaqueToken(switchSecret), userId: owner.id, observedSessionId: refreshedClaims.sid, expiresAt: new Date(Date.now() + 60_000) } });
+  const switched = await request("/auth/session/switch", refreshedSession.accessToken, "POST", { confirmationToken: switchSecret });
+  check(switched.status === 200, "confirmed device replacement succeeds");
+  check(!(await prisma.nativePushRegistration.findFirst({ where: { userId: owner.id, installationId } })), "confirmed device replacement revokes the old installation registration");
+  owner = await user("Fav owner switched", new Date());
+  const cleanupOwner = await user("Synthetic unregister owner", new Date());
+  const cleanupInstallation = randomUUID();
+  const cleanupToken = `synthetic-fcm-${randomBytes(24).toString("hex")}`;
+  await request(`/notifications/devices/${cleanupInstallation}`, cleanupOwner.token, "PUT", { ...registrationInput, token: cleanupToken });
+  const removedPush = await request(`/notifications/devices/${cleanupInstallation}`, cleanupOwner.token, "DELETE");
+  check(removedPush.status === 200 && (removedPush.payload.data as { removed: number }).removed === 1, "authenticated session can unregister its own installation token");
   const favouriteResponse = await request(`/favourites/${target.id}`, owner.token, "PUT");
   check(favouriteResponse.status === 201, `owner can persist favourite through authenticated API (${favouriteResponse.status} ${JSON.stringify(favouriteResponse.payload)})`);
   check((await request("/favourites/notification-preference", owner.token, "PUT", { enabled: true })).status === 200, "owner can enable preference through authenticated API");

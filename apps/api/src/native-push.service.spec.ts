@@ -1,0 +1,122 @@
+import { jest } from "@jest/globals";
+import { BadRequestException, ConflictException, ForbiddenException, ServiceUnavailableException } from "@nestjs/common";
+import { NativePushDispatcher, NativePushService, NativePushTokenVault } from "./native-push.service.js";
+import type { NativePushEvent } from "@prisma/client";
+import type { PrismaService } from "./prisma.service.js";
+
+const userId = "5bb76bc6-346a-4e80-9796-2f195e77e2f7";
+const otherUserId = "0bdc2ab1-8aca-4ff8-a6b3-e1c2e1e1fc38";
+const sessionId = "83e77318-daa3-44eb-bb86-eed259531914";
+const installationId = "183814bf-15ed-4d09-984f-e461d79a7523";
+const encryptionKey = Buffer.alloc(32, 17).toString("base64");
+const token = `fcm-token-${"a".repeat(44)}`;
+const input = { provider: "FCM" as const, environment: "DEVELOPMENT" as const, token, authorizedEvents: ["INCOMING_CALL"] as NativePushEvent[] };
+
+function registrationFixture(options: { preference?: boolean; sameToken?: unknown; sameInstallation?: unknown } = {}) {
+  const calls: Array<{ method: string; args: unknown }> = [];
+  const tx = {
+    refreshSession: { findFirst: async (args: unknown) => { calls.push({ method: "session.findFirst", args }); return { id: sessionId }; } },
+    user: { findFirst: async (args: unknown) => { calls.push({ method: "user.findFirst", args }); return { notifyFavouriteOnline: options.preference ?? true }; } },
+    nativePushRegistration: {
+      findUnique: async ({ where }: { where: Record<string, unknown> }) => {
+        calls.push({ method: "registration.findUnique", args: where });
+        return "tokenHash" in where ? options.sameToken ?? null : options.sameInstallation ?? null;
+      },
+      update: async (args: unknown) => { calls.push({ method: "registration.update", args }); return {}; },
+      create: async (args: unknown) => { calls.push({ method: "registration.create", args }); return {}; },
+    },
+  };
+  const prisma = {
+    $transaction: async <T>(operation: (client: typeof tx) => Promise<T>) => operation(tx),
+    nativePushRegistration: { deleteMany: async (args: unknown) => { calls.push({ method: "registration.deleteMany", args }); return { count: 1 }; } },
+  };
+  return { prisma: prisma as unknown as PrismaService, calls };
+}
+
+describe("NativePushService", () => {
+  it("encrypts provider tokens and stores only a stable hash and ciphertext", async () => {
+    const fixture = registrationFixture();
+    const service = new NativePushService(fixture.prisma, encryptionKey);
+    const response = await service.register(userId, sessionId, installationId, input);
+    expect(response).toEqual({ registered: true });
+    expect(JSON.stringify(response)).not.toContain(token);
+    const create = fixture.calls.find(({ method }) => method === "registration.create")?.args as { data: Record<string, unknown> };
+    expect(create.data.tokenHash).toMatch(/^[a-f\d]{64}$/);
+    expect(create.data.tokenCiphertext).not.toBe(token);
+    expect(JSON.stringify(create)).not.toContain(token);
+    expect(new NativePushTokenVault(encryptionKey).decrypt(create.data as never)).toBe(token);
+  });
+
+  it("requires an existing favourite alert preference before authorizing favourite delivery", async () => {
+    const fixture = registrationFixture({ preference: false });
+    const service = new NativePushService(fixture.prisma, encryptionKey);
+    await expect(service.register(userId, sessionId, installationId, { ...input, authorizedEvents: ["FAVOURITE_AVAILABLE"] })).rejects.toBeInstanceOf(ForbiddenException);
+    expect(fixture.calls.some(({ method }) => method === "registration.create")).toBe(false);
+  });
+
+  it("rejects a token already owned by another account or installation", async () => {
+    const fixture = registrationFixture({ sameToken: { id: "existing", userId: otherUserId, installationId, provider: "FCM", environment: "DEVELOPMENT" } });
+    const service = new NativePushService(fixture.prisma, encryptionKey);
+    await expect(service.register(userId, sessionId, installationId, input)).rejects.toBeInstanceOf(ConflictException);
+    expect(fixture.calls.some(({ method }) => method === "registration.create" || method === "registration.update")).toBe(false);
+  });
+
+  it("rotates credentials idempotently for the same authenticated account, installation and provider", async () => {
+    const fixture = registrationFixture({
+      sameToken: { id: "registration-1", userId, installationId, provider: "FCM", environment: "DEVELOPMENT" },
+      sameInstallation: { id: "registration-1" },
+    });
+    const service = new NativePushService(fixture.prisma, encryptionKey);
+    await expect(service.register(userId, sessionId, installationId, input)).resolves.toEqual({ registered: true });
+    const update = fixture.calls.find(({ method }) => method === "registration.update")?.args as { where: { id: string }; data: { sessionId: string } };
+    expect(update.where.id).toBe("registration-1");
+    expect(update.data.sessionId).toBe(sessionId);
+  });
+
+  it("fails closed when token encryption is not configured", async () => {
+    const fixture = registrationFixture();
+    const service = new NativePushService(fixture.prisma, null);
+    await expect(service.register(userId, sessionId, installationId, input)).rejects.toBeInstanceOf(ServiceUnavailableException);
+    expect(fixture.calls).toHaveLength(0);
+  });
+
+  it("rejects malformed installation IDs and provider tokens", async () => {
+    const fixture = registrationFixture();
+    const service = new NativePushService(fixture.prisma, encryptionKey);
+    await expect(service.register(userId, sessionId, "install-a", input)).rejects.toBeInstanceOf(BadRequestException);
+    await expect(service.register(userId, sessionId, installationId, { ...input, provider: "APNS", token: "not-an-apns-token" })).rejects.toBeInstanceOf(BadRequestException);
+    expect(fixture.calls).toHaveLength(0);
+  });
+
+  it("unregisters only the authenticated session's installation", async () => {
+    const fixture = registrationFixture();
+    const service = new NativePushService(fixture.prisma, encryptionKey);
+    await expect(service.unregister(userId, sessionId, installationId)).resolves.toEqual({ removed: 1 });
+    expect(fixture.calls).toContainEqual({ method: "registration.deleteMany", args: { where: { userId, sessionId, installationId } } });
+  });
+});
+
+describe("NativePushDispatcher", () => {
+  it("sends nothing and avoids token reads when no provider is configured", async () => {
+    const findUnique = jest.fn();
+    const findMany = jest.fn();
+    const prisma = { user: { findFirst: findUnique }, nativePushRegistration: { findMany } } as unknown as PrismaService;
+    const dispatcher = new NativePushDispatcher(prisma, undefined, encryptionKey);
+    await expect(dispatcher.dispatch(userId, "INCOMING_CALL", { callId: "synthetic-call" }, "event-1", sessionId)).resolves.toEqual({ status: "NOT_CONFIGURED", delivered: 0 });
+    expect(findUnique).not.toHaveBeenCalled();
+    expect(findMany).not.toHaveBeenCalled();
+  });
+
+  it("keeps favourite notifications disabled when the existing preference is off", async () => {
+    const send = jest.fn(async () => undefined);
+    const findMany = jest.fn();
+    const prisma = {
+      user: { findFirst: async () => ({ notifyFavouriteOnline: false }) },
+      nativePushRegistration: { findMany },
+    } as unknown as PrismaService;
+    const dispatcher = new NativePushDispatcher(prisma, { send }, encryptionKey);
+    await expect(dispatcher.dispatch(userId, "FAVOURITE_AVAILABLE", { route: "favourites" }, "event-2")).resolves.toEqual({ status: "NOT_AUTHORIZED", delivered: 0 });
+    expect(findMany).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
+  });
+});
