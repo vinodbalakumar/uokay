@@ -11,6 +11,8 @@ import { CurrentAdmin } from "./admin-current.decorator.js";
 import type { AdminClaims } from "./admin-auth.guard.js";
 import { canManagePublicSupport, canManageUserAccess, canReadAdminResource, canReadUserDetails, canReviewCreator, canReviewSafetyReports, type AdminReadResource } from "./admin-authorization.js";
 import { PublicSupportService } from "./public-support.service.js";
+import { ChangeAdminPasswordDto } from "./admin-password.dto.js";
+import { AdminPasswordService } from "./admin-password.service.js";
 
 @Controller("admin")
 export class AdminAuthController {
@@ -26,7 +28,13 @@ export class AdminAuthController {
 @Controller("admin")
 @UseGuards(AdminAuthGuard)
 export class AdminController {
-  constructor(private readonly prisma: PrismaService, private readonly support: PublicSupportService) {}
+  constructor(private readonly prisma: PrismaService, private readonly support: PublicSupportService, private readonly passwords: AdminPasswordService) {}
+
+  @Post("auth/change-password")
+  @HttpCode(HttpStatus.OK)
+  async changePassword(@CurrentAdmin() admin: AdminClaims, @Body() body: ChangeAdminPasswordDto) {
+    return data(await this.passwords.changePassword(admin.sub, body.currentPassword, body.newPassword, body.confirmPassword));
+  }
 
   @Get("overview")
   async overview(@CurrentAdmin() admin: AdminClaims) {

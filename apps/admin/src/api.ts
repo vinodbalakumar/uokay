@@ -7,6 +7,7 @@ export type AdminSession = {
   expiresIn?: number;
   admin?: { id?: string; email?: string; displayName?: string; role?: string; canIssueQaOtpCodes?: boolean };
 };
+export type AdminPasswordChangeInput = { currentPassword: string; newPassword: string; confirmPassword: string };
 
 export type ApiPayload = Record<string, unknown> | unknown[];
 export type AdminSafetyReportStatus = "REVIEWING" | "RESOLVED" | "DISMISSED";
@@ -75,6 +76,16 @@ export async function signIn(email: string, password: string): Promise<AdminSess
     throw new AdminApiError("The API returned an invalid admin session.", 502);
   }
   return body as AdminSession;
+}
+
+export async function changeAdminPassword(input: AdminPasswordChangeInput, token: string): Promise<void> {
+  const result = unwrapData(await request<unknown>("/admin/auth/change-password", token, {
+    method: "POST",
+    body: JSON.stringify(input),
+  }));
+  if (!result || typeof result !== "object" || !("changed" in result) || result.changed !== true || !("reauthenticate" in result) || result.reauthenticate !== true) {
+    throw new AdminApiError("The API returned an invalid password-change result.", 502);
+  }
 }
 
 export async function getAdminResource(path: string, token: string, page?: number, filters?: AdminMemberFilters): Promise<ApiPayload> {

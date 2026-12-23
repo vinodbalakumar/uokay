@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { AdminApiError, getAdminResource, getAdminUserDetails, getQaOtpTargets, getSpinRewardConfig, issueQaOtpCode, reviewCreatorApplication, reviewSafetyReport, signIn, updateAdminUserAccess, updateSpinRewardConfig } from "./api";
+import { AdminApiError, changeAdminPassword, getAdminResource, getAdminUserDetails, getQaOtpTargets, getSpinRewardConfig, issueQaOtpCode, reviewCreatorApplication, reviewSafetyReport, signIn, updateAdminUserAccess, updateSpinRewardConfig } from "./api";
 
 const jsonResponse = (body: unknown, status = 200) => new Response(JSON.stringify(body), {
   status,
@@ -73,6 +73,27 @@ describe("admin API client", () => {
       name: "AdminApiError",
       status: 502,
     });
+  });
+
+  it("posts self-service password changes only to the authenticated endpoint", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ data: { changed: true, reauthenticate: true } }));
+    vi.stubGlobal("fetch", fetchMock);
+    const input = { currentPassword: "old-password-value", newPassword: "new-password-value-long", confirmPassword: "new-password-value-long" };
+
+    await changeAdminPassword(input, "admin-session-token");
+
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe("http://localhost:8080/api/v1/admin/auth/change-password");
+    expect(init.method).toBe("POST");
+    expect(init.cache).toBe("no-store");
+    expect(new Headers(init.headers).get("Authorization")).toBe("Bearer admin-session-token");
+    expect(JSON.parse(String(init.body))).toEqual(input);
+  });
+
+  it("rejects malformed password-change results", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(jsonResponse({ data: { changed: true } })));
+    await expect(changeAdminPassword({ currentPassword: "x", newPassword: "y", confirmPassword: "y" }, "admin-token"))
+      .rejects.toMatchObject<Partial<AdminApiError>>({ status: 502 });
   });
 
   it("loads only the ten approved QA suffixes with no-store requests", async () => {

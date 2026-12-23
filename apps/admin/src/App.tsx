@@ -3,6 +3,7 @@ import { AdminApiError, getAdminResource, getAdminUserDetails, getSpinClaims, ge
 import { canViewAdminSection, type AdminSectionId } from "./access";
 import { getOverviewMetricCards } from "./overview-metrics";
 import { QaOtpAdminSection } from "./QaOtpAdminSection";
+import { AdminSettingsSection } from "./AdminSettingsSection";
 
 type SectionId = AdminSectionId;
 type Section = { id: SectionId; label: string; icon: string; endpoint?: string; description: string };
@@ -20,6 +21,7 @@ const sections: Section[] = [
   { id: "contact", label: "Contact inquiries", icon: "✉", endpoint: "/admin/contact-inquiries", description: "Manage messages sent from the public UOkay website." },
   { id: "deletions", label: "Account deletion", icon: "⌫", endpoint: "/admin/account-deletion-requests", description: "Review public account deletion requests and verify identity before action." },
   { id: "qa-codes", label: "QA sign-in codes", icon: "⌁", description: "Issue short-lived codes for approved development QA accounts." },
+  { id: "settings", label: "Settings", icon: "⚙", description: "Manage your administrator account security." },
 ];
 
 function unwrapRows(payload: ApiPayload): Record<string, unknown>[] {
@@ -58,7 +60,7 @@ function Brand({ compact = false }: { compact?: boolean }) {
   </div>;
 }
 
-function Login({ onSignedIn }: { onSignedIn: (session: AdminSession) => void }) {
+function Login({ onSignedIn, notice }: { onSignedIn: (session: AdminSession) => void; notice?: string }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
@@ -94,6 +96,7 @@ function Login({ onSignedIn }: { onSignedIn: (session: AdminSession) => void }) 
         <span className="eyebrow">SECURE ADMIN ACCESS</span>
         <h2>Welcome back</h2>
         <p className="login-intro">Sign in with your UOkay administrator account.</p>
+        {notice ? <div className="notice" role="status"><span className="notice-icon" aria-hidden="true">✓</span><div><strong>Password changed</strong><p>{notice}</p></div></div> : null}
         <form onSubmit={submit} className="login-form">
           <label htmlFor="admin-email">Work email</label>
           <input id="admin-email" type="email" autoComplete="username" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="you@uokay.com" required />
@@ -111,7 +114,7 @@ function Login({ onSignedIn }: { onSignedIn: (session: AdminSession) => void }) 
   </main>;
 }
 
-function AdminApp({ session, onSignOut }: { session: AdminSession; onSignOut: () => void }) {
+function AdminApp({ session, onSignOut, onPasswordChanged }: { session: AdminSession; onSignOut: () => void; onPasswordChanged: () => void }) {
   const [active, setActive] = useState<SectionId>("overview");
   const [page, setPage] = useState(1);
   const [payload, setPayload] = useState<ApiPayload | null>(null);
@@ -136,6 +139,8 @@ function AdminApp({ session, onSignOut }: { session: AdminSession; onSignOut: ()
       ? getSpinRewardConfig(session.accessToken).then((config) => config as unknown as ApiPayload)
       : active === "qa-codes"
         ? Promise.resolve({ items: [] } as ApiPayload)
+        : active === "settings"
+          ? Promise.resolve({} as ApiPayload)
       : getAdminResource(activeSection.endpoint!, session.accessToken, resourcePage, active === "users" ? memberFilters : undefined);
     loadResource
       .then((data) => { if (alive) setPayload(data); })
@@ -172,7 +177,7 @@ function AdminApp({ session, onSignOut }: { session: AdminSession; onSignOut: ()
       </header>
       <div className="page-content">
         <div className="page-heading"><div><span className="eyebrow">UOKAY OPERATIONS</span><h1>{activeSection.label}</h1><p>{activeSection.description}</p></div><button className="button button-quiet" onClick={() => setRefreshRevision((value) => value + 1)} aria-label="Refresh section">↻ <span>Refresh</span></button></div>
-        {active === "overview" ? <Overview stats={stats} loading={loading} error={error} rows={rows} visibleIds={visibleIds} onNavigate={(id) => { if (!visibleIds.has(id)) return; setPage(1); setActive(id); }} /> : active === "spin" ? <SpinAdminSection config={loading || error ? null : record as unknown as SpinRewardConfig} configLoading={loading} configError={error} token={session.accessToken} page={page} refreshRevision={refreshRevision} onPage={setPage} onRefresh={() => setRefreshRevision((value) => value + 1)} onSignOut={onSignOut} /> : active === "qa-codes" ? <QaOtpAdminSection token={session.accessToken} onSignOut={onSignOut} /> : <DataSection section={activeSection} loading={loading} error={error} rows={rows} page={Number(record.page ?? page)} pageSize={Number(record.pageSize ?? 20)} total={Number(record.total ?? rows.length)} totals={isRecord(record.totals) ? record.totals : {}} onPage={setPage} token={session.accessToken} canReview={session.admin?.role === "ADMIN" || session.admin?.role === "MODERATOR"} canManageSupport={session.admin?.role === "ADMIN" || session.admin?.role === "SUPPORT"} memberFilters={memberFilters} onMemberFilters={(filters) => { setPage(1); setMemberFilters(filters); }} onRefresh={() => setRefreshRevision((value) => value + 1)} />}
+        {active === "overview" ? <Overview stats={stats} loading={loading} error={error} rows={rows} visibleIds={visibleIds} onNavigate={(id) => { if (!visibleIds.has(id)) return; setPage(1); setActive(id); }} /> : active === "spin" ? <SpinAdminSection config={loading || error ? null : record as unknown as SpinRewardConfig} configLoading={loading} configError={error} token={session.accessToken} page={page} refreshRevision={refreshRevision} onPage={setPage} onRefresh={() => setRefreshRevision((value) => value + 1)} onSignOut={onSignOut} /> : active === "qa-codes" ? <QaOtpAdminSection token={session.accessToken} onSignOut={onSignOut} /> : active === "settings" ? <AdminSettingsSection token={session.accessToken} onPasswordChanged={onPasswordChanged} onSignOut={onSignOut} /> : <DataSection section={activeSection} loading={loading} error={error} rows={rows} page={Number(record.page ?? page)} pageSize={Number(record.pageSize ?? 20)} total={Number(record.total ?? rows.length)} totals={isRecord(record.totals) ? record.totals : {}} onPage={setPage} token={session.accessToken} canReview={session.admin?.role === "ADMIN" || session.admin?.role === "MODERATOR"} canManageSupport={session.admin?.role === "ADMIN" || session.admin?.role === "SUPPORT"} memberFilters={memberFilters} onMemberFilters={(filters) => { setPage(1); setMemberFilters(filters); }} onRefresh={() => setRefreshRevision((value) => value + 1)} />}
         <footer className="page-footer"><span>UOkay · Let's Talk.</span><span>Data shown here comes from the secured admin API. Empty or unavailable data is never filled with sample values.</span></footer>
       </div>
     </main>
@@ -529,6 +534,13 @@ function EmptyState({ title, detail, icon }: { title: string; detail: string; ic
 
 export default function App() {
   const [session, setSession] = useState<AdminSession | null>(null);
+  const [loginNotice, setLoginNotice] = useState("");
   const signOut = useMemo(() => () => setSession(null), []);
-  return session ? <AdminApp session={session} onSignOut={signOut} /> : <Login onSignedIn={setSession} />;
+  const passwordChanged = useMemo(() => () => {
+    setLoginNotice("Your previous admin session has been revoked. Sign in again with your new password.");
+    setSession(null);
+  }, []);
+  return session
+    ? <AdminApp session={session} onSignOut={signOut} onPasswordChanged={passwordChanged} />
+    : <Login notice={loginNotice} onSignedIn={(next) => { setLoginNotice(""); setSession(next); }} />;
 }

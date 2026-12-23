@@ -49,6 +49,7 @@ import { FavouritesController } from "./favourites.controller.js";
 import { FavouritesService } from "./favourites.service.js";
 import { QaOtpAdminController } from "./qa-otp-admin.controller.js";
 import { QaOtpAdminService } from "./qa-otp-admin.service.js";
+import { AdminPasswordService } from "./admin-password.service.js";
 
 @Module({
   imports: [JwtModule.register({ secret: configuration.accessSecret })],
@@ -106,6 +107,7 @@ import { QaOtpAdminService } from "./qa-otp-admin.service.js";
     IpGeolocationService,
     AdminAuthService,
     QaOtpAdminService,
+    AdminPasswordService,
     UserAuthGuard,
     AdminAuthGuard,
   ],

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { canViewAdminSection, type AdminSectionId } from "./access";
 
-const allSections: AdminSectionId[] = ["overview", "users", "creators", "reports", "calls", "rooms", "finance", "audit", "contact", "deletions"];
+const allSections: AdminSectionId[] = ["overview", "users", "creators", "reports", "calls", "rooms", "finance", "audit", "contact", "deletions", "settings"];
 
 describe("admin section visibility", () => {
   it("shows all sections to administrators", () => {
@@ -27,8 +27,15 @@ describe("admin section visibility", () => {
     expect(canViewAdminSection("SUPPORT", "qa-codes", true)).toBe(false);
   });
 
+  it("makes personal settings available to every signed-in admin role", () => {
+    expect(canViewAdminSection("ADMIN", "settings")).toBe(true);
+    expect(canViewAdminSection("MODERATOR", "settings")).toBe(true);
+    expect(canViewAdminSection("SUPPORT", "settings")).toBe(true);
+    expect(canViewAdminSection(undefined, "settings")).toBe(false);
+  });
+
   it("limits support navigation to overview, member records, and public support", () => {
-    expect(allSections.filter((section) => canViewAdminSection("SUPPORT", section))).toEqual(["overview", "users", "contact", "deletions"]);
+    expect(allSections.filter((section) => canViewAdminSection("SUPPORT", section))).toEqual(["overview", "users", "contact", "deletions", "settings"]);
   });
 
   it("grants no sections to an unknown role", () => {

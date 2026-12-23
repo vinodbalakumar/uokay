@@ -3,11 +3,13 @@ import { JwtService } from "@nestjs/jwt";
 import { AdminRole } from "@prisma/client";
 import { PrismaService } from "./prisma.service.js";
 import { readBearerToken } from "./user-auth.guard.js";
+import { equalHex, hashOpaqueToken } from "./security.js";
 
 export interface AdminClaims {
   sub: string;
   typ: "admin";
   role: AdminRole;
+  cv?: string;
 }
 
 @Injectable()
@@ -25,9 +27,13 @@ export class AdminAuthGuard implements CanActivate {
       }
       const current = await this.prisma.adminAccount.findFirst({
         where: { id: claims.sub, isActive: true },
-        select: { role: true },
+        select: { role: true, passwordHash: true },
       });
-      if (!current || current.role !== claims.role) throw new Error("Administrator account has been disabled or changed");
+      const credentialVersion = claims.cv;
+      if (!current || current.role !== claims.role || typeof credentialVersion !== "string" || !/^[a-f\d]{64}$/i.test(credentialVersion) ||
+        !equalHex(credentialVersion, hashOpaqueToken(`admin-credential:${current.passwordHash}`))) {
+        throw new Error("Administrator account has been disabled or its credentials have changed");
+      }
       request.admin = claims;
       return true;
     } catch {

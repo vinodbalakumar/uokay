@@ -3,7 +3,7 @@ import { JwtService } from "@nestjs/jwt";
 import { AdminRole } from "@prisma/client";
 import { configuration } from "./config.js";
 import { PrismaService } from "./prisma.service.js";
-import { hashPassword, verifyPassword } from "./security.js";
+import { hashOpaqueToken, hashPassword, verifyPassword } from "./security.js";
 import { canIssueQaOtpCodes } from "./qa-otp-admin-authorization.js";
 
 @Injectable()
@@ -59,7 +59,7 @@ export class AdminAuthService implements OnModuleInit {
     }
     this.attempts.delete(key);
     const accessToken = await this.jwt.signAsync(
-      { sub: admin.id, typ: "admin", role: admin.role },
+      { sub: admin.id, typ: "admin", role: admin.role, cv: hashOpaqueToken(`admin-credential:${admin.passwordHash}`) },
       { expiresIn: 15 * 60 },
     );
     return {
