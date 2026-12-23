@@ -19,7 +19,7 @@ export class AdminPasswordService {
       throw new BadRequestException({ code: "ADMIN_PASSWORD_CONFIRMATION", message: "The new password confirmation does not match." });
     }
 
-    this.requireAttemptAllowed(adminId);
+    this.beginAttempt(adminId);
     const account = await this.prisma.adminAccount.findFirst({
       where: { id: adminId, isActive: true },
       select: { id: true, passwordHash: true, passwordSalt: true },
@@ -27,7 +27,6 @@ export class AdminPasswordService {
     if (!account) throw new UnauthorizedException({ code: "ADMIN_AUTH_INVALID", message: "Admin session is invalid or expired." });
 
     if (!(await verifyPassword(currentPassword, account.passwordHash, account.passwordSalt))) {
-      this.recordFailure(adminId);
       throw new BadRequestException({ code: "ADMIN_CURRENT_PASSWORD_INVALID", message: "The current password was not accepted." });
     }
     if (currentPassword === newPassword) {
@@ -60,22 +59,21 @@ export class AdminPasswordService {
     return { changed: true, reauthenticate: true };
   }
 
-  private requireAttemptAllowed(adminId: string): void {
+  private beginAttempt(adminId: string): void {
     const now = Date.now();
-    const state = this.failedAttempts.get(adminId);
+    let state = this.failedAttempts.get(adminId);
     if (state?.blockedUntil && now < state.blockedUntil) {
       throw new HttpException({ code: "ADMIN_PASSWORD_CHANGE_THROTTLED", message: "Too many incorrect current-password attempts. Wait before trying again." }, HttpStatus.TOO_MANY_REQUESTS);
     }
     if (!state || now - state.startedAt >= WINDOW_MS || (state.blockedUntil > 0 && now >= state.blockedUntil)) {
-      this.failedAttempts.set(adminId, { startedAt: now, count: 0, blockedUntil: 0 });
+      state = { startedAt: now, count: 0, blockedUntil: 0 };
     }
-  }
-
-  private recordFailure(adminId: string): void {
-    const now = Date.now();
-    const state = this.failedAttempts.get(adminId) ?? { startedAt: now, count: 0, blockedUntil: 0 };
+    if (state.count >= MAX_FAILURES) {
+      state.blockedUntil = now + WINDOW_MS;
+      this.failedAttempts.set(adminId, state);
+      throw new HttpException({ code: "ADMIN_PASSWORD_CHANGE_THROTTLED", message: "Too many incorrect current-password attempts. Wait before trying again." }, HttpStatus.TOO_MANY_REQUESTS);
+    }
     state.count += 1;
-    if (state.count >= MAX_FAILURES) state.blockedUntil = now + WINDOW_MS;
     this.failedAttempts.set(adminId, state);
   }
 }

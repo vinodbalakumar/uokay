@@ -66,6 +66,14 @@ describe("administrator self-service password change", () => {
     expect(tx.adminAccount.updateMany).not.toHaveBeenCalled();
   });
 
+  it("applies the per-admin attempt limit before async password verification under concurrent requests", async () => {
+    const { service } = await fixture();
+    const results = await Promise.allSettled(Array.from({ length: 10 }, () =>
+      service.changePassword("synthetic-admin-1", "wrong synthetic current password", "synthetic-new-admin-password-long", "synthetic-new-admin-password-long")));
+    expect(results.filter((result) => result.status === "rejected" && result.reason instanceof HttpException && result.reason.getStatus() === 429)).toHaveLength(5);
+    expect(results.filter((result) => result.status === "rejected" && (result.reason as { response?: { code?: string } }).response?.code === "ADMIN_CURRENT_PASSWORD_INVALID")).toHaveLength(5);
+  });
+
   it("rejects a stale compare-and-update race without writing an audit event", async () => {
     const { service, tx, setUpdateAllowed } = await fixture();
     setUpdateAllowed(false);
