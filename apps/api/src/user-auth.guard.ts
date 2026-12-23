@@ -3,13 +3,18 @@ import { JwtService } from "@nestjs/jwt";
 import { PrismaService } from "./prisma.service.js";
 import type { UserClaims } from "./current-user.decorator.js";
 import { NotificationsService } from "./notifications.service.js";
+import { setPrivateQaVideoNoCache } from "./private-qa-video-cache.js";
 
 @Injectable()
 export class UserAuthGuard implements CanActivate {
   constructor(private readonly jwt: JwtService, private readonly prisma: PrismaService, @Optional() private readonly notifications?: NotificationsService) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
-    const request = context.switchToHttp().getRequest<{ headers: Record<string, string | undefined>; user?: UserClaims }>();
+    const http = context.switchToHttp();
+    const request = http.getRequest<{ headers: Record<string, string | undefined>; user?: UserClaims; path?: string; originalUrl?: string; url?: string }>();
+    setPrivateQaVideoNoCache(request.path ?? request.originalUrl ?? request.url ?? "", (name, value) => {
+      http.getResponse<{ setHeader(name: string, value: string): void }>().setHeader(name, value);
+    });
     const token = readBearerToken(request.headers.authorization);
     if (!token) throw new UnauthorizedException({ code: "AUTH_REQUIRED", message: "Sign in to continue." });
 
