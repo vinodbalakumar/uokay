@@ -9,8 +9,9 @@ import { colors } from "./theme";
 
 type LiveKitNative = typeof import("@livekit/react-native");
 type LiveKitClient = typeof import("livekit-client");
+type RegisterLocalStop = (stop: () => Promise<void>) => () => void;
 
-export function LiveMediaCall({ session, callId, mode }: { session: AuthSession; callId: string; mode: CallMode }) {
+export function LiveMediaCall({ session, callId, mode, registerLocalStop }: { session: AuthSession; callId: string; mode: CallMode; registerLocalStop: RegisterLocalStop }) {
   const [credentials, setCredentials] = useState<{ serverUrl: string; participantToken: string } | null>(null);
   const [sdk, setSdk] = useState<{ native: LiveKitNative; client: LiveKitClient } | null>(null);
   const [error, setError] = useState("");
@@ -43,14 +44,14 @@ export function LiveMediaCall({ session, callId, mode }: { session: AuthSession;
   if (isExpoGo) return <Text style={s.message}>Audio and video calls need the UOkay development build. Expo Go does not include the call module.</Text>;
   if (error) return <Text style={s.error}>{error}</Text>;
   if (!sdk || !credentials) return <ActivityIndicator color={colors.primary} />;
-  return <NativeRoom {...credentials} mode={mode} sdk={sdk} onRetry={() => {
+  return <NativeRoom {...credentials} mode={mode} sdk={sdk} registerLocalStop={registerLocalStop} onRetry={() => {
     setCredentials(null);
     setError("");
     setCredentialAttempt(value => value + 1);
   }} />;
 }
 
-function NativeRoom({ serverUrl, participantToken, mode, sdk, onRetry }: { serverUrl: string; participantToken: string; mode: CallMode; sdk: { native: LiveKitNative; client: LiveKitClient }; onRetry: () => void }) {
+function NativeRoom({ serverUrl, participantToken, mode, sdk, onRetry, registerLocalStop }: { serverUrl: string; participantToken: string; mode: CallMode; sdk: { native: LiveKitNative; client: LiveKitClient }; onRetry: () => void; registerLocalStop: RegisterLocalStop }) {
   const room = useMemo(() => new sdk.client.Room(), [sdk]);
   const [retrying, setRetrying] = useState(false);
   const [connectionError, setConnectionError] = useState("");
@@ -70,6 +71,8 @@ function NativeRoom({ serverUrl, participantToken, mode, sdk, onRetry }: { serve
       }),
     };
   }, [room, sdk]);
+
+  useEffect(() => registerLocalStop(mediaLifecycle.cleanup), [mediaLifecycle, registerLocalStop]);
 
   useEffect(() => {
     let active = true;

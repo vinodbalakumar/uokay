@@ -57,6 +57,7 @@ import { ProfileSettingsScreens, type ProfileSettingsView } from "./src/ProfileS
 import { PROFILE_CHILD_ROUTES, routeForProfileAction, type ProfileAction } from "./src/profile-navigation";
 import { UOkayLogo } from "./src/UOkayLogo";
 import { LiveMediaCall } from "./src/LiveMediaCall";
+import { callHangupAction, stopMediaBeforeCallSignal } from "./src/call-hangup";
 import { DEFAULT_LANGUAGE_PREFERENCES, UI_LANGUAGE_OPTIONS, CONVERSATION_LANGUAGE_OPTIONS, getSettingsCopy, mergeConversationLanguage, type LanguagePreferences, type UiLanguage } from "./src/language-preferences";
 import { loadLanguagePreferences, saveLanguagePreferences } from "./src/language-preference-storage";
 import { acceptCall, acceptFriendRequest, ApiRequestError, blockUser, cancelCall, claimSpinReward, clearSession, confirmSessionSwitch, consumeSessionReplacedNotice, createConversation, createFriendRequest, createLiveRoom, disconnectPresence, endCall, endLiveRoom, getBlockedAccounts, getCall, getCallHistory, getCurrentCall, getConversationMessages, getConversations, getCreatorApplication, getCreatorDiscovery, getDemoWallet, getFriends, getLiveRoom, getLiveRooms, getNotifications, getOnboardingStatus, getRandomConnectPricing, getRecommended, getSpinHistory, getSpinStatus, joinLiveRoom, joinLiveRoomWithConsent, leaveLiveRoom, markAllNotificationsRead as markAllNotificationsReadApi, markNotificationRead, promoteLiveRoomSpeaker, refreshPresence, revalidateSession, removeFriendRequest, requestOtp, restoreSession, sendConversationMessage, startDirectCall, startMatch, submitReport, subscribeSessionInvalidated, unblockUser, updateProfile, verifyOtp } from "./src/services/api";
@@ -454,6 +455,7 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
   const [bio, setBio] = useState("");
   const [languagePreferences, setLanguagePreferences] = useState<LanguagePreferences>(DEFAULT_LANGUAGE_PREFERENCES);
   const [call, setCall] = useState<CallSession | null>(null);
+  const [localMediaStoppedCallId, setLocalMediaStoppedCallId] = useState<string | null>(null);
   const [callDirection, setCallDirection] = useState<CallHistoryItem["direction"]>("OUTGOING");
   const [callRecoveryLoading, setCallRecoveryLoading] = useState(false);
   const [callRecoveryError, setCallRecoveryError] = useState("");
@@ -464,6 +466,12 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
   const cancelledMatchCallIdsRef = useRef(new Set<string>());
   const userEndedCallIdRef = useRef<string | null>(null);
   const callRef = useRef<CallSession | null>(null);
+  const callMediaStopRef = useRef<(() => Promise<void>) | null>(null);
+  const callEndAttemptRef = useRef(0);
+  const registerCallMediaStop = useCallback((stop: () => Promise<void>) => {
+    callMediaStopRef.current = stop;
+    return () => { if (callMediaStopRef.current === stop) callMediaStopRef.current = null; };
+  }, []);
   const [friendsOverview, setFriendsOverview] = useState<FriendsOverview | null>(null);
   const [conversations, setConversations] = useState<ConversationSummary[]>([]);
   const [socialLoading, setSocialLoading] = useState(false);
@@ -1359,16 +1367,31 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
 
   const stopCall = async () => {
     if (!session || !call || userEndedCallIdRef.current === call.id) return; userEndedCallIdRef.current = call.id; stopIncomingRing(); setBusy(true);
+    const endingCall = call;
+    const endingSessionUserId = session.user.id;
+    const attempt = ++callEndAttemptRef.current;
+    const stopLocalMedia = callMediaStopRef.current;
+    setLocalMediaStoppedCallId(endingCall.id);
     const shouldRateCompletedCall = call.status === "ACTIVE" && Boolean(call.startedAt && call.participant);
+    const signal = callHangupAction(call.status, callDirection) === "cancel"
+      ? () => cancelCall(session, endingCall.id)
+      : () => endCall(session, endingCall.id);
     try {
-      const finished = call.status === "QUEUED" || (call.status === "RINGING" && callDirection === "OUTGOING")
-        ? await cancelCall(session, call.id)
-        : await endCall(session, call.id);
-      callRef.current = finished;
-      setCall(finished);
-      setScreen(shouldRateCompletedCall && finished.status === "ENDED" ? "call" : "history");
-    }
-    catch (e) { userEndedCallIdRef.current = null; notify(errorText(e), true); } finally { setBusy(false); }
+      await stopMediaBeforeCallSignal({
+        stopLocalMedia: () => stopLocalMedia?.(),
+        signal,
+        isCurrent: () => callEndAttemptRef.current === attempt && sessionRef.current?.user.id === endingSessionUserId && callRef.current?.id === endingCall.id,
+        onEnded: finished => {
+          callRef.current = finished;
+          setCall(finished);
+          setScreen(shouldRateCompletedCall && finished.status === "ENDED" ? "call" : "history");
+        },
+        onFailure: cause => {
+          userEndedCallIdRef.current = null;
+          notify(`Your local call media is stopped, but the call did not end on the server. Tap End conversation to retry. ${errorText(cause)}`, true);
+        },
+      });
+    } finally { setBusy(false); }
   };
 
   const acceptIncomingCall = async () => {
@@ -2065,7 +2088,7 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
           <Text style={callStyles.statusTitle}>{call.status === "QUEUED" ? "Connecting you…" : call.status === "RINGING" ? incomingRinging ? "Ready when you are" : "Ringing…" : "Call accepted"}</Text>
           <Text style={callStyles.statusCopy}>{incomingRinging ? "Accept to start your private conversation." : call.status === "QUEUED" ? "We’re finding someone available for a conversation." : call.status === "RINGING" ? `Waiting for ${call.participant?.nickname ?? "them"} to answer.` : "The other person accepted. Check the media status below before speaking."}</Text>
         </View>
-        {call.status === "ACTIVE" && call.provider === "LIVEKIT_LOCAL" && session ? <View style={callStyles.media}><LiveMediaCall session={session} callId={call.id} mode={call.mode} /></View> : call.status === "ACTIVE" ? <Notice text="This call is using local signaling only. Start the local media service to enable audio and video." /> : null}
+        {call.status === "ACTIVE" && call.provider === "LIVEKIT_LOCAL" && session && localMediaStoppedCallId !== call.id ? <View style={callStyles.media}><LiveMediaCall session={session} callId={call.id} mode={call.mode} registerLocalStop={registerCallMediaStop} /></View> : call.status === "ACTIVE" && localMediaStoppedCallId !== call.id ? <Notice text="This call is using local signaling only. Start the local media service to enable audio and video." /> : null}
         {incomingRinging ? <View style={callStyles.actions}>
           <Pressable accessibilityRole="button" disabled={busy} onPress={() => void acceptIncomingCall()} style={[callStyles.primaryAction, call.mode === "VIDEO" && callStyles.primaryVideo, busy && s.disabled]}>
             <Ionicons name={call.mode === "VIDEO" ? "videocam" : "call"} size={19} color={colors.white} /><Text style={callStyles.primaryActionText}>{call.mode === "VIDEO" ? "Accept video" : "Accept audio"}</Text>
