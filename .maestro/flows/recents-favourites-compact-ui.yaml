@@ -1,0 +1,27 @@
+appId: com.uokay.app
+---
+- launchApp:
+    appId: com.uokay.app
+    clearState: false
+- tapOn:
+    id: tab-discover
+- assertVisible:
+    id: connect-spin-banner
+- assertVisible:
+    id: connect-people-heading
+- tapOn:
+    id: tab-history
+- assertVisible:
+    id: history-tab-recents
+- assertVisible:
+    id: history-tab-favourites
+- tapOn:
+    id: history-tab-favourites
+- assertVisible:
+    id: history-tab-recents
+- assertVisible:
+    id: history-tab-favourites
+- tapOn:
+    id: history-tab-recents
+- assertVisible:
+    id: history-tab-recents

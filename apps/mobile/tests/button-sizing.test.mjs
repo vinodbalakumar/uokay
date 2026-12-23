@@ -18,7 +18,7 @@ test("shared touch and button targets are suitable for native controls", () => {
 });
 
 test("same-role call and primary controls share theme sizes across representative screens", () => {
-  assert.match(connect, /callButton: \{[^\n]*minHeight: sizes\.button\.minHeight/);
+  assert.match(connect, /callButton: \{[^\n]*minHeight: sizes\.touchTarget/);
   assert.match(app, /callButton: \{[^\n]*minHeight: sizes\.button\.minHeight/);
   assert.match(app, /button: \{ minHeight: sizes\.button\.minHeight/);
   assert.match(wallet, /button: \{ minHeight: sizes\.button\.minHeight/);

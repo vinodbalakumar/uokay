@@ -69,8 +69,8 @@ const ProfileCard = memo(function ProfileCard({
       onPress={() => onCall(mode)}
       style={({ pressed }) => [styles.callButton, mode === "AUDIO" ? styles.audioButton : styles.videoButton, (!enabled || disabled) && styles.callDisabled, pressed && styles.pressed]}
     >
-      <Ionicons name={mode === "AUDIO" ? "call-outline" : "videocam-outline"} size={18} color={enabled ? colors.white : colors.textMuted} />
-      <Text style={[styles.callLabel, enabled && styles.enabledCallLabel]}>{mode === "AUDIO" ? "Audio" : "Video"}</Text>
+      <Ionicons name={mode === "AUDIO" ? "call-outline" : "videocam-outline"} size={17} color={enabled ? mode === "AUDIO" ? colors.primaryButton : colors.secondaryPressed : colors.textMuted} />
+      <Text style={[styles.callLabel, enabled && (mode === "AUDIO" ? styles.audioCallLabel : styles.videoCallLabel)]}>{mode === "AUDIO" ? "Audio" : "Video"}</Text>
     </Pressable>;
   };
 
@@ -128,12 +128,12 @@ export function ConnectScreen(props: ConnectScreenProps) {
       </View>
     </View>
     <View style={styles.heading}><Text style={styles.title}>Connect</Text><Text style={styles.subtitle}>Find someone to talk with</Text></View>
-    <Pressable accessibilityRole="button" accessibilityLabel={`Open Spin and Win. ${props.spinStatus?.eligible ? "A free spin is available." : "Daily rewards are waiting."}`} onPress={props.onOpenSpin} style={styles.spinBanner}>
+    <Pressable testID="connect-spin-banner" accessibilityRole="button" accessibilityLabel={`Open Spin and Win. ${props.spinStatus?.eligible ? "A free spin is available." : "Daily rewards are waiting."}`} onPress={props.onOpenSpin} style={styles.spinBanner}>
       <View style={styles.spinIcon}><Ionicons name="sparkles" size={22} color={colors.primary} /></View>
       <View style={styles.spinCopy}><Text style={styles.spinTitle}>Spin the Wheel. Win Big Rewards!</Text><Text style={styles.spinSubtitle}>{props.spinStatus?.eligible ? "A free spin is ready for you" : "Daily rewards are waiting"}</Text></View>
       <Ionicons name="chevron-forward" size={19} color={colors.white} />
     </Pressable>
-    <View style={styles.feedHeading}><View><Text style={styles.feedTitle}>People to meet</Text><Text style={styles.feedSubtitle}>Profiles and availability from UOkay</Text></View><Pressable accessibilityRole="button" accessibilityLabel="Refresh profiles" disabled={props.loading} onPress={props.onRefresh} style={styles.refresh}><Ionicons name="refresh-outline" size={20} color={colors.primary} /></Pressable></View>
+    <View testID="connect-people-heading" style={styles.feedHeading}><View><Text style={styles.feedTitle}>People to meet</Text><Text style={styles.feedSubtitle}>Profiles and availability from UOkay</Text></View><Pressable accessibilityRole="button" accessibilityLabel="Refresh profiles" disabled={props.loading} onPress={props.onRefresh} style={styles.refresh}><Ionicons name="refresh-outline" size={20} color={colors.primary} /></Pressable></View>
     {props.error ? <View accessibilityRole="alert" style={styles.errorBox}><Text style={styles.errorText}>{props.error}</Text><Pressable accessibilityRole="button" onPress={props.onRefresh}><Text style={styles.retryText}>Retry</Text></Pressable></View> : null}
     {props.notice ? <View accessibilityRole={props.noticeError ? "alert" : "text"} style={[styles.noticeBox, props.noticeError && styles.errorBox]}><Text style={[styles.noticeText, props.noticeError && styles.errorText]}>{props.notice}</Text></View> : null}
   </View>;
@@ -181,7 +181,7 @@ export function ConnectScreen(props: ConnectScreenProps) {
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background },
   listContent: { flexGrow: 1, width: "100%", maxWidth: 980, alignSelf: "center", paddingHorizontal: 16, paddingTop: 4, paddingBottom: 128, gap: 14 },
-  header: { gap: 15, paddingBottom: 1 },
+  header: { gap: 11, paddingBottom: 1 },
   topbar: { minHeight: 48, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10 },
   topbarActions: { flexDirection: "row", alignItems: "center", gap: 7 },
   balancePill: { minHeight: 38, flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 9, borderRadius: radius.pill, backgroundColor: colors.pinkSurface, borderWidth: 1, borderColor: colors.border },
@@ -191,13 +191,13 @@ const styles = StyleSheet.create({
   heading: { gap: 1 },
   title: { color: colors.textPrimary, fontSize: 26, lineHeight: 32, fontWeight: "900" },
   subtitle: { color: colors.textSecondary, fontSize: 13 },
-  spinBanner: { minHeight: 74, flexDirection: "row", alignItems: "center", gap: 11, paddingHorizontal: 13, paddingVertical: 10, borderRadius: 19, backgroundColor: colors.primaryButton },
-  spinIcon: { width: 44, height: 44, alignItems: "center", justifyContent: "center", borderRadius: 15, backgroundColor: colors.white },
+  spinBanner: { minHeight: sizes.button.minHeight, flexDirection: "row", alignItems: "center", gap: 9, paddingHorizontal: 11, paddingVertical: 7, borderRadius: 16, backgroundColor: colors.primaryButton },
+  spinIcon: { width: 36, height: 36, alignItems: "center", justifyContent: "center", borderRadius: 12, backgroundColor: colors.white },
   spinCopy: { flex: 1, gap: 3 },
-  spinTitle: { color: colors.white, fontSize: 14, fontWeight: "900" },
-  spinSubtitle: { color: colors.white, opacity: 0.88, fontSize: 11 },
+  spinTitle: { color: colors.white, fontSize: 13, fontWeight: "800" },
+  spinSubtitle: { color: colors.white, opacity: 0.88, fontSize: 10 },
   feedHeading: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12 },
-  feedTitle: { color: colors.textPrimary, fontSize: 20, fontWeight: "800" },
+  feedTitle: { color: colors.textPrimary, fontSize: 18, fontWeight: "800" },
   feedSubtitle: { color: colors.textMuted, fontSize: 11, marginTop: 2 },
   refresh: { width: sizes.touchTarget, height: sizes.touchTarget, alignItems: "center", justifyContent: "center", borderRadius: 14, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white },
   card: { flex: 1, minWidth: 0, overflow: "hidden", flexDirection: "row", alignItems: "stretch", borderRadius: radius.card, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white, ...shadows.card },
@@ -216,12 +216,13 @@ const styles = StyleSheet.create({
   interestChip: { maxWidth: "50%", minWidth: 0, paddingHorizontal: 7, paddingVertical: 3, borderRadius: radius.pill, backgroundColor: colors.pinkSurface },
   interestText: { color: colors.textPrimary, fontSize: 9, fontWeight: "700" },
   callRow: { flexDirection: "row", gap: 6, paddingTop: 1 },
-  callButton: { flex: 1, minWidth: 0, minHeight: sizes.button.minHeight, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 5, borderRadius: 12 },
-  audioButton: { backgroundColor: colors.primaryButton },
-  videoButton: { backgroundColor: colors.secondary },
+  callButton: { flex: 1, minWidth: 0, minHeight: sizes.touchTarget, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 5, paddingHorizontal: 8, borderRadius: 12, borderWidth: 1 },
+  audioButton: { backgroundColor: colors.pinkSurface, borderColor: colors.pinkBorder },
+  videoButton: { backgroundColor: colors.blueSurface, borderColor: colors.blueBorder },
   callDisabled: { backgroundColor: colors.offlineSurface },
-  callLabel: { color: colors.textMuted, fontSize: 11, fontWeight: "800" },
-  enabledCallLabel: { color: colors.white },
+  callLabel: { color: colors.textMuted, fontSize: 11, fontWeight: "700" },
+  audioCallLabel: { color: colors.primaryButton },
+  videoCallLabel: { color: colors.secondaryPressed },
   pressed: { opacity: 0.8 },
   column: { gap: 14 },
   matchDock: { position: "absolute", left: 16, right: 16, bottom: 8, maxWidth: 948, alignSelf: "center", minHeight: 66, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8, paddingVertical: 9, paddingHorizontal: 13, borderRadius: 20, backgroundColor: colors.primaryButton, ...shadows.card, elevation: 5 },
