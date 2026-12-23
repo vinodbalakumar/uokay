@@ -89,4 +89,3 @@ test("native boundary foreground-only, asks once on undetermined permission, ser
   assert.ok(config.expo.android.permissions.includes("android.permission.ACCESS_COARSE_LOCATION"));
   assert.ok(!config.expo.android.permissions.includes("android.permission.ACCESS_BACKGROUND_LOCATION"));
 });
-

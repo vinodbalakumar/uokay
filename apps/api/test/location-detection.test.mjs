@@ -40,4 +40,3 @@ test("ordered resolution prevents weaker estimates replacing stored GPS/IP data"
   assert.equal(automaticLocationSource(legacy), "IP_GEOLOCATION");
   assert.equal(canReplaceDetectedLocation(legacy, region), false);
 });
-

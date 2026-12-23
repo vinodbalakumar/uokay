@@ -80,4 +80,3 @@ export function detectedLocationLabel(fields: LocationFields): string | null {
   if (!label) return null;
   return source === "DEVICE_REGION" ? "Estimated country: " + label : "Approx. " + label;
 }
-

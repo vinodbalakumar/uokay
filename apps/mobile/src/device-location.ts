@@ -60,4 +60,3 @@ export function refreshForegroundApproximateLocation(session: AuthSession, saved
   inFlight.set(saved.id, task);
   return task;
 }
-
