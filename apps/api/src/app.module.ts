@@ -56,7 +56,8 @@ import { StorePurchaseController } from "./store-purchase.controller.js";
 import { StorePurchaseService } from "./store-purchase.service.js";
 import { STORE_PURCHASE_VERIFIER, UnavailableStorePurchaseVerifier } from "./store-purchase-verifier.js";
 import { NativePushController } from "./native-push.controller.js";
-import { NativePushDispatcher, NativePushService } from "./native-push.service.js";
+import { NATIVE_PUSH_PROVIDER, NativePushDispatcher, NativePushService } from "./native-push.service.js";
+import { DirectNativePushProvider } from "./native-push.providers.js";
 import { CallRecordingConsentController, CallRecordingReadinessController } from "./call-recording-consent.controller.js";
 import { CallRecordingConsentService } from "./call-recording-consent.service.js";
 
@@ -126,6 +127,21 @@ import { CallRecordingConsentService } from "./call-recording-consent.service.js
     QaOtpAdminService,
     AdminPasswordService,
     { provide: "NATIVE_PUSH_TOKEN_ENCRYPTION_KEY", useValue: configuration.nativePushTokenEncryptionKey },
+    {
+      provide: NATIVE_PUSH_PROVIDER,
+      useFactory: () => {
+        const adapterConfig = {
+          ...(configuration.nativePushFcmProjectId && configuration.nativePushFcmClientEmail && configuration.nativePushFcmPrivateKey
+            ? { fcm: { projectId: configuration.nativePushFcmProjectId, clientEmail: configuration.nativePushFcmClientEmail, privateKey: configuration.nativePushFcmPrivateKey } }
+            : {}),
+          ...(configuration.nativePushApnsTeamId && configuration.nativePushApnsKeyId && configuration.nativePushApnsTopic && configuration.nativePushApnsPrivateKey
+            ? { apns: { teamId: configuration.nativePushApnsTeamId, keyId: configuration.nativePushApnsKeyId, topic: configuration.nativePushApnsTopic, privateKey: configuration.nativePushApnsPrivateKey } }
+            : {}),
+        };
+        const provider = new DirectNativePushProvider(adapterConfig);
+        return provider.supports("FCM", "DEVELOPMENT") || provider.supports("APNS", "DEVELOPMENT") ? provider : undefined;
+      },
+    },
     NativePushService,
     NativePushDispatcher,
     CallRecordingConsentService,

@@ -7,7 +7,12 @@ import { PrismaService } from "./prisma.service.js";
 export const NATIVE_PUSH_PROVIDER = Symbol("NATIVE_PUSH_PROVIDER");
 
 export interface NativePushProvider {
-  send(input: { token: string; event: NativePushEvent; payload: Readonly<Record<string, string>>; idempotencyKey: string }): Promise<void>;
+  supports(provider: ProviderName, environment: NativePushEnvironment): boolean;
+  send(input: { provider: ProviderName; environment: NativePushEnvironment; token: string; event: NativePushEvent; payload: Readonly<Record<string, string>>; idempotencyKey: string }): Promise<void>;
+}
+
+export class InvalidNativePushTokenError extends Error {
+  constructor() { super("The provider rejected a device token."); this.name = "InvalidNativePushTokenError"; }
 }
 
 export type NativePushRegistrationInput = {
@@ -105,12 +110,12 @@ export class NativePushDispatcher {
     this.vault = new NativePushTokenVault(encodedKey ?? configuration.nativePushTokenEncryptionKey);
   }
 
-  async dispatch(userId: string, event: NativePushEvent, payload: Readonly<Record<string, string>>, idempotencyKey: string, sessionId?: string): Promise<{ status: "DELIVERED" | "NOT_CONFIGURED" | "NOT_AUTHORIZED"; delivered: number }> {
-    if (!this.provider || !this.vault.configured) return { status: "NOT_CONFIGURED", delivered: 0 };
-    if (!idempotencyKey || idempotencyKey.length > 320) return { status: "NOT_AUTHORIZED", delivered: 0 };
+  async dispatch(userId: string, event: NativePushEvent, payload: Readonly<Record<string, string>>, idempotencyKey: string, sessionId?: string): Promise<{ status: "DELIVERED" | "PARTIAL" | "FAILED" | "NOT_CONFIGURED" | "NOT_AUTHORIZED"; delivered: number; removed: number; failed: number }> {
+    if (!this.provider || !this.vault.configured) return { status: "NOT_CONFIGURED", delivered: 0, removed: 0, failed: 0 };
+    if (!isSafePayload(event, payload) || !idempotencyKey || idempotencyKey.length > 320) return { status: "NOT_AUTHORIZED", delivered: 0, removed: 0, failed: 0 };
 
     const owner = await this.prisma.user.findFirst({ where: { id: userId, status: "ACTIVE" }, select: { notifyFavouriteOnline: true } });
-    if (!owner || (event === "FAVOURITE_AVAILABLE" && !owner.notifyFavouriteOnline)) return { status: "NOT_AUTHORIZED", delivered: 0 };
+    if (!owner || (event === "FAVOURITE_AVAILABLE" && !owner.notifyFavouriteOnline)) return { status: "NOT_AUTHORIZED", delivered: 0, removed: 0, failed: 0 };
     const now = new Date();
     const rows = await this.prisma.nativePushRegistration.findMany({
       where: {
@@ -119,17 +124,40 @@ export class NativePushDispatcher {
         ...(sessionId ? { sessionId } : {}),
         session: { revokedAt: null, OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] },
       },
-      select: { id: true, tokenCiphertext: true, tokenNonce: true, tokenTag: true, encryptionVersion: true },
+      select: { id: true, provider: true, environment: true, tokenCiphertext: true, tokenNonce: true, tokenTag: true, encryptionVersion: true },
     });
-    if (!rows.length) return { status: "NOT_AUTHORIZED", delivered: 0 };
+    if (!rows.length) return { status: "NOT_AUTHORIZED", delivered: 0, removed: 0, failed: 0 };
 
     let delivered = 0;
+    let removed = 0;
+    let failed = 0;
     for (const row of rows) {
-      await this.provider.send({ token: this.vault.decrypt(row), event, payload, idempotencyKey: `${idempotencyKey}:${row.id}` });
-      delivered++;
+      if (!this.provider.supports(row.provider, row.environment)) continue;
+      try {
+        await this.provider.send({ provider: row.provider, environment: row.environment, token: this.vault.decrypt(row), event, payload, idempotencyKey: `${idempotencyKey}:${row.id}` });
+        delivered++;
+      } catch (error) {
+        if (error instanceof InvalidNativePushTokenError) {
+          const result = await this.prisma.nativePushRegistration.deleteMany({ where: { id: row.id, userId } });
+          removed += result.count;
+          failed++;
+        } else failed++;
+      }
     }
-    return { status: "DELIVERED", delivered };
+    if (delivered === 0 && removed === 0 && failed === 0) return { status: "NOT_CONFIGURED", delivered, removed, failed };
+    const status = failed ? (delivered ? "PARTIAL" : "FAILED") : "DELIVERED";
+    return { status, delivered, removed, failed };
   }
+}
+
+function isSafePayload(event: NativePushEvent, payload: Readonly<Record<string, string>>): boolean {
+  const allowed = event === "FAVOURITE_AVAILABLE" ? new Set(["route"])
+    : event === "SESSION_REPLACED" ? new Set(["route"])
+    : new Set(["route", "callId"]);
+  if (!payload || typeof payload !== "object" || Object.keys(payload).some((key) => !allowed.has(key))) return false;
+  if (event === "FAVOURITE_AVAILABLE") return payload.route === "favourites";
+  if (event === "SESSION_REPLACED") return payload.route === "login";
+  return payload.route === "call" && typeof payload.callId === "string" && /^[a-f0-9-]{36}$/i.test(payload.callId);
 }
 
 function validateRegistration(installationId: string, input: NativePushRegistrationInput): void {

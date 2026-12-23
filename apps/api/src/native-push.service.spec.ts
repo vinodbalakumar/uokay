@@ -1,6 +1,6 @@
 import { jest } from "@jest/globals";
 import { BadRequestException, ConflictException, ForbiddenException, ServiceUnavailableException } from "@nestjs/common";
-import { NativePushDispatcher, NativePushService, NativePushTokenVault } from "./native-push.service.js";
+import { InvalidNativePushTokenError, NativePushDispatcher, NativePushService, NativePushTokenVault } from "./native-push.service.js";
 import type { NativePushEvent } from "@prisma/client";
 import type { PrismaService } from "./prisma.service.js";
 
@@ -102,7 +102,7 @@ describe("NativePushDispatcher", () => {
     const findMany = jest.fn();
     const prisma = { user: { findFirst: findUnique }, nativePushRegistration: { findMany } } as unknown as PrismaService;
     const dispatcher = new NativePushDispatcher(prisma, undefined, encryptionKey);
-    await expect(dispatcher.dispatch(userId, "INCOMING_CALL", { callId: "synthetic-call" }, "event-1", sessionId)).resolves.toEqual({ status: "NOT_CONFIGURED", delivered: 0 });
+    await expect(dispatcher.dispatch(userId, "INCOMING_CALL", { route: "call", callId: "11111111-1111-4111-8111-111111111111" }, "event-1", sessionId)).resolves.toEqual({ status: "NOT_CONFIGURED", delivered: 0, removed: 0, failed: 0 });
     expect(findUnique).not.toHaveBeenCalled();
     expect(findMany).not.toHaveBeenCalled();
   });
@@ -114,9 +114,49 @@ describe("NativePushDispatcher", () => {
       user: { findFirst: async () => ({ notifyFavouriteOnline: false }) },
       nativePushRegistration: { findMany },
     } as unknown as PrismaService;
-    const dispatcher = new NativePushDispatcher(prisma, { send }, encryptionKey);
-    await expect(dispatcher.dispatch(userId, "FAVOURITE_AVAILABLE", { route: "favourites" }, "event-2")).resolves.toEqual({ status: "NOT_AUTHORIZED", delivered: 0 });
+    const dispatcher = new NativePushDispatcher(prisma, { supports: () => true, send }, encryptionKey);
+    await expect(dispatcher.dispatch(userId, "FAVOURITE_AVAILABLE", { route: "favourites" }, "event-2")).resolves.toEqual({ status: "NOT_AUTHORIZED", delivered: 0, removed: 0, failed: 0 });
     expect(findMany).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("sends only to a registration authorized for that exact event", async () => {
+    const encrypted = new NativePushTokenVault(encryptionKey).encrypt(token);
+    const findMany = jest.fn(async () => [{ id: "favourite-registration", provider: "FCM", environment: "DEVELOPMENT", ...encrypted, encryptionVersion: 1 }]);
+    const send = jest.fn(async () => undefined);
+    const prisma = {
+      user: { findFirst: async () => ({ notifyFavouriteOnline: true }) },
+      nativePushRegistration: { findMany },
+    } as unknown as PrismaService;
+    const dispatcher = new NativePushDispatcher(prisma, { supports: (provider) => provider === "FCM", send }, encryptionKey);
+    await expect(dispatcher.dispatch(userId, "FAVOURITE_AVAILABLE", { route: "favourites" }, "event-5")).resolves.toEqual({ status: "DELIVERED", delivered: 1, removed: 0, failed: 0 });
+    expect(findMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ userId, authorizedEvents: { has: "FAVOURITE_AVAILABLE" } }) }));
+    expect(send).toHaveBeenCalledWith(expect.objectContaining({ provider: "FCM", environment: "DEVELOPMENT", event: "FAVOURITE_AVAILABLE", payload: { route: "favourites" } }));
+  });
+
+  it("removes invalid provider tokens without logging or exposing their value", async () => {
+    const encrypted = new NativePushTokenVault(encryptionKey).encrypt(token);
+    const findMany = jest.fn(async () => [{ id: "push-registration-1", provider: "FCM", environment: "DEVELOPMENT", ...encrypted, encryptionVersion: 1 }]);
+    const deleteMany = jest.fn(async () => ({ count: 1 }));
+    const prisma = {
+      user: { findFirst: async () => ({ notifyFavouriteOnline: true }) },
+      nativePushRegistration: { findMany, deleteMany },
+    } as unknown as PrismaService;
+    const send = jest.fn(async () => { throw new InvalidNativePushTokenError(); });
+    const dispatcher = new NativePushDispatcher(prisma, { supports: () => true, send }, encryptionKey);
+    await expect(dispatcher.dispatch(userId, "INCOMING_CALL", { route: "call", callId: "11111111-1111-4111-8111-111111111111" }, "event-3", sessionId)).resolves.toEqual({ status: "FAILED", delivered: 0, removed: 1, failed: 1 });
+    expect(deleteMany).toHaveBeenCalledWith({ where: { id: "push-registration-1", userId } });
+    expect(JSON.stringify(deleteMany.mock.calls)).not.toContain(token);
+  });
+
+  it("rejects data payloads that could include names, phone numbers or other unapproved fields", async () => {
+    const send = jest.fn(async () => undefined);
+    const prisma = {
+      user: { findFirst: async () => ({ notifyFavouriteOnline: true }) },
+      nativePushRegistration: { findMany: jest.fn() },
+    } as unknown as PrismaService;
+    const dispatcher = new NativePushDispatcher(prisma, { supports: () => true, send }, encryptionKey);
+    await expect(dispatcher.dispatch(userId, "FAVOURITE_AVAILABLE", { route: "favourites", nickname: "Synthetic name" }, "event-4")).resolves.toMatchObject({ status: "NOT_AUTHORIZED" });
     expect(send).not.toHaveBeenCalled();
   });
 });

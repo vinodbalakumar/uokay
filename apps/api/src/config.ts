@@ -25,6 +25,13 @@ export const configuration = {
       ? configuredSecret
       : randomBytes(48).toString("base64url"),
   nativePushTokenEncryptionKey: process.env.NATIVE_PUSH_TOKEN_ENCRYPTION_KEY?.trim() || null,
+  nativePushFcmProjectId: process.env.NATIVE_PUSH_FCM_PROJECT_ID?.trim() || null,
+  nativePushFcmClientEmail: process.env.NATIVE_PUSH_FCM_CLIENT_EMAIL?.trim() || null,
+  nativePushFcmPrivateKey: process.env.NATIVE_PUSH_FCM_PRIVATE_KEY?.trim() || null,
+  nativePushApnsTeamId: process.env.NATIVE_PUSH_APNS_TEAM_ID?.trim() || null,
+  nativePushApnsKeyId: process.env.NATIVE_PUSH_APNS_KEY_ID?.trim() || null,
+  nativePushApnsTopic: process.env.NATIVE_PUSH_APNS_TOPIC?.trim() || null,
+  nativePushApnsPrivateKey: process.env.NATIVE_PUSH_APNS_PRIVATE_KEY?.trim() || null,
   qaOtpCredentialsFile: process.env.QA_OTP_CREDENTIALS_FILE?.trim() || null,
   qaOtpOwnerAdminId: process.env.QA_OTP_OWNER_ADMIN_ID?.trim() || null,
   qaOtpReadbackKey: process.env.QA_OTP_READBACK_KEY?.trim() || null,

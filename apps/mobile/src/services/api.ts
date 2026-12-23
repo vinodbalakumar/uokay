@@ -762,6 +762,28 @@ export function updateFavouriteOnlinePreference(session: AuthSession, enabled: b
   return request<{ enabled: boolean }>("/api/v1/favourites/notification-preference", { method: "PUT", body: JSON.stringify({ enabled }) }, accessToken(session));
 }
 
+export type NativePushEvent = "FAVOURITE_AVAILABLE" | "INCOMING_CALL" | "SESSION_REPLACED";
+export type NativePushDeviceProvider = "FCM" | "APNS";
+export type NativePushDeviceEnvironment = "DEVELOPMENT" | "PRODUCTION";
+
+/** Register an OS-issued token against this authenticated account and current install. */
+export async function registerNativePushDevice(
+  session: AuthSession,
+  input: { provider: NativePushDeviceProvider; environment: NativePushDeviceEnvironment; token: string; authorizedEvents: NativePushEvent[] },
+): Promise<{ registered: true }> {
+  const installationId = await currentInstallationId();
+  return request(`/api/v1/notifications/devices/${encodeURIComponent(installationId)}`, {
+    method: "PUT",
+    body: JSON.stringify(input),
+  }, accessToken(session));
+}
+
+/** Explicitly revoke this account's token on the current install. Sign-out also revokes it server-side. */
+export async function unregisterNativePushDevice(session: AuthSession): Promise<{ removed: number }> {
+  const installationId = await currentInstallationId();
+  return request(`/api/v1/notifications/devices/${encodeURIComponent(installationId)}`, { method: "DELETE" }, accessToken(session));
+}
+
 export function acceptCall(session: AuthSession, id: string) {
   return request<CallSession>(API_ROUTES.acceptCall(id), { method: "POST" }, accessToken(session));
 }
