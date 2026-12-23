@@ -19,9 +19,30 @@ Push-Location -LiteralPath $repo
 try {
   $revision = (git rev-parse --verify "$SourceRevision^{commit}").Trim()
   if ($LASTEXITCODE -ne 0 -or $revision -notmatch '^[a-f0-9]{40}$') { throw 'Source commit unavailable.' }
-  $inputs = @('package.json','pnpm-lock.yaml','pnpm-workspace.yaml','tsconfig.base.json','patches','apps/api/package.json','packages/contracts/package.json','docker/api-private-qa.Dockerfile','docker/api-entrypoint.mjs')
+  $inputs = @('package.json','pnpm-workspace.yaml','tsconfig.base.json','patches','apps/api/package.json','packages/contracts/package.json','docker/api-private-qa.Dockerfile','docker/api-entrypoint.mjs')
   $changes = git diff --name-only $baseRevision $revision -- $inputs
   if ($LASTEXITCODE -ne 0 -or $changes) { throw "Cached dependency/build inputs changed; use normal frozen build instead. $changes" }
+  $baseLock = (git show "${baseRevision}:pnpm-lock.yaml" | Out-String)
+  $sourceLock = (git show "${revision}:pnpm-lock.yaml" | Out-String)
+  if ($LASTEXITCODE -ne 0 -or !$baseLock -or !$sourceLock) { throw 'Could not read both lockfiles for filtered dependency validation.' }
+  function LockImporter([string]$lockText,[string]$importer) {
+    $lines = $lockText -split "`n"
+    $start = -1
+    for ($i=0; $i -lt $lines.Length; $i++) { if ($lines[$i] -match ("^  " + [regex]::Escape($importer) + ":\s*$")) { $start = $i; break } }
+    if ($start -lt 0) { return $null }
+    $end = $start + 1
+    while ($end -lt $lines.Length -and $lines[$end] -notmatch '^  [^\s]') { $end++ }
+    return ($lines[$start..($end-1)] -join "`n").TrimEnd()
+  }
+  foreach ($importer in @('apps/api','packages/contracts')) {
+    if ((LockImporter $baseLock $importer) -cne (LockImporter $sourceLock $importer)) { throw "Filtered dependency importer changed: $importer" }
+  }
+  $lockStats = (git diff --numstat $baseRevision $revision -- pnpm-lock.yaml | Out-String).Trim()
+  if ($LASTEXITCODE -ne 0) { throw 'Could not inspect lockfile delta.' }
+  if ($lockStats) {
+    $parts = $lockStats -split '\s+'
+    if ($parts.Length -lt 3 -or $parts[1] -ne '0') { throw 'Lockfile includes removals or rewrites; cached dependency build is unsafe.' }
+  }
   $staging = Join-Path $env:TEMP ('uokay-api-cached-' + [Guid]::NewGuid().ToString('N'))
   New-Item -ItemType Directory -Path $staging | Out-Null
   $archive = Join-Path $staging 'source.tar'
