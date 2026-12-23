@@ -226,7 +226,7 @@ export function ProfileSettingsScreens({ session, currentProfile, initialScreen,
   const detectedLocation = formatPrivateDetectedLocation(profile);
   const pageTitle = view === "menu" ? "Profile settings" : MENUS.find((item) => item.key === view)?.title ?? "Profile settings";
   const maxWidth = width >= 768 ? 680 : 600;
-  return <View style={styles.root}
+  return <View testID={view === "location" ? "profile-location-settings-screen" : undefined} style={styles.root}
     onTouchStart={(event) => { swipeStart.current = { x: event.nativeEvent.pageX, y: event.nativeEvent.pageY }; }}
     onTouchEnd={(event) => {
       const start = swipeStart.current; swipeStart.current = null;
@@ -237,7 +237,7 @@ export function ProfileSettingsScreens({ session, currentProfile, initialScreen,
   >
     <ScrollView contentContainerStyle={[styles.page, { maxWidth, paddingBottom: view === "menu" ? 36 : 112 }]} keyboardShouldPersistTaps="handled">
       <View style={styles.header}>
-        <LocalPressable accessibilityRole="button" accessibilityLabel="Go back" onPress={closeOrBack} style={styles.back}><Ionicons name="chevron-back" size={23} color={colors.textPrimary} /></LocalPressable>
+        <LocalPressable testID="profile-settings-back-navigation" accessibilityRole="button" accessibilityLabel="Go back" onPress={closeOrBack} style={styles.back}><Ionicons name="chevron-back" size={23} color={colors.textPrimary} /></LocalPressable>
         <View style={{ flex: 1 }}><Text style={styles.eyebrow}>YOUR PROFILE</Text><Text style={styles.title}>{pageTitle}</Text></View>
         <View style={styles.headerSpacer} />
       </View>
@@ -247,15 +247,15 @@ export function ProfileSettingsScreens({ session, currentProfile, initialScreen,
 
       {view === "gender" ? <View style={styles.card}>{GENDER_OPTIONS.map((option) => <SelectRow key={option.value} title={option.label} selected={gender === option.value} icon={option.icon} accent={option.accent} onPress={() => setGender(option.value)} />)}</View> : null}
       {view === "discovery" ? <View style={styles.card}>{DISCOVERY_OPTIONS.map((option) => <SelectRow key={option.value} title={option.label} selected={discovery === option.value} onPress={() => setDiscovery(option.value)} />)}</View> : null}
-      {view === "location" ? <View style={styles.card}>
+      {view === "location" ? <View testID="profile-location-controls" style={styles.card}>
         <Text style={styles.listHeading}>Your location</Text>
         <Text style={styles.rowSubtitle}>Optional and approximate. With permission, UOkay checks location while open; otherwise it tries internet location, then estimates country from your device timezone or region. Only place labels are saved.</Text>
         <LocalPressable accessibilityRole="link" onPress={() => void Linking.openURL("https://db-ip.com")}><Text style={styles.locationLookupText}>IP Geolocation by DB-IP</Text></LocalPressable>
-        <PreferenceSwitch title="Detect approximate location" detail="City, state and country when available. No background tracking, stored coordinates or IP address." icon="globe-outline" color={colors.secondary} value={autoLocationEnabled} onChange={(value) => { setAutoLocationEnabled(value); setLocationNotice(""); }} />
+        <PreferenceSwitch testID="profile-location-detect" title="Detect approximate location" detail="City, state and country when available. No background tracking, stored coordinates or IP address." icon="globe-outline" color={colors.secondary} value={autoLocationEnabled} onChange={(value) => { setAutoLocationEnabled(value); setLocationNotice(""); }} />
         <View style={styles.separator} />
-        <PreferenceSwitch title="Show location on my profile" detail="Allow your approximate city, state, country or manual place name on profile cards" icon="location-outline" color={colors.primary} value={showLocation} onChange={(value) => { setShowLocation(value); setLocationNotice(""); }} />
+        <PreferenceSwitch testID="profile-location-sharing" title="Show location on my profile" detail="Allow your approximate city, state, country or manual place name on profile cards" icon="location-outline" color={colors.primary} value={showLocation} onChange={(value) => { setShowLocation(value); setLocationNotice(""); }} />
         <Text style={styles.listHeading}>Manual city, state or country</Text>
-        <LocalizedTextInput accessibilityLabel="Manual public city or region" value={manualLocationName} onChangeText={(value) => { setManualLocationName(value); setLocationNotice(""); }} placeholder="Optional manual location" placeholderTextColor={colors.textMuted} maxLength={120} style={styles.search} />
+        <LocalizedTextInput testID="profile-location-manual-entry" accessibilityLabel="Manual public city or region" value={manualLocationName} onChangeText={(value) => { setManualLocationName(value); setLocationNotice(""); }} placeholder="Optional manual location" placeholderTextColor={colors.textMuted} maxLength={120} style={styles.search} />
         <Text style={styles.rowSubtitle}>Use a city or region only, not an address or live location.</Text>
         {autoLocationEnabled ? <Text style={styles.rowSubtitle}>{detectedLocation ? (profile.locationSource === "DEVICE_REGION" ? detectedLocation : "Detected approximately: " + detectedLocation) : "No location estimate yet. Save and refresh, or enter a manual place."}</Text> : <Text style={styles.rowSubtitle}>Automatic detection is off. Your manual location is optional.</Text>}
         <Text style={styles.rowSubtitle}>{showLocation ? "Sharing enabled: cards can show your detected or manual city when available." : "Sharing off: other people cannot see your saved location."}</Text>
@@ -314,8 +314,8 @@ function CheckRow({ title, detail, selected, onPress }: { title: string; detail:
   return <LocalPressable accessibilityRole="checkbox" accessibilityState={{ checked: selected }} onPress={onPress} style={styles.checkRow}><View style={{ flex: 1 }}><Text style={styles.rowTitle}>{title}</Text><Text style={styles.rowSubtitle}>{detail}</Text></View><Ionicons name={selected ? "checkbox" : "square-outline"} size={22} color={selected ? colors.primaryButton : colors.textMuted} /></LocalPressable>;
 }
 
-function PreferenceSwitch({ title, detail, icon, color, value, onChange }: { title: string; detail: string; icon: keyof typeof Ionicons.glyphMap; color: string; value: boolean; onChange: (next: boolean) => void }) {
-  return <View style={styles.preference}><Ionicons name={icon} size={22} color={color} /><View style={{ flex: 1 }}><Text style={styles.rowTitle}>{title}</Text><Text style={styles.rowSubtitle}>{detail}</Text></View><Switch accessibilityLabel={title} value={value} onValueChange={onChange} trackColor={{ false: colors.inputBorder, true: colors.primary }} thumbColor={colors.white} /></View>;
+function PreferenceSwitch({ title, detail, icon, color, value, onChange, testID }: { title: string; detail: string; icon: keyof typeof Ionicons.glyphMap; color: string; value: boolean; onChange: (next: boolean) => void; testID?: string }) {
+  return <View style={styles.preference}><Ionicons name={icon} size={22} color={color} /><View style={{ flex: 1 }}><Text style={styles.rowTitle}>{title}</Text><Text style={styles.rowSubtitle}>{detail}</Text></View><Switch testID={testID} accessibilityLabel={title} value={value} onValueChange={onChange} trackColor={{ false: colors.inputBorder, true: colors.primary }} thumbColor={colors.white} /></View>;
 }
 
 function InlineMessage({ text, retry }: { text: string; retry: () => void }) {

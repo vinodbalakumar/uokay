@@ -102,6 +102,7 @@ export function WelcomeScreen({ onGetStarted, onAbout, onLegal, startupError, re
 
   return (
     <ScrollView
+      testID="welcome-screen"
       style={styles.scroll}
       contentContainerStyle={[styles.page, tablet && styles.pageTablet]}
       showsVerticalScrollIndicator={false}

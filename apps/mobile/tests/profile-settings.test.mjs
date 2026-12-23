@@ -61,7 +61,7 @@ test("onboarding offers separate optional location detection and sharing, neithe
   assert.match(onboarding, /title="Detect approximate location"/);
   assert.match(onboarding, /title="Show location on my profile"/);
   assert.match(onboarding, /autoLocationEnabled, showLocation,/);
-  assert.match(settings, /view === "location" \? <View style=\{styles\.card\}>/);
+  assert.match(settings, /view === "location" \? <View testID="profile-location-controls" style=\{styles\.card\}>/);
   assert.match(settings, /manualLocationName: manualLocationName\.trim\(\) \|\| null/);
   assert.match(settings, /onSaved\(updated, true\)/);
 });

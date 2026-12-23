@@ -32,6 +32,8 @@ import { BlockedAccounts } from "./src/BlockedAccounts";
 import { AboutUOkay } from "./src/AboutUOkay";
 import { SplashScreenView } from "./src/SplashScreenView";
 import { WelcomeScreen } from "./src/WelcomeScreen";
+import { PermissionPrimer } from "./src/PermissionPrimer";
+import { completePermissionPrimer, permissionPrimerWasCompleted } from "./src/permission-primer-state";
 import { LoginScreen } from "./src/LoginScreen";
 import { OnboardingFlow } from "./src/OnboardingFlow";
 import { ProfileAvatar } from "./src/ProfileAvatar";
@@ -67,7 +69,7 @@ import { refreshForegroundApproximateLocation } from "./src/device-location";
 
 void SplashScreen.preventAutoHideAsync().catch(() => undefined);
 
-type Screen = "welcome" | "about" | "auth" | "verify" | "onboarding" | "home" | "discover" | "creator-connect" | "spotlight" | "friends" | "rooms" | "room-category" | "room" | "games" | "history" | "spin" | "spin-history" | "spin-rules" | "profile" | "edit-profile" | "photo" | "gender-settings" | "discovery-settings" | "language-settings" | "location-settings" | "interest-settings" | "call-settings" | "avatar-selection" | "wallet" | "host" | "privacy" | "person" | "call" | "chat" | "report" | "settings" | "notifications" | "blocked" | "release-notes";
+type Screen = "permission-primer" | "welcome" | "about" | "auth" | "verify" | "onboarding" | "home" | "discover" | "creator-connect" | "spotlight" | "friends" | "rooms" | "room-category" | "room" | "games" | "history" | "spin" | "spin-history" | "spin-rules" | "profile" | "edit-profile" | "photo" | "gender-settings" | "discovery-settings" | "language-settings" | "location-settings" | "interest-settings" | "call-settings" | "avatar-selection" | "wallet" | "host" | "privacy" | "person" | "call" | "chat" | "report" | "settings" | "notifications" | "blocked" | "release-notes";
 type Tab = Extract<Screen, "home" | "discover" | "friends" | "rooms" | "history">;
 type PendingAuth = { countryCode: string; phoneNumber: string };
 const API_BOOTSTRAP_TIMEOUT_MS = 3_500;
@@ -311,8 +313,8 @@ function ProfilePhotoButton({ uri, fallbackImageUri, displayName, gender, onPres
 
 function Card({ children, style }: { children: React.ReactNode; style?: object }) { return <View style={[s.card, style]}>{children}</View>; }
 
-function ProfileNavigationRow({ icon, label, summary, onPress, disabled = false }: { icon: keyof typeof Ionicons.glyphMap; label: string; summary?: string; onPress?: () => void; disabled?: boolean }) {
-  return <Pressable accessibilityRole={disabled ? "text" : "button"} accessibilityState={{ disabled }} accessibilityLabel={summary ? `${label}, ${summary}` : label} disabled={disabled} onPress={onPress} style={({ pressed }) => [s.settingRow, disabled && { opacity: 0.62 }, pressed && !disabled && s.pressed]}>
+function ProfileNavigationRow({ icon, label, summary, onPress, disabled = false, testID }: { icon: keyof typeof Ionicons.glyphMap; label: string; summary?: string; onPress?: () => void; disabled?: boolean; testID?: string }) {
+  return <Pressable testID={testID} accessibilityRole={disabled ? "text" : "button"} accessibilityState={{ disabled }} accessibilityLabel={summary ? `${label}, ${summary}` : label} disabled={disabled} onPress={onPress} style={({ pressed }) => [s.settingRow, disabled && { opacity: 0.62 }, pressed && !disabled && s.pressed]}>
     <Ionicons name={icon} size={20} color={disabled ? colors.textMuted : colors.primaryButton} />
     <View style={{ flex: 1, minWidth: 0, gap: 2 }}><Text numberOfLines={1} style={{ color: colors.textPrimary, fontWeight: "700" }}>{label}</Text>{summary ? <Text numberOfLines={1} ellipsizeMode="tail" style={s.small}>{summary}</Text> : null}</View>
     {disabled ? <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}><Text style={s.small}>Coming Soon</Text><Ionicons name="lock-closed-outline" size={15} color={colors.textMuted} /></View> : <Ionicons name="chevron-forward" size={17} color={colors.textMuted} />}
@@ -354,6 +356,7 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
   }, []);
   const maxWidth = wide ? 760 : 600;
   const [screen, setScreen] = useState<Screen>("welcome");
+  const [permissionPrimerReturnScreen, setPermissionPrimerReturnScreen] = useState<Screen>("welcome");
   const [sessionsInitialTab, setSessionsInitialTab] = useState<"recents" | "favourites">("recents");
   const [profileReturnScreen, setProfileReturnScreen] = useState<Screen>("home");
   const [walletReturnScreen, setWalletReturnScreen] = useState<Screen>("home");
@@ -689,14 +692,18 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
     if (!saved) {
       setSession(null);
       callRef.current = null; setCall(null); setCallRecoveryError("");
-      setScreen("welcome");
-      return;
+      return "welcome" as const;
     }
     setSession(saved); setFullName(saved.user.fullName ?? ""); setName(saved.user.nickname); setAvatarUrl(saved.user.avatarUrl); setBio(saved.user.bio ?? "");
     void reconcileCurrentCall(saved);
     const status = await readOnboardingStatus(saved);
-    setScreen(status ? (status.onboardingCompleted ? "home" : "onboarding") : (needsProfileOnboarding(saved.user) ? "onboarding" : "home"));
+    return status ? (status.onboardingCompleted ? "home" as const : "onboarding" as const) : (needsProfileOnboarding(saved.user) ? "onboarding" as const : "home" as const);
   }, [reconcileCurrentCall]);
+
+  const finishPermissionPrimer = useCallback(async () => {
+    try { await completePermissionPrimer(SecureStore); } catch { /* Permission choices never block app access. */ }
+    setScreen(permissionPrimerReturnScreen);
+  }, [permissionPrimerReturnScreen]);
 
   const onSplashVisible = useCallback((timestamp: number) => {
     if (splashShownRef.current) return;
@@ -721,13 +728,16 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
       Promise.all([
         loadLanguagePreferences().catch(() => DEFAULT_LANGUAGE_PREFERENCES),
         restoreSession(sessionCheck.signal),
+        permissionPrimerWasCompleted(SecureStore),
       ]),
       boundedStartup,
-    ]).then(async ([preferences, savedSession]) => {
+    ]).then(async ([preferences, savedSession, primerCompleted]) => {
       if (!mounted) return;
       setLanguagePreferences(preferences);
-      await applySavedSession(savedSession);
+      const destination = await applySavedSession(savedSession);
       if (!mounted) return;
+      setPermissionPrimerReturnScreen(destination);
+      setScreen(primerCompleted ? destination : "permission-primer");
       const sessionNotice = await consumeSessionReplacedNotice();
       if (sessionNotice) Alert.alert("Signed out", sessionNotice);
       setStartupError(null);
@@ -762,7 +772,10 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
     });
     try {
       const saved = await Promise.race([restoreSession(sessionCheck.signal), timedOut]);
-      await applySavedSession(saved);
+      const destination = await applySavedSession(saved);
+      setPermissionPrimerReturnScreen(destination);
+      if (await permissionPrimerWasCompleted(SecureStore)) setScreen(destination);
+      else setScreen("permission-primer");
       setStartupError(null);
     } catch {
       setStartupError("We still can’t check your sign-in. Check your connection and try again.");
@@ -1544,6 +1557,7 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
   const welcome = <WelcomeScreen onGetStarted={() => { resetAuthForm(); setScreen("auth"); }} onAbout={() => setScreen("about")} onLegal={setLegalDocument} startupError={startupError} retryingStartup={retryingStartup} onRetryStartup={() => { void retryStartup(); }} />;
 
   const about = <AboutUOkay onBack={goBackFromAbout} />;
+  const permissionPrimer = <PermissionPrimer onDone={() => { void finishPermissionPrimer(); }} />;
 
   const auth = <LoginScreen
     regionCode={regionCode}
@@ -1621,10 +1635,10 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
     { id: "SPOTLIGHT", title: "Spotlight", tint: colors.lavenderSurface, icon: "sparkles" },
   ];
   const returnableCall = call && ["QUEUED", "RINGING", "ACTIVE"].includes(call.status);
-  const home = <ScrollView contentContainerStyle={[s.homePage, centered]} showsVerticalScrollIndicator={false}>
+  const home = <ScrollView testID="home-screen" contentContainerStyle={[s.homePage, centered]} showsVerticalScrollIndicator={false}>
     <View style={s.homeTopbar} onLayout={event => setHomeHeaderWidth(current => current === Math.round(event.nativeEvent.layout.width) ? current : Math.round(event.nativeEvent.layout.width))}>
       <View style={[homeHeaderStyles.sideSlot, { width: homeHeaderSideWidth }]}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Open profile" onPress={openProfile} style={s.homeIdentity}><View style={homeHeaderStyles.avatarRim}><Avatar profile={session?.user} size={48} onlineDotSize={14} /></View></Pressable>
+        <Pressable testID="home-profile-navigation" accessibilityRole="button" accessibilityLabel="Open profile" onPress={openProfile} style={s.homeIdentity}><View style={homeHeaderStyles.avatarRim}><Avatar profile={session?.user} size={48} onlineDotSize={14} /></View></Pressable>
       </View>
       <View pointerEvents="none" style={homeHeaderStyles.logoSlot}><UOkayLogo width={homeHeaderLogoWidth} height={46} /></View>
       <View style={[homeHeaderStyles.sideSlot, homeHeaderStyles.rightSlot, { width: homeHeaderSideWidth }]}>
@@ -1637,7 +1651,7 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
         </View>
       </View>
     </View>
-    <Pressable accessibilityRole="button" accessibilityLabel="Open Spin and Win" onPress={() => { setSpinStage("intro"); setScreen("spin"); }} style={s.spinBanner}><MiniSpinWheel /><View style={s.spinBannerCopy}><Text style={s.spinBannerTitle}>Spin &amp; Win</Text><Text numberOfLines={1} style={s.small}>{spinBannerSubtitle}</Text></View>{width >= 350 ? <MiniRewardArt compact={width < 390} /> : null}<View style={[s.spinBannerActionButton, homeSpinStyles.actionButton]}><Text style={s.spinBannerAction}>{spinBannerActionLabel}</Text></View></Pressable>
+    <Pressable testID="home-spin-navigation" accessibilityRole="button" accessibilityLabel="Open Spin and Win" onPress={() => { setSpinStage("intro"); setScreen("spin"); }} style={s.spinBanner}><MiniSpinWheel /><View style={s.spinBannerCopy}><Text style={s.spinBannerTitle}>Spin &amp; Win</Text><Text numberOfLines={1} style={s.small}>{spinBannerSubtitle}</Text></View>{width >= 350 ? <MiniRewardArt compact={width < 390} /> : null}<View style={[s.spinBannerActionButton, homeSpinStyles.actionButton]}><Text style={s.spinBannerAction}>{spinBannerActionLabel}</Text></View></Pressable>
     {returnableCall ? <Pressable accessibilityRole="button" onPress={() => { if (session) void reconcileCurrentCall(session, true); }} style={homeCallStyles.returnCall}><Ionicons name="call-outline" size={17} color={colors.white} /><Text style={homeCallStyles.returnCallText}>{callRecoveryLoading ? "Checking your call…" : "Return to Call"}</Text><Ionicons name="chevron-forward" size={17} color={colors.white} /></Pressable> : callRecoveryError ? <Pressable accessibilityRole="button" onPress={() => { if (session) void reconcileCurrentCall(session); }} style={homeCallStyles.callRecovery}><Ionicons name="refresh-outline" size={16} color={colors.secondary} /><Text style={s.small}>Could not verify your call. Tap to retry.</Text></Pressable> : null}
     <View style={s.sectionHeading}><View><Text style={s.sectionTitle}>UOkay Connect</Text><Text style={s.small}>{homeLanguageContext}</Text></View><Pressable accessibilityRole="button" disabled={busy} onPress={selectRandomCallType} style={[s.randomButton, busy && s.disabled]}><Ionicons name="shuffle-outline" size={15} color={colors.primary} /><Text style={s.randomButtonLabel}>Random</Text></Pressable></View>
     {profilesLoading && homeProfiles.length === 0 ? <Loading label="Finding people to connect with…" /> : null}
@@ -1924,9 +1938,9 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
     ? `Away starts ${formatPresenceSchedule(session?.user.presencePreferenceStartsAt) ?? "later"}`
     : currentPresence === "AVAILABLE" ? "You can receive enabled calls" : currentPresence === "BUSY" ? "Calls are paused while you’re in a call" : currentPresence === "DO_NOT_DISTURB" ? "Incoming calls are turned off" : currentPresence === "AWAY" ? `Away until ${formatPresenceSchedule(session?.user.presencePreferenceExpiresAt) ?? "your schedule ends"}` : currentPresence === "OFFLINE" ? "You won’t appear online or receive calls" : "Presence is unavailable";
 
-  const profile = <ScrollView contentContainerStyle={[profileStyles.page, centered]} showsVerticalScrollIndicator={false}>
+  const profile = <ScrollView testID="profile-screen" contentContainerStyle={[profileStyles.page, centered]} showsVerticalScrollIndicator={false}>
     <View style={profileStyles.navigation}>
-      <Pressable accessibilityRole="button" accessibilityLabel="Go back" onPress={goBackFromProfile} style={profileStyles.backButton}><Ionicons name="chevron-back" size={24} color={colors.textPrimary} /></Pressable>
+      <Pressable testID="profile-back-navigation" accessibilityRole="button" accessibilityLabel="Go back" onPress={goBackFromProfile} style={profileStyles.backButton}><Ionicons name="chevron-back" size={24} color={colors.textPrimary} /></Pressable>
       <View style={profileStyles.logo}><UOkayLogo width={92} height={46} /></View>
       <Pressable accessibilityRole="button" accessibilityLabel="Edit profile" onPress={() => openProfileRoute("editProfile")} style={profileStyles.settingsButton}><Ionicons name="create-outline" size={20} color={colors.primaryButton} /></Pressable>
     </View>
@@ -1954,7 +1968,7 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
       <ProfileNavigationRow icon="compass-outline" label="Show me" summary={session?.user.discoveryPreference ?? "Choose who you’d like to meet"} onPress={() => openProfileRoute("showMe")} />
       <ProfileNavigationRow icon="heart-outline" label="My Interests" summary={shortSummary(session?.user.interests ?? [])} onPress={() => openProfileRoute("interests")} />
       <ProfileNavigationRow icon="globe-outline" label="Language Preference" summary={shortSummary(session?.user.languages ?? [])} onPress={() => openProfileRoute("languages")} />
-      <ProfileNavigationRow icon="location-outline" label="Location" summary={session?.user.showLocation ? session.user.locationName ?? "Location unavailable" : "Location hidden"} onPress={() => openProfileRoute("location")} />
+      <ProfileNavigationRow testID="profile-location-settings" icon="location-outline" label="Location" summary={session?.user.showLocation ? session.user.locationName ?? "Location unavailable" : "Location hidden"} onPress={() => openProfileRoute("location")} />
       <ProfileNavigationRow icon="call-outline" label="Call Preferences" summary={session?.user.audioCallsEnabled && session.user.videoCallsEnabled ? "Audio & Video" : session?.user.audioCallsEnabled ? "Audio Only" : session?.user.videoCallsEnabled ? "Video Only" : "Calls Off"} onPress={() => openProfileRoute("callAvailability")} />
       <ProfileNavigationRow icon="heart-circle-outline" label="Matrimony" disabled />
       <ProfileNavigationRow icon="settings-outline" label="Settings" onPress={() => openProfileRoute("accountSettings")} />
@@ -2098,10 +2112,10 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
 
   const blockedAccountsPage = <ScrollView contentContainerStyle={[s.page, centered]}><Pressable accessibilityRole="button" accessibilityLabel="Back to Settings" onPress={() => setScreen("settings")} style={s.back}><Ionicons name="chevron-back" size={24} color={colors.textPrimary} /></Pressable><Text style={s.eyebrow}>PRIVACY & SAFETY</Text><Text style={s.title}>Blocked accounts</Text>{message ? <Notice text={message} error={error} /> : null}<BlockedAccounts accounts={blockedAccounts} loading={blockedAccountsLoading} error={blockedAccountsError} unblockingId={blockedAccountsUpdatingId} onRefresh={() => void refreshBlockedAccounts()} onUnblock={(account) => void unblockAccount(account)} /></ScrollView>;
 
-  const page = ({ welcome, about, auth, verify, onboarding, home, discover, "creator-connect": session ? <CelebrityConnectScreen session={session} onBack={() => setScreen("home")} onJoinRoom={(roomId, mediaMode) => void openCreatorRoom(roomId, mediaMode)} onCall={(creator: CreatorDiscoveryProfile, mode) => void callProfile(creator, mode)} /> : welcome, spotlight: session ? <CreatorSpotlightScreen session={session} onBack={() => setScreen("home")} onRequestIntro={(creator, mode) => callProfile(creator, mode)} onReport={startReport} onBlock={block} /> : welcome, friends: friendsPage, rooms: roomsPage, "room-category": roomCategoryPage, room: roomPage, games: <ConversationGames onBack={() => setScreen("home")} />, chat: chatScreen, history: historyPage, spin: spinPage, "spin-history": spinHistoryPage, "spin-rules": spinRulesPage, profile, "edit-profile": profileEdit, photo: profilePhoto, "gender-settings": profileSettingsPage, "discovery-settings": profileSettingsPage, "language-settings": profileSettingsPage, "location-settings": profileSettingsPage, "interest-settings": profileSettingsPage, "call-settings": profileSettingsPage, "avatar-selection": avatarSelectionPage, wallet: walletPage, host: hostPage, privacy: privacyPage, person: personPage, call: callPage, report: reportPage, settings, "release-notes": <ReleaseNotesScreen onBack={() => setScreen("settings")} />, notifications: notificationsPage, blocked: blockedAccountsPage } as const)[screen];
+  const page = ({ "permission-primer": permissionPrimer, welcome, about, auth, verify, onboarding, home, discover, "creator-connect": session ? <CelebrityConnectScreen session={session} onBack={() => setScreen("home")} onJoinRoom={(roomId, mediaMode) => void openCreatorRoom(roomId, mediaMode)} onCall={(creator: CreatorDiscoveryProfile, mode) => void callProfile(creator, mode)} /> : welcome, spotlight: session ? <CreatorSpotlightScreen session={session} onBack={() => setScreen("home")} onRequestIntro={(creator, mode) => callProfile(creator, mode)} onReport={startReport} onBlock={block} /> : welcome, friends: friendsPage, rooms: roomsPage, "room-category": roomCategoryPage, room: roomPage, games: <ConversationGames onBack={() => setScreen("home")} />, chat: chatScreen, history: historyPage, spin: spinPage, "spin-history": spinHistoryPage, "spin-rules": spinRulesPage, profile, "edit-profile": profileEdit, photo: profilePhoto, "gender-settings": profileSettingsPage, "discovery-settings": profileSettingsPage, "language-settings": profileSettingsPage, "location-settings": profileSettingsPage, "interest-settings": profileSettingsPage, "call-settings": profileSettingsPage, "avatar-selection": avatarSelectionPage, wallet: walletPage, host: hostPage, privacy: privacyPage, person: personPage, call: callPage, report: reportPage, settings, "release-notes": <ReleaseNotesScreen onBack={() => setScreen("settings")} />, notifications: notificationsPage, blocked: blockedAccountsPage } as const)[screen];
   const activeTabKey: Tab = screen === "creator-connect" || screen === "profile" ? "friends" : screen as Tab;
   const showTabBar = tabs.some(tab => tab.key === screen) || screen === "creator-connect" || screen === "profile";
-  const tabBar = session && showTabBar ? <View style={[s.tabs, wide && s.rail]}>{wide ? <View style={{ paddingHorizontal: 12, paddingBottom: 22 }}><Brand /></View> : null}{tabs.map(tab => <Pressable key={tab.key} accessibilityRole="tab" accessibilityState={{ selected: activeTabKey === tab.key }} onPress={() => { setScreen(tab.key); setMessage(""); }} style={[s.tab, wide && s.tabWide, activeTabKey === tab.key && s.tabActive]}><Ionicons name={tab.icon} size={21} color={activeTabKey === tab.key ? colors.primaryButton : colors.textMuted} /><Text style={[s.tabLabel, activeTabKey === tab.key && s.tabLabelActive]}>{tab.label}</Text></Pressable>)}</View> : null;
+  const tabBar = session && showTabBar ? <View style={[s.tabs, wide && s.rail]}>{wide ? <View style={{ paddingHorizontal: 12, paddingBottom: 22 }}><Brand /></View> : null}{tabs.map(tab => <Pressable key={tab.key} testID={`tab-${tab.key}`} accessibilityRole="tab" accessibilityState={{ selected: activeTabKey === tab.key }} onPress={() => { setScreen(tab.key); setMessage(""); }} style={[s.tab, wide && s.tabWide, activeTabKey === tab.key && s.tabActive]}><Ionicons name={tab.icon} size={21} color={activeTabKey === tab.key ? colors.primaryButton : colors.textMuted} /><Text style={[s.tabLabel, activeTabKey === tab.key && s.tabLabelActive]}>{tab.label}</Text></Pressable>)}</View> : null;
 
   return <LanguageProvider language={languagePreferences.uiLanguage}><SafeAreaProvider>{!bootComplete ? <SplashScreenView onVisible={onSplashVisible} /> : <SafeAreaView
     style={[s.root, screen === "welcome" && s.welcomeRoot, screen === "auth" && s.authRoot, screen === "about" && s.aboutRoot]}

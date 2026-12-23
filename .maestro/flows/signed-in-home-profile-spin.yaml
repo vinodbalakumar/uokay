@@ -1,0 +1,42 @@
+appId: com.uokay.app
+---
+- launchApp:
+    appId: com.uokay.app
+    clearState: false
+- assertVisible:
+    id: home-screen
+- assertVisible:
+    id: home-profile-navigation
+- assertNotVisible: "Set your location (optional)"
+- tapOn:
+    id: home-profile-navigation
+- assertVisible:
+    id: profile-screen
+- assertVisible:
+    id: profile-location-settings
+- tapOn:
+    id: profile-location-settings
+- assertVisible:
+    id: profile-location-settings-screen
+- assertVisible:
+    id: profile-location-controls
+- assertVisible:
+    id: profile-location-detect
+- assertVisible:
+    id: profile-location-sharing
+- assertVisible:
+    id: profile-location-manual-entry
+- tapOn:
+    id: profile-settings-back-navigation
+- assertVisible:
+    id: profile-screen
+- tapOn:
+    id: profile-back-navigation
+- assertVisible:
+    id: home-screen
+- tapOn:
+    id: home-spin-navigation
+- assertVisible:
+    id: spin-win-screen
+- assertVisible: "Spin & Win"
+- assertNotVisible: "Test Spins"

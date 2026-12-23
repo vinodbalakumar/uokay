@@ -87,7 +87,7 @@ export function SpinWinScreen({ status, receipt, stage, loading, submitting, err
     return () => clearTimeout(timer);
   }, [receipt?.id, stage]);
 
-  return <ScrollView contentContainerStyle={[styles.page, { paddingHorizontal: layout.horizontalPadding, gap: layout.contentGap + 4 }]} showsVerticalScrollIndicator={false}>
+  return <ScrollView testID="spin-win-screen" contentContainerStyle={[styles.page, { paddingHorizontal: layout.horizontalPadding, gap: layout.contentGap + 4 }]} showsVerticalScrollIndicator={false}>
     <SpinTopBar balance={status?.balance} onBack={onBack} onHistory={onHistory} onRules={onRules} />
     <View style={styles.hero}>
       <View style={styles.eyebrow}><Ionicons name="sparkles" color={colors.spinWinScreen.accentGold} size={15} /><Text style={styles.eyebrowText}>DAILY REWARDS</Text></View>
