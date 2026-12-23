@@ -68,7 +68,7 @@ describe("public profile age", () => {
     const unknown = toUserProfile(base);
     const offline = toUserProfile({ ...base, lastSeenAt: null, initiatedCalls: [], receivedCalls: [] });
 
-    expect(busy).toMatchObject({ presence: "BUSY", online: true });
+    expect(busy).toMatchObject({ presence: "BUSY", online: true, busyCallEstimate: null });
     expect(unknown).toMatchObject({ presence: "UNKNOWN", online: false });
     expect(offline).toMatchObject({ presence: "OFFLINE", online: false });
   });

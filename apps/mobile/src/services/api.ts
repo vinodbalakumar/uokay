@@ -30,6 +30,7 @@ import type {
   LiveRoomDetail,
   LiveRoomSummary,
   MatchPreferences,
+  RandomConnectPricing,
   OtpRequest,
   OtpRequestResult,
   OtpVerification,
@@ -608,6 +609,10 @@ export function getSpinHistory(session: AuthSession, page = 1, limit = 20) {
 
 export function startMatch(session: AuthSession, preferences: MatchPreferences) {
   return request<CallSession>(API_ROUTES.matches, { method: "POST", body: JSON.stringify(preferences) }, accessToken(session));
+}
+
+export function getRandomConnectPricing(session: AuthSession) {
+  return request<RandomConnectPricing>(API_ROUTES.matchesPricing, {}, accessToken(session));
 }
 
 export function startDirectCall(session: AuthSession, participantId: string, mode: "AUDIO" | "VIDEO") {

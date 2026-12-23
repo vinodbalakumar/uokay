@@ -4,12 +4,18 @@ import { CurrentUser, type UserClaims } from "./current-user.decorator.js";
 import { StartCallDto, SubmitCallFeedbackDto } from "./dto.js";
 import { data } from "./http.js";
 import { CallsService } from "./calls.service.js";
+import { getRandomConnectPricing } from "./call-pricing.js";
 import { UserAuthGuard } from "./user-auth.guard.js";
 
 @Controller("matches")
 @UseGuards(UserAuthGuard)
 export class MatchesController {
   constructor(private readonly calls: CallsService) {}
+
+  @Get("pricing")
+  async pricing() {
+    return data(getRandomConnectPricing());
+  }
 
   @Post()
   @HttpCode(HttpStatus.CREATED)

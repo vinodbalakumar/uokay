@@ -48,11 +48,29 @@ export interface UserProfile {
   interests: string[];
   online: boolean;
   callAvailability: CallAvailability;
+  /** Coarse duration only when verified billable media and balance data exist; null means unknown. */
+  busyCallEstimate?: BusyCallDurationEstimate | null;
   gender: UserGender | null;
   audioCallsEnabled: boolean;
   videoCallsEnabled: boolean;
   defaultAvatarId: string | null;
   defaultAvatar: DefaultAvatarSummary | null;
+}
+
+export interface BusyCallDurationEstimate {
+  lowerMinutes: 0 | 5 | 10 | 15 | 30 | 60;
+  upperMinutes: 5 | 10 | 15 | 30 | 60 | 120;
+  approximate: true;
+  variable: true;
+}
+
+export interface RandomConnectPricing {
+  scope: "RANDOM_CONNECT";
+  unit: "DEMO_UCOINS_PER_MINUTE";
+  ratesPerMinute: { AUDIO: number; VIDEO: number };
+  /** False until provider-connected billing is implemented and verified. */
+  billingEnabled: boolean;
+  chargeCondition: "VERIFIED_MEDIA_CONNECTED";
 }
 
 export interface BlockedAccountView {
@@ -736,6 +754,7 @@ export const API_ROUTES = {
   matrimonyShortlistMember: (id: string) => `${API_BASE_PATH}/matrimony/shortlist/${encodeURIComponent(id)}`,
   discovery: `${API_BASE_PATH}/discovery/recommended`,
   matches: `${API_BASE_PATH}/matches`,
+  matchesPricing: `${API_BASE_PATH}/matches/pricing`,
   match: (id: string) => `${API_BASE_PATH}/matches/${encodeURIComponent(id)}`,
   calls: `${API_BASE_PATH}/calls`,
   currentCall: `${API_BASE_PATH}/calls/current`,

@@ -44,6 +44,9 @@ export function toUserProfile(user: ProfileRecord, options: { activeCall?: boole
     showLocation: user.showLocation === true,
     interests: user.interests,
     online: presence === "AVAILABLE" || presence === "BUSY" || presence === "DO_NOT_DISTURB",
+    // A signaling ACTIVE state is not proof of billable media. Keep estimates unknown
+    // until a trusted media-connected and billing/reservation snapshot is available.
+    busyCallEstimate: null,
     // Legacy single-choice clients get a usable default mode. The separate flags
     // remain authoritative for new clients and server-side call authorization.
     callAvailability: typeof user.audioCallsEnabled === "boolean" && typeof user.videoCallsEnabled === "boolean"
