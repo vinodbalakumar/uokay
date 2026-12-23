@@ -6,6 +6,7 @@ import { AuthController } from "./auth.controller.js";
 import { AuthService } from "./auth.service.js";
 import { ProfileController } from "./profile.controller.js";
 import { ProfileService } from "./profile.service.js";
+import { FeedController, feedQaEnabled } from "./feed.controller.js";
 import { DiscoveryController } from "./discovery.controller.js";
 import { DiscoveryService } from "./discovery.service.js";
 import { CallsController, MatchesController } from "./calls.controller.js";
@@ -67,6 +68,7 @@ import { CallRecordingConsentService } from "./call-recording-consent.service.js
     AuthController,
     ProfileController,
     DiscoveryController,
+    ...(feedQaEnabled() ? [FeedController] : []),
     MatchesController,
     CallsController,
     CallMediaWebhookController,

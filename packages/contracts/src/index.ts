@@ -861,3 +861,4 @@ export type QaSpinVideoMetadata = {
   contentType: typeof QA_SPIN_VIDEO_CONTENT_TYPE;
 };
 export type QaSpinVideoAttempt = { id: string; expiresAt: string };
+export type { FeedCard, FeedPage, FeedQaSubmission } from "./feed.js";
