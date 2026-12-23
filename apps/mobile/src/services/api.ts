@@ -553,12 +553,13 @@ export function getOfflineRecommended(session: AuthSession, filters: Recommended
 }
 
 export function getSpinStatus(session: AuthSession) {
-  return request<SpinStatus>(API_ROUTES.spin, {}, accessToken(session));
+  return request<SpinStatus>(API_ROUTES.spin, { headers: { "Cache-Control": "no-cache, no-store", Pragma: "no-cache" } }, accessToken(session));
 }
 
 export function claimSpinReward(session: AuthSession, idempotencyKey: string) {
   return request<SpinStatus>(API_ROUTES.spinClaim, {
     method: "POST",
+    headers: { "Cache-Control": "no-cache, no-store", Pragma: "no-cache" },
     body: JSON.stringify({ idempotencyKey }),
   }, accessToken(session));
 }
@@ -566,7 +567,7 @@ export function claimSpinReward(session: AuthSession, idempotencyKey: string) {
 export function getSpinHistory(session: AuthSession, page = 1, limit = 20) {
   return request<PaginatedResponse<SpinClaimHistoryItem>>(
     `${API_ROUTES.spinHistory}?page=${encodeURIComponent(page)}&limit=${encodeURIComponent(limit)}`,
-    {},
+    { headers: { "Cache-Control": "no-cache, no-store", Pragma: "no-cache" } },
     accessToken(session),
   );
 }

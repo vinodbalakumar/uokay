@@ -1,5 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
-import React from "react";
+import React, { useEffect } from "react";
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from "react-native";
 import type { SpinClaimReceipt, SpinStatus } from "@uokay/contracts";
 import { SpinRewardWheel } from "./SpinRewardWheel";
@@ -40,6 +40,14 @@ export function SpinWinScreen({ status, receipt, stage, loading, submitting, err
   const minimumReward = positiveRewards.length ? Math.min(...positiveRewards) : 0;
   const maximumReward = positiveRewards.length ? Math.max(...positiveRewards) : 0;
   const rewardRange = minimumReward === maximumReward ? `${maximumReward}` : `${minimumReward}–${maximumReward}`;
+
+  // A remount/background interruption can cancel Animated's completion callback.
+  // Keep the receipt visible and still advance to its result after the normal spin duration.
+  useEffect(() => {
+    if (!receipt || stage !== "wheel") return;
+    const timer = setTimeout(onAnimationComplete, 5200);
+    return () => clearTimeout(timer);
+  }, [receipt?.id, stage, onAnimationComplete]);
 
   return <ScrollView contentContainerStyle={[styles.page, { paddingHorizontal: layout.horizontalPadding, gap: layout.contentGap }]} showsVerticalScrollIndicator={false}>
     <SpinTopBar balance={status?.balance} onBack={onBack} onHistory={onHistory} onRules={onRules} />

@@ -431,18 +431,11 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
   const [spinNow, setSpinNow] = useState(Date.now());
   const spinClaimKeyRef = useRef<string | null>(null);
   const spinRecoveryInProgressRef = useRef(false);
+  const spinClaimInProgressRef = useRef(false);
+  const spinClaimGenerationRef = useRef(0);
   const clearSpinAnimation = useCallback(() => {
     setSpinStage("result");
-    const userId = session?.user.id;
-    const completedKey = spinClaimKeyRef.current;
-    if (userId && completedKey) {
-      void clearPendingSpinClaim(SecureStore, userId).then(() => {
-        if (spinClaimKeyRef.current === completedKey) spinClaimKeyRef.current = null;
-      }).catch(() => {
-        // Keeping the key is safe: a later retry returns the same server-authorized claim.
-      });
-    }
-  }, [session]);
+  }, []);
   const [selectedDiscoveryLanguages, setSelectedDiscoveryLanguages] = useState<string[]>([]);
   const [selectedDiscoveryTopics, setSelectedDiscoveryTopics] = useState<string[]>([]);
   const [appliedDiscoveryFilters, setAppliedDiscoveryFilters] = useState<RecommendedFilters>({});
@@ -818,13 +811,17 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
   }, [session]);
   const loadSpinStatus = useCallback(async () => {
     if (!session) return;
+    const requestGeneration = spinClaimGenerationRef.current;
     setSpinLoading(true); setSpinError("");
     try {
       const status = await getSpinStatus(session);
+      if (requestGeneration !== spinClaimGenerationRef.current || spinClaimInProgressRef.current) return;
       setSpinStatus(status);
       const pendingKey = await readPendingSpinClaimKey(SecureStore, session.user.id);
-      if (pendingKey && !spinRecoveryInProgressRef.current) {
+      if (pendingKey && !spinClaimInProgressRef.current && !spinRecoveryInProgressRef.current) {
         spinRecoveryInProgressRef.current = true;
+        spinClaimInProgressRef.current = true;
+        spinClaimGenerationRef.current += 1;
         spinClaimKeyRef.current = pendingKey;
         setSpinStage("wheel");
         try {
@@ -839,9 +836,11 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
           setSpinStatus(recovered);
           setDemoBalance(recovered.balance);
           setSpinReceipt(recovered.claim);
+          spinClaimKeyRef.current = null;
           setSpinError("");
         } finally {
           spinRecoveryInProgressRef.current = false;
+          spinClaimInProgressRef.current = false;
         }
       }
     } catch (e) {
@@ -874,7 +873,9 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
     finally { spinHistoryLoadingMoreRef.current = false; setSpinHistoryLoadingMore(false); }
   }, [session, spinHistoryHasMore]);
   const claimSpin = async () => {
-    if (!session || !spinStatus?.eligible || spinSubmitting) return;
+    if (!session || !spinStatus?.eligible || spinClaimInProgressRef.current || spinRecoveryInProgressRef.current) return;
+    spinClaimInProgressRef.current = true;
+    spinClaimGenerationRef.current += 1;
     if (!spinClaimKeyRef.current) spinClaimKeyRef.current = `spin-${session.user.id}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
     setSpinSubmitting(true); setSpinError("");
     try {
@@ -885,7 +886,7 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
         () => `spin-${session.user.id}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`,
         (key) => claimSpinReward(session, key),
       );
-      spinClaimKeyRef.current = idempotencyKey;
+      spinClaimKeyRef.current = null;
       setSpinStatus(claimed);
       setDemoBalance(claimed.balance);
       setSpinReceipt(claimed.claim);
@@ -893,7 +894,7 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
       if (__DEV__) console.warn("[spin] claim request failed", e instanceof ApiRequestError ? { code: e.code, statusCode: e.statusCode } : e instanceof SpinClaimStorageError ? { code: e.code, operation: e.operation } : { errorName: e instanceof Error ? e.name : "UnknownError" });
       setSpinError(spinErrorMessage(e));
     }
-    finally { setSpinSubmitting(false); }
+    finally { spinClaimInProgressRef.current = false; setSpinSubmitting(false); }
   };
   const refreshRooms = useCallback(async () => {
     if (!session) return;

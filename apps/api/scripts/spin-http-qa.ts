@@ -83,6 +83,7 @@ try {
     const code = typeof failure?.error?.code === "string" ? failure.error.code : "unknown";
     throw new Error(`Authenticated Spin status failed with HTTP ${statusResponse.status} (${code}).`);
   }
+  assertNoStore(statusResponse);
   const status = (await statusResponse.json()).data;
   if (!status.eligible || status.unit !== "DEMO_UCOINS" || !status.isSimulation || !status.rewards?.length) {
     throw new Error("Synthetic Spin status did not return the migrated demo reward configuration.");
@@ -91,19 +92,29 @@ try {
   const idempotencyKey = randomUUID();
   const claimResponse = await request("/api/v1/spin/claim", "POST", { idempotencyKey });
   if (!claimResponse.ok) throw new Error(`Synthetic Spin claim failed with HTTP ${claimResponse.status}.`);
+  assertNoStore(claimResponse);
   const claim = (await claimResponse.json()).data.claim;
   if (claim.replayed || claim.status !== "COMPLETED" || claim.source !== "DAILY_FREE") throw new Error("Spin claim did not complete as a first free-spin claim.");
 
   const replayResponse = await request("/api/v1/spin/claim", "POST", { idempotencyKey });
   if (!replayResponse.ok) throw new Error(`Idempotent Spin replay failed with HTTP ${replayResponse.status}.`);
+  assertNoStore(replayResponse);
   const replay = (await replayResponse.json()).data.claim;
   if (!replay.replayed || replay.id !== claim.id) throw new Error("Spin claim replay did not return the original claim.");
 
   const historyResponse = await request("/api/v1/spin/history", "GET");
   if (!historyResponse.ok) throw new Error(`Authenticated Spin history failed with HTTP ${historyResponse.status}.`);
+  assertNoStore(historyResponse);
   const history = (await historyResponse.json()).data.items;
   if (!history.some((item: { id: string }) => item.id === claim.id)) throw new Error("Spin history did not return the synthetic claim.");
   process.stdout.write("PASS: synthetic Prisma user.create, OTP sign-in, authenticated Spin status, claim, idempotent replay, and history over loopback HTTP.\n");
 } finally {
   await app.close();
+}
+
+function assertNoStore(response: Response) {
+  const cacheControl = response.headers.get("cache-control") ?? "";
+  if (!cacheControl.includes("no-store") || response.headers.get("pragma")?.toLowerCase() !== "no-cache") {
+    throw new Error("Authenticated Spin response is missing no-store cache headers.");
+  }
 }

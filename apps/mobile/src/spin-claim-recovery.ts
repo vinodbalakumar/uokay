@@ -6,9 +6,9 @@ export interface SpinClaimRecoveryStore {
 
 export class SpinClaimStorageError extends Error {
   readonly code = "SPIN_CLAIM_STORAGE_ERROR";
-  readonly operation: "read" | "write";
+  readonly operation: "read" | "write" | "delete";
 
-  constructor(operation: "read" | "write", cause: unknown) {
+  constructor(operation: "read" | "write" | "delete", cause: unknown) {
     super(`Could not ${operation} the pending spin claim key.`, { cause });
     this.name = "SpinClaimStorageError";
     this.operation = operation;
@@ -40,7 +40,12 @@ export async function executeRecoverableSpinClaim<T>(
     try { await store.setItemAsync(storageKey, idempotencyKey); }
     catch (error) { throw new SpinClaimStorageError("write", error); }
   }
-  return { idempotencyKey, result: await claim(idempotencyKey) };
+  const result = await claim(idempotencyKey);
+  // The server response confirms this key's one-time result. Retire it before
+  // returning the receipt so status refreshes cannot replay a completed claim.
+  try { await store.deleteItemAsync(storageKey); }
+  catch (error) { throw new SpinClaimStorageError("delete", error); }
+  return { idempotencyKey, result };
 }
 
 export function clearPendingSpinClaim(store: SpinClaimRecoveryStore, userId: string): Promise<void> {

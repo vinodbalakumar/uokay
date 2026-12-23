@@ -10,6 +10,9 @@ const wheel = source("SpinRewardWheel.tsx");
 const screen = source("SpinWinScreen.tsx");
 const history = source("SpinHistoryScreen.tsx");
 const rules = source("SpinRulesScreen.tsx");
+const app = readFileSync(join(import.meta.dirname, "../App.tsx"), "utf8");
+const api = readFileSync(join(import.meta.dirname, "../src/services/api.ts"), "utf8");
+const controller = readFileSync(join(import.meta.dirname, "../../api/src/spin.controller.ts"), "utf8");
 
 test("wheel renders the server configured outcomes, including zero, in server order", () => {
   assert.match(wheel, /reward\.credits\s*>=\s*0/);
@@ -71,6 +74,18 @@ test("Spin Now submits the claim on the first tap and keeps the approved screen 
   assert.match(screen, /Watch Ad & Spin/);
   assert.match(screen, /Rewarded ads are unavailable/);
   assert.match(screen, /Spin packages are unavailable/);
+});
+
+test("confirmed claims cannot be replayed by status refresh and rapid taps are locked synchronously", () => {
+  assert.match(app, /spinClaimInProgressRef\.current\s*=\s*true/);
+  assert.match(app, /spinClaimInProgressRef\.current\s*\|\|\s*spinRecoveryInProgressRef\.current/);
+  assert.match(app, /spinClaimKeyRef\.current\s*=\s*null/);
+  assert.match(app, /pendingKey\s*&&\s*!spinClaimInProgressRef\.current/);
+  assert.match(app, /requestGeneration !== spinClaimGenerationRef\.current/);
+  assert.match(api, /Cache-Control": "no-cache, no-store"/);
+  assert.equal((controller.match(/private, no-store, no-cache, max-age=0, must-revalidate/g) ?? []).length, 3);
+  assert.equal((controller.match(/@Header\("Pragma", "no-cache"\)/g) ?? []).length, 3);
+  assert.match(screen, /setTimeout\(onAnimationComplete, 5200\)/);
 });
 
 test("spin layout keeps the wheel within narrow, landscape, and scaled-text viewports", () => {

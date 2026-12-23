@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { clearPendingSpinClaim, executeRecoverableSpinClaim, readPendingSpinClaimKey, spinClaimStorageKey } from "../src/spin-claim-recovery.ts";
+import { executeRecoverableSpinClaim, readPendingSpinClaimKey, spinClaimStorageKey } from "../src/spin-claim-recovery.ts";
 
 function memoryStore() {
   const values = new Map();
@@ -26,16 +26,30 @@ test("persists a pending key before the claim request and reuses it after a fail
 
   const retried = await executeRecoverableSpinClaim(store, userId, null, () => assert.fail("must reuse the saved key"), async (key) => ({ key, id: "claim-1" }));
   assert.deepEqual(retried, { idempotencyKey: "claim-key-1", result: { key: "claim-key-1", id: "claim-1" } });
+  assert.equal(await readPendingSpinClaimKey(store, userId), null, "confirmed result retires the key before being returned");
 });
 
-test("pending keys are scoped per account and can be cleared after animation", async () => {
+test("a repeated status recovery cannot replay a confirmed key", async () => {
   const store = memoryStore();
-  await executeRecoverableSpinClaim(store, "user-a", null, () => "a-key", async () => "result");
-  await executeRecoverableSpinClaim(store, "user-b", null, () => "b-key", async () => "result");
-
-  await clearPendingSpinClaim(store, "user-a");
+  let calls = 0;
+  const first = await executeRecoverableSpinClaim(store, "user-a", null, () => "a-key", async (key) => ({ key, claim: ++calls }));
+  const second = await executeRecoverableSpinClaim(store, "user-a", null, () => "b-key", async (key) => ({ key, claim: ++calls }));
+  assert.deepEqual(first.result, { key: "a-key", claim: 1 });
+  assert.deepEqual(second.result, { key: "b-key", claim: 2 });
+  assert.equal(calls, 2);
   assert.equal(await readPendingSpinClaimKey(store, "user-a"), null);
-  assert.equal(await readPendingSpinClaimKey(store, "user-b"), "b-key");
+});
+
+test("does not retire a key when claim fails", async () => {
+  const store = memoryStore();
+  await assert.rejects(() => executeRecoverableSpinClaim(store, "user-a", null, () => "a-key", async () => { throw new Error("offline"); }), /offline/);
+  assert.equal(await readPendingSpinClaimKey(store, "user-a"), "a-key");
+});
+
+test("confirmed claim with failed key deletion is reported as storage failure", async () => {
+  const store = memoryStore();
+  store.deleteItemAsync = async () => { throw new Error("secure storage unavailable"); };
+  await assert.rejects(() => executeRecoverableSpinClaim(store, "user-a", null, () => "a-key", async () => "confirmed"), (error) => error.code === "SPIN_CLAIM_STORAGE_ERROR" && error.operation === "delete");
 });
 
 test("secure storage keys use characters supported by Expo SecureStore", () => {
