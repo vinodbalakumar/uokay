@@ -1,7 +1,6 @@
 import { Ionicons } from "@expo/vector-icons";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { AccessibilityInfo, ActivityIndicator, Animated, Modal, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from "react-native";
-import * as ImagePicker from "expo-image-picker";
 import type { AuthSession, QaSpinStatus, SpinClaimReceipt, SpinClaimSource, SpinStatus } from "@uokay/contracts";
 import { SPIN_ANIMATION_MS, SpinRewardWheel } from "./SpinRewardWheel";
 import { SpinGiftCoins } from "./SpinDecorations";
@@ -10,8 +9,8 @@ import { SpinTopBar } from "./SpinTopBar";
 import { getSpinLayoutMetrics } from "./spin-layout";
 import { colors, sizes } from "./theme";
 import { QaSpinExperience } from "./QaSpinExperience";
-import { getQaSpinStatus } from "./services/api";
-import { cancelQaVideo, completeQaVideo, isVinodQaVideo, qaVideoPlaybackRemaining, qaAdsBuild, startQaVideoAttempt } from "./spin-qa-ad";
+import { getQaSpinStatus, getQaSpinVideoSource } from "./services/api";
+import { cancelQaVideo, completeQaVideo, qaVideoPlaybackRemaining, qaAdsBuild, startQaVideoAttempt } from "./spin-qa-ad";
 import { QaSpinVideoPlayer } from "./QaSpinVideoPlayer";
 
 export type SpinStage = "intro" | "wheel" | "result";
@@ -35,7 +34,7 @@ export function SpinWinScreen({ status, receipt, stage, loading, submitting, err
   const adSpins = status?.rewardedAd?.spinsAvailable ?? 0;
   const [nativePlaying, setNativePlaying] = useState(false);
   const [nativeMessage, setNativeMessage] = useState("");
-  const [videoUri, setVideoUri] = useState<string | null>(null);
+  const [videoSource, setVideoSource] = useState<Awaited<ReturnType<typeof getQaSpinVideoSource>> | null>(null);
   const [videoAttempt, setVideoAttempt] = useState<string | null>(null);
   const [videoSaving, setVideoSaving] = useState(false);
   const [videoError, setVideoError] = useState("");
@@ -61,17 +60,9 @@ export function SpinWinScreen({ status, receipt, stage, loading, submitting, err
     if (!session || adLock.current || !qaAdsBuild) return;
     adLock.current = true; setNativePlaying(true); setNativeMessage("");
     try {
-      const selected = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ["videos"], allowsEditing: false, selectionLimit: 1 });
-      if (selected.canceled) {
-        if (active.current) setNativeMessage("No video selected. No spin was added.");
-        return;
-      }
-      const asset = selected.assets[0];
-      if (!asset || !isVinodQaVideo({ uri: asset.uri, fileName: asset.fileName ?? null, fileSize: asset.fileSize ?? null })) {
-        throw new Error("Select the supplied videoplayback.mp4 file to continue.");
-      }
+      const source = await getQaSpinVideoSource(session);
       const attempt = await startQaVideoAttempt(session);
-      if (active.current) { setVideoAttempt(attempt.id); setVideoUri(asset.uri); setVideoError(""); }
+      if (active.current) { setVideoAttempt(attempt.id); setVideoSource(source); setVideoError(""); }
       else await cancelQaVideo(session, attempt.id).catch(() => undefined);
     } catch (cause) {
       if (active.current) setNativeMessage(cause instanceof Error ? cause.message : "Video unavailable.");
@@ -87,7 +78,7 @@ export function SpinWinScreen({ status, receipt, stage, loading, submitting, err
     try {
       const next = await completeQaVideo(session, videoAttempt);
       if (active.current) {
-        setQaStatus(next); setQaStep("spin"); setVideoUri(null); setVideoAttempt(null);
+        setQaStatus(next); setQaStep("spin"); setVideoSource(null); setVideoAttempt(null);
         setNativeMessage("Video completed. A spin is ready.");
         setTestRemaining(await qaVideoPlaybackRemaining(session.user.id));
       }
@@ -100,7 +91,7 @@ export function SpinWinScreen({ status, receipt, stage, loading, submitting, err
   }
   async function cancelVideo() {
     const attempt = videoAttempt;
-    setVideoUri(null); setVideoAttempt(null); setVideoError("");
+    setVideoSource(null); setVideoAttempt(null); setVideoError("");
     if (session && attempt) await cancelQaVideo(session, attempt).catch(() => undefined);
     if (active.current) setNativeMessage("Video closed before completion. No spin was added.");
   }
@@ -166,7 +157,7 @@ export function SpinWinScreen({ status, receipt, stage, loading, submitting, err
       <Text style={styles.disclosure}>DEMO UCOINS · NO CASH VALUE</Text>
     </> : null}
 
-    {videoUri && session && videoAttempt ? <QaSpinVideoPlayer uri={videoUri} saving={videoSaving} error={videoError} onComplete={()=>void finishVideo()} onCancel={()=>void cancelVideo()} />:null}
+    {videoSource && session && videoAttempt ? <QaSpinVideoPlayer source={videoSource} saving={videoSaving} error={videoError} onComplete={()=>void finishVideo()} onCancel={()=>void cancelVideo()} />:null}
     {session && qaStatus && qaStep ? <QaSpinExperience session={session} status={qaStatus} initialStep={qaStep} onUpdate={setQaStatus} onClose={()=>setQaStep(null)} />:null}
     {stage === "result" && receipt ? <SpinResultModal receipt={receipt} balance={status?.balance} canSpin={canSpin} adsEnabled={adsEnabled && adRemaining > 0} onNext={() => { if (canSpin) onSpin(source); else onStage("intro"); }} onClose={() => onStage("intro")} onWatchAd={() => { onStage("intro"); onWatchAd?.(); }} onHistory={() => { onStage("intro"); onHistory(); }} /> : null}
   </ScrollView>;

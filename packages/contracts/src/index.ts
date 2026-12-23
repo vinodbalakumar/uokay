@@ -841,7 +841,23 @@ export const API_ROUTES = {
   spinQaAd: `${API_BASE_PATH}/spin/qa/ad-complete`,
   spinQaCart: `${API_BASE_PATH}/spin/qa/cart`,
   spinQaClaim: `${API_BASE_PATH}/spin/qa/claim`,
+  spinQaVideo: `${API_BASE_PATH}/spin/qa/video`,
+  spinQaVideoMetadata: `${API_BASE_PATH}/spin/qa/video/metadata`,
+  spinQaVideoStart: `${API_BASE_PATH}/spin/qa/video/start`,
+  spinQaVideoComplete: `${API_BASE_PATH}/spin/qa/video/complete`,
+  spinQaVideoCancel: `${API_BASE_PATH}/spin/qa/video/cancel`,
   spinAdStart: `${API_BASE_PATH}/spin/ad/start`,
   spinAdCancel: `${API_BASE_PATH}/spin/ad/cancel`,
   spinHistory: `${API_BASE_PATH}/spin/history`,
 } as const;
+
+export const QA_SPIN_VIDEO_SHA256 = "1C2E317DCC7C6D4E54495377A8724773DBD74081A4E64DCCCF5DF4A8CD621323";
+export const QA_SPIN_VIDEO_BYTES = 10_824_888;
+export const QA_SPIN_VIDEO_CONTENT_TYPE = "video/mp4";
+
+export type QaSpinVideoMetadata = {
+  sha256: typeof QA_SPIN_VIDEO_SHA256;
+  bytes: typeof QA_SPIN_VIDEO_BYTES;
+  contentType: typeof QA_SPIN_VIDEO_CONTENT_TYPE;
+};
+export type QaSpinVideoAttempt = { id: string; expiresAt: string };

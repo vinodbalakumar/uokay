@@ -40,6 +40,7 @@ import { OnboardingController } from "./onboarding.controller.js";
 import { OnboardingService } from "./onboarding.service.js";
 import { SpinController } from "./spin.controller.js";
 import { SpinService } from "./spin.service.js";
+import { SpinQaVideoService } from "./spin-qa-video.service.js";
 import { SpinAdminController } from "./spin-admin.controller.js";
 import { MatrimonyController } from "./matrimony.controller.js";
 import { MatrimonyService } from "./matrimony.service.js";
@@ -117,6 +118,7 @@ import { CallRecordingConsentService } from "./call-recording-consent.service.js
     MasterDataService,
     OnboardingService,
     SpinService,
+    SpinQaVideoService,
     MatrimonyService,
     MatrimonyEnabledGuard,
     IpGeolocationService,

@@ -6,6 +6,9 @@ const read = path => readFileSync(new URL(path, import.meta.url), "utf8");
 const playback = read("../src/spin-qa-ad.ts");
 const screen = read("../src/SpinWinScreen.tsx");
 const videoPlayer = read("../src/QaSpinVideoPlayer.tsx");
+const api = read("../src/services/api.ts");
+const videoRoute = read("../../api/src/spin.controller.ts");
+const videoService = read("../../api/src/spin-qa-video.service.ts");
 const config = JSON.parse(read("../app.json"));
 const pkg = JSON.parse(read("../package.json"));
 const wallet = read("../src/WalletAndGifts.tsx");
@@ -21,13 +24,29 @@ test("native video player is pinned and private playback stays explicitly opt-in
   assert.match(playback, /EXPO_PUBLIC_SPIN_QA_ADS === "true"/);
 });
 
-test("only the supplied private video can start a QA attempt", () => {
-  assert.match(playback, /videoplayback\.mp4/);
-  assert.match(playback, /10_824_888/);
-  assert.match(screen, /launchImageLibraryAsync/);
-  assert.match(screen, /isVinodQaVideo/);
+test("Watch Video uses the authenticated private API stream and validates server metadata", () => {
+  assert.match(api, /getQaSpinVideoSource/);
+  assert.match(api, /API_ROUTES\.spinQaVideoMetadata/);
+  assert.match(api, /Authorization: `Bearer \$\{token\}`/);
+  assert.match(api, /If-Range/);
+  assert.match(api, /QA_SPIN_VIDEO_SHA256/);
+  assert.match(api, /QA_SPIN_VIDEO_BYTES/);
+  assert.match(screen, /getQaSpinVideoSource\(session\)/);
   assert.match(screen, /startQaVideoAttempt/);
-  assert.doesNotMatch(playback, /Google sample units/);
+  assert.doesNotMatch(screen, /ImagePicker|launchImageLibraryAsync|mediaTypes/);
+  assert.match(videoRoute, /@Get\("qa\/video\/metadata"\)\s+@UseGuards\(UserAuthGuard\)/);
+  assert.match(videoRoute, /@Get\("qa\/video"\)\s+@UseGuards\(UserAuthGuard\)/);
+  assert.match(videoRoute, /@Post\("qa\/video\/start"\)\s+@UseGuards\(UserAuthGuard\)/);
+  assert.match(videoRoute, /@Post\("qa\/video\/complete"\)\s+@UseGuards\(UserAuthGuard\)/);
+  assert.match(videoRoute, /@Post\("qa\/video\/cancel"\)\s+@UseGuards\(UserAuthGuard\)/);
+  assert.match(videoRoute, /Accept-Ranges/);
+  assert.match(videoRoute, /Content-Length/);
+  assert.match(videoRoute, /Content-Range/);
+  assert.match(videoRoute, /status\(416\)/);
+  assert.match(videoRoute, /private, no-store/);
+  assert.match(videoService, /SPIN_QA_VIDEO_PATH/);
+  assert.match(videoService, /createHash\("sha256"\)/);
+  assert.match(videoService, /qaDemoEnabled\("QA_SPIN_SIMULATION_ENABLED"\)/);
 });
 
 test("only natural full playback completion can request a test spin", () => {
@@ -37,7 +56,7 @@ test("only natural full playback completion can request a test spin", () => {
   assert.match(videoPlayer, /state !== "active"\) cancel/);
   assert.match(screen, /completeQaVideo\(session, videoAttempt\)/);
   assert.match(screen, /cancelQaVideo\(session, attempt\)/);
-  assert.match(playback, /completeQaSpinAd\(session, attemptId\)/);
+  assert.match(playback, /completeQaSpinVideo\(session, attemptId\)/);
   assert.doesNotMatch(playback, /claimSpinReward\(/);
   assert.match(playback, /const MAX = 10/);
   assert.match(read("../../api/src/spin.service.ts"), /QA_SPIN_SIMULATION_ENABLED/);

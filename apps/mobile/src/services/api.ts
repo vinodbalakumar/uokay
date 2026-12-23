@@ -56,7 +56,7 @@ import type {
   UserDataExport,
 } from "@uokay/contracts";
 import { Alert, AppState } from "react-native";
-import { API_ROUTES } from "@uokay/contracts";
+import { API_ROUTES, QA_SPIN_VIDEO_BYTES, QA_SPIN_VIDEO_CONTENT_TYPE, QA_SPIN_VIDEO_SHA256, type QaSpinVideoAttempt, type QaSpinVideoMetadata } from "@uokay/contracts";
 import { SESSION_REPLACED_MESSAGE } from "../session-switch-copy";
 import Constants from "expo-constants";
 import * as SecureStore from "expo-secure-store";
@@ -195,7 +195,7 @@ export const V2_MOBILE_ROUTES = {
   profileInterests: "/api/v1/profile/me/interests",
 } as const;
 
-async function fetchResponse(path: string, init: RequestInit, token?: string): Promise<Response> {
+async function fetchResponse(path: string, init: RequestInit, token?: string, onOrigin?: (origin: string) => void): Promise<Response> {
   if (API_ORIGINS.length === 0) {
     throw new ApiRequestError({
       statusCode: 0,
@@ -216,6 +216,7 @@ async function fetchResponse(path: string, init: RequestInit, token?: string): P
   for (const origin of API_ORIGINS) {
     try {
       response = await fetch(`${origin}${path}`, requestInit);
+      onOrigin?.(origin);
       break;
     } catch {
       // Try the Android emulator host bridge after the Expo LAN host fails.
@@ -263,9 +264,9 @@ async function refreshSavedSession(signal?: AbortSignal): Promise<AuthSession | 
   });
 }
 
-async function request<T>(path: string, init: RequestInit = {}, token?: string): Promise<T> {
+async function request<T>(path: string, init: RequestInit = {}, token?: string, onOrigin?: (origin: string) => void): Promise<T> {
   const response = await fetchWithSessionRefresh(
-    (requestToken) => fetchResponse(path, init, requestToken),
+    (requestToken) => fetchResponse(path, init, requestToken, onOrigin),
     token,
     refreshSavedSession,
     path !== API_ROUTES.refresh && path !== API_ROUTES.logout,
@@ -577,8 +578,31 @@ export function claimSpinReward(session: AuthSession, idempotencyKey: string) {
 export function getQaSpinStatus(session: AuthSession) {
   return request<QaSpinStatus>(API_ROUTES.spinQa, { headers: { "Cache-Control": "no-store" } }, accessToken(session));
 }
+export type QaSpinVideoSource = { uri: string; headers: Record<string, string> };
+export async function getQaSpinVideoSource(session: AuthSession): Promise<QaSpinVideoSource> {
+  const token = accessToken(session);
+  let origin: string | undefined;
+  const metadata = await request<QaSpinVideoMetadata>(API_ROUTES.spinQaVideoMetadata, { headers: { "Cache-Control": "no-store" } }, token, selected => { origin = selected; });
+  if (metadata.sha256 !== QA_SPIN_VIDEO_SHA256 || metadata.bytes !== QA_SPIN_VIDEO_BYTES || metadata.contentType !== QA_SPIN_VIDEO_CONTENT_TYPE) {
+    throw new ApiRequestError({ statusCode: 502, code: "QA_VIDEO_MISMATCH", message: "The private video did not match the approved file." });
+  }
+  if (!origin) throw new ApiRequestError({ statusCode: 0, code: "API_NOT_CONFIGURED", message: "The UOkay API address is not configured for this build." });
+  return {
+    uri: `${origin}${API_ROUTES.spinQaVideo}`,
+    headers: { Authorization: `Bearer ${token}`, "If-Range": `"${metadata.sha256}"` },
+  };
+}
 export function completeQaSpinAd(session: AuthSession, attemptId: string) {
   return request<QaSpinStatus>(API_ROUTES.spinQaAd, {method:"POST",body:JSON.stringify({attemptId})},accessToken(session));
+}
+export function startQaSpinVideo(session: AuthSession) {
+  return request<QaSpinVideoAttempt>(API_ROUTES.spinQaVideoStart, { method: "POST", body: "{}" }, accessToken(session));
+}
+export function completeQaSpinVideo(session: AuthSession, attemptId: string) {
+  return request<QaSpinStatus>(API_ROUTES.spinQaVideoComplete, { method: "POST", body: JSON.stringify({ attemptId }) }, accessToken(session));
+}
+export function cancelQaSpinVideo(session: AuthSession, attemptId: string) {
+  return request<{ cancelled: boolean }>(API_ROUTES.spinQaVideoCancel, { method: "POST", body: JSON.stringify({ attemptId }) }, accessToken(session));
 }
 export function checkoutQaSpinCart(session: AuthSession, packageId: string, idempotencyKey: string) {
   return request<QaSpinStatus>(API_ROUTES.spinQaCart, {method:"POST",body:JSON.stringify({packageId,idempotencyKey,paymentMethod:"UPI_TEST"})},accessToken(session));

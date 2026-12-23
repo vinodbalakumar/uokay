@@ -1,13 +1,14 @@
 import { useVideoPlayer, VideoView } from "expo-video";
+import type { QaSpinVideoSource } from "./services/api";
 import React, { useEffect, useRef } from "react";
 import { ActivityIndicator, AppState, Modal, Pressable, StyleSheet, View } from "react-native";
 import { LocalizedText as Text } from "./localization";
 import { colors } from "./theme";
 
-type Props = { uri: string; saving: boolean; error: string; onComplete: () => void; onCancel: () => void };
+type Props = { source: QaSpinVideoSource; saving: boolean; error: string; onComplete: () => void; onCancel: () => void };
 
-export function QaSpinVideoPlayer({ uri, saving, error, onComplete, onCancel }: Props) {
-  const player = useVideoPlayer(uri, next => {
+export function QaSpinVideoPlayer({ source, saving, error, onComplete, onCancel }: Props) {
+  const player = useVideoPlayer(source, next => {
     next.loop = false;
     next.muted = false;
     next.staysActiveInBackground = false;

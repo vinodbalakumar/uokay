@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable } from "@nestjs/common";
-import type { PaginatedResponse, QaSpinPackage, QaSpinStatus, SpinClaimHistoryItem, SpinClaimSource, SpinRewardedAdAttempt, SpinRewardedAdStatus, SpinStatus } from "@uokay/contracts";
+import type { PaginatedResponse, QaSpinPackage, QaSpinStatus, QaSpinVideoAttempt, SpinClaimHistoryItem, SpinClaimSource, SpinRewardedAdAttempt, SpinRewardedAdStatus, SpinStatus } from "@uokay/contracts";
 import { Prisma } from "@prisma/client";
 import { randomInt, randomUUID } from "node:crypto";
 import { configuration } from "./config.js";
@@ -82,6 +82,54 @@ export class SpinService {
       return this.qaView(tx,userId);
     },{isolationLevel:"ReadCommitted"});
   }
+  async startQaVideo(userId: string): Promise<QaSpinVideoAttempt> {
+    if (!qaDemoEnabled("QA_SPIN_SIMULATION_ENABLED")) throw qaSpinUnavailable();
+    return this.prisma.$transaction(async tx => {
+      await this.lockUser(tx, userId);
+      await this.assertQaSpin(tx, userId);
+      if ((await this.qaCounts(tx, userId)).ads >= 10) throw limitAd();
+      const now = new Date();
+      const pending = await tx.spinAdGrant.findFirst({
+        where: { userId, idempotencyKey: { startsWith: "qa-video:" }, verifiedAt: null, providerEventId: null, expiresAt: { gt: now } },
+        select: { id: true },
+      });
+      if (pending) throw new ConflictException({ code: "QA_VIDEO_PENDING", message: "A video is already in progress." });
+      const expiresAt = new Date(now.getTime() + AD_ATTEMPT_MS);
+      const attempt = await tx.spinAdGrant.create({ data: { userId, idempotencyKey: `qa-video:${randomUUID()}`, adUnit: null, grantedAt: now, expiresAt } });
+      return { id: attempt.id, expiresAt: expiresAt.toISOString() };
+    });
+  }
+
+  async completeQaVideo(userId: string, attemptId: string): Promise<QaSpinStatus> {
+    if (!qaDemoEnabled("QA_SPIN_SIMULATION_ENABLED")) throw qaSpinUnavailable();
+    return this.prisma.$transaction(async tx => {
+      await this.lockUser(tx, userId);
+      await this.assertQaSpin(tx, userId);
+      const old = await this.qaPrior(tx, userId, "AD_TEST", attemptId);
+      if (old) return this.qaView(tx, userId);
+      const attempt = await tx.spinAdGrant.findUnique({ where: { id: attemptId } });
+      const times = await this.attemptTimes(tx, attemptId);
+      if (!attempt || attempt.userId !== userId || !attempt.idempotencyKey.startsWith("qa-video:") || attempt.adUnit !== null || attempt.verifiedAt || attempt.providerEventId ||
+        !times || times.expiresAtMs <= Date.now()) throw expiredAd();
+      if ((await this.qaCounts(tx, userId)).ads >= 10) throw limitAd();
+      await this.qaAppend(tx, userId, "AD_TEST", attemptId, "PRIVATE_VIDEO_COMPLETED", 1);
+      await tx.spinAdGrant.update({ where: { id: attemptId }, data: { expiresAt: new Date() } });
+      return this.qaView(tx, userId);
+    }, { isolationLevel: "ReadCommitted" });
+  }
+
+  async cancelQaVideo(userId: string, attemptId: string): Promise<void> {
+    if (!qaDemoEnabled("QA_SPIN_SIMULATION_ENABLED")) throw qaSpinUnavailable();
+    return this.prisma.$transaction(async tx => {
+      await this.lockUser(tx, userId);
+      await this.assertQaSpin(tx, userId);
+      await tx.spinAdGrant.updateMany({
+        where: { id: attemptId, userId, idempotencyKey: { startsWith: "qa-video:" }, verifiedAt: null, providerEventId: null, expiresAt: { gt: new Date() } },
+        data: { expiresAt: new Date() },
+      });
+    });
+  }
+
   async qaCart(userId: string, packageId: string, key: string): Promise<QaSpinStatus> {
     const selected = QA_SPIN_PACKAGES.find(item => item.id === packageId);
     if (!selected) throw new BadRequestException({code:"QA_SPIN_PACKAGE_UNKNOWN",message:"Choose a sample test package."});
