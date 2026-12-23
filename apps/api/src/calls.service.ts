@@ -800,6 +800,6 @@ function adultBirthdateCutoff(now = new Date()): Date {
   return new Date(Date.UTC(now.getUTCFullYear() - 18, now.getUTCMonth(), now.getUTCDate()));
 }
 
-function callModeAvailability(mode: "AUDIO" | "VIDEO"): Prisma.UserWhereInput {
+export function callModeAvailability(mode: "AUDIO" | "VIDEO"): Prisma.UserWhereInput {
   return mode === "AUDIO" ? { audioCallsEnabled: true } : { videoCallsEnabled: true };
 }

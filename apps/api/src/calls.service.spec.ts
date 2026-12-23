@@ -1,5 +1,5 @@
 import { jest } from "@jest/globals";
-import { CallsService } from "./calls.service.js";
+import { callModeAvailability, CallsService } from "./calls.service.js";
 import type { PrismaService } from "./prisma.service.js";
 
 const viewerId = "d5192b92-d6d8-4f1b-a693-1fc13bb8b5a7";
@@ -566,5 +566,12 @@ describe("CallsService matchmaking exclusivity", () => {
       audioCallsEnabled: true,
     }));
     expect(lockRequests).toHaveLength(2);
+  });
+});
+
+describe("random call media filters", () => {
+  it("keeps audio and video eligibility tied to the selected mode", () => {
+    expect(callModeAvailability("AUDIO")).toEqual({ audioCallsEnabled: true });
+    expect(callModeAvailability("VIDEO")).toEqual({ videoCallsEnabled: true });
   });
 });

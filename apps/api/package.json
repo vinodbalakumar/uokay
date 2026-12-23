@@ -11,6 +11,7 @@
     "lint": "eslint \"src/**/*.ts\"",
     "test": "node --experimental-vm-modules node_modules/jest/bin/jest.js --runInBand",
     "test:integration": "node scripts/local-smoke.mjs",
+    "test:spin-http": "node scripts/spin-disposable-http-smoke.mjs",
     "test:favourite-notifications:integration": "tsx scripts/favourite-notifications-integration.ts",
     "geoip:update:dbip": "node scripts/update-dbip-city-lite.mjs",
     "qa:accounts:maintenance": "tsx scripts/qa-account-maintenance.ts",
