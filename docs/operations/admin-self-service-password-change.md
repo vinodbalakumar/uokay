@@ -32,3 +32,11 @@ Deploy only the API and Admin images for the reviewed source commit. Before recr
 - Rollback images remain available as `uokay-api-private-qa:89c23d3` and `uokay-local-admin:f1feb6f`.
 
 The authenticated password change was not submitted against a real account. Synthetic API/service and guard tests passed; a real administrator must enter their current and new passwords through the Admin Settings page. Existing Admin tokens issued before this rollout require a fresh sign-in because they do not contain the new credential-version claim.
+
+### Concurrent-attempt limiter hardening
+
+- Source commit `c762bdd548f492f499217a541fa17569a3dbfc8f` pushed to `origin/develop`.
+- API-only follow-up image `uokay-api-private-qa:c762bdd`, image ID `sha256:ea178bae0df7afb4dc0d3caa4996d5453cfe0694a80c5387338285326ae9edbf`; container started 2026-12-22 20:29:58.316 Phoenix. Admin remained on `uokay-local-admin:251d0f4`.
+- The focused API suite passed 8 tests, including ten simultaneous requests: five attempts were processed and five were throttled before password verification. API typecheck and the pinned Prisma/Nest image build passed.
+- After the API-only update, public Admin HTML, both linked assets, and `/health` returned 200; unauthenticated password-change and QA-target requests returned 401. The API container is healthy and both bootstrap inputs remain empty.
+- No account password was changed and no database migration or other service restart occurred.
