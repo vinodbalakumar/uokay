@@ -1,13 +1,15 @@
 import { ConflictException, ForbiddenException, Injectable } from "@nestjs/common";
-import type { PaginatedResponse, SpinClaimHistoryItem, SpinStatus } from "@uokay/contracts";
+import type { PaginatedResponse, SpinClaimHistoryItem, SpinClaimSource, SpinRewardedAdAttempt, SpinRewardedAdStatus, SpinStatus } from "@uokay/contracts";
 import { Prisma } from "@prisma/client";
 import { randomInt } from "node:crypto";
 import { configuration } from "./config.js";
 import { PrismaService } from "./prisma.service.js";
+import { AD_ATTEMPT_MS, AD_VIEW_LIMIT, AD_WINDOW_MS, ADMOB_TEST_UNITS, hasQaAdPlayback, sameAdUnit, type AdMobVerifiedReceipt, type RewardedAdPlatform } from "./spin-admob-ssv.js";
 
 const SPIN_CONFIG_ID = "default";
 const TOTAL_WEIGHT_BASIS_POINTS = 10_000;
 type SpinConfig = Prisma.SpinRewardConfigGetPayload<{ include: { rewards: true } }> | null;
+type Claim = { id: string; credits: number; rewardId: string | null; configurationVersion: number; claimedAt: Date; source: SpinClaimSource; replayed: boolean };
 
 @Injectable()
 export class SpinService {
@@ -16,11 +18,85 @@ export class SpinService {
   async status(userId: string): Promise<SpinStatus> {
     return this.prisma.$transaction(async (tx) => {
       await this.assertActiveUser(tx, userId);
-      const [config, latestClaim] = await Promise.all([
-        this.getConfig(tx),
-        tx.spinClaim.findFirst({ where: { userId }, orderBy: [{ claimedAt: "desc" }, { id: "desc" }] }),
-      ]);
+      const [config, latestClaim] = await Promise.all([this.getConfig(tx), this.latestFreeClaim(tx, userId)]);
       return this.toStatus(tx, userId, config, latestClaim, null, new Date());
+    });
+  }
+
+  async startRewardedAd(userId: string, platform: RewardedAdPlatform, idempotencyKey: string): Promise<SpinRewardedAdAttempt> {
+    if (!hasQaAdPlayback()) throw unavailableAd();
+    const adUnit = ADMOB_TEST_UNITS[platform];
+    if (!adUnit) throw unavailableAd();
+    return this.prisma.$transaction(async (tx) => {
+      await this.lockUser(tx, userId);
+      await this.assertActiveUser(tx, userId);
+      const config = await this.getConfig(tx);
+      if (!config || !isUsableConfig(config)) throw unavailableAd();
+      const now = new Date();
+      const replay = await tx.spinAdGrant.findUnique({ where: { userId_idempotencyKey: { userId, idempotencyKey } } });
+      if (replay) {
+        // Never replay a verified/expired attempt or switch its declared platform.
+        const times = await this.attemptTimes(tx, replay.id);
+        if (replay.verifiedAt || replay.adUnit !== adUnit || !times || times.expiresAtMs <= now.getTime()) throw expiredAd();
+        return { id: replay.id, customData: replay.id, adUnit, expiresAt: new Date(times.expiresAtMs).toISOString() };
+      }
+      const attempts = await tx.spinAdGrant.count({ where: { userId, adUnit: { not: null }, grantedAt: { gte: new Date(now.getTime() - 60 * 60 * 1000) } } });
+      if (attempts >= 30) throw new ConflictException({ code: "SPIN_AD_ATTEMPT_LIMIT", message: "Too many ad attempts. Try again later." });
+      const progress = await this.adStatus(tx, userId, now);
+      if (progress.viewsRemaining <= 0) throw limitAd();
+      const pending = await tx.spinAdGrant.findFirst({ where: { userId, verifiedAt: null, expiresAt: { gt: now }, adUnit: { not: null } }, select: { id: true } });
+      if (pending) throw new ConflictException({ code: "SPIN_AD_PENDING", message: "An ad is still being verified. Please try again when its verification window closes." });
+      const expiresAt = new Date(now.getTime() + AD_ATTEMPT_MS);
+      const attempt = await tx.spinAdGrant.create({ data: { userId, idempotencyKey, adUnit, grantedAt: now, expiresAt } });
+      return { id: attempt.id, customData: attempt.id, adUnit, expiresAt: expiresAt.toISOString() };
+    });
+  }
+
+  async cancelRewardedAd(userId: string, attemptId: string): Promise<void> {
+    return this.prisma.$transaction(async (tx) => {
+      await this.lockUser(tx, userId);
+      await this.assertActiveUser(tx, userId);
+      await tx.spinAdGrant.updateMany({
+        where: { id: attemptId, userId, verifiedAt: null, providerEventId: null, expiresAt: { gt: new Date() } },
+        data: { expiresAt: new Date() },
+      });
+    });
+  }
+
+  // Only called after Google ECDSA signature verification. No client-side
+  // completion, timestamp, reward count, or account ID can create a credit.
+  async acceptVerifiedAd(receipt: AdMobVerifiedReceipt): Promise<void> {
+    if (!hasQaAdPlayback()) throw unavailableAd();
+    await this.prisma.$transaction(async (tx) => {
+      const initial = await tx.spinAdGrant.findUnique({ where: { id: receipt.attemptId }, select: { id: true, userId: true } });
+      if (!initial) throw expiredAd();
+      await this.lockUser(tx, initial.userId);
+      await this.assertActiveUser(tx, initial.userId);
+      const attempt = await tx.spinAdGrant.findUnique({ where: { id: initial.id } });
+      if (!attempt?.adUnit || !sameAdUnit(attempt.adUnit, receipt.adUnit)) throw expiredAd();
+      // Re-delivery is an idempotent 200. Different events cannot verify the same attempt.
+      if (attempt.providerEventId === receipt.eventId && attempt.verifiedAt) return;
+      if (attempt.providerEventId || attempt.verifiedAt) throw expiredAd();
+      const duplicate = await tx.spinAdGrant.findUnique({ where: { providerEventId: receipt.eventId }, select: { id: true } });
+      if (duplicate) throw expiredAd();
+      const now = new Date();
+      const times = await this.attemptTimes(tx, attempt.id);
+      const rewardedAtMs = receipt.rewardedAt.getTime();
+      // Exact UTC epoch from Postgres prevents a local timezone conversion from
+      // extending the grant lifetime. Allow modest clock skew only.
+      if (!times || !Number.isFinite(rewardedAtMs) || times.expiresAtMs < now.getTime()
+        || rewardedAtMs < times.grantedAtMs - 5000
+        || rewardedAtMs > times.expiresAtMs
+        || rewardedAtMs > now.getTime() + 60_000) throw expiredAd();
+      const config = await this.getConfig(tx);
+      if (!config || !isUsableConfig(config)) throw unavailableAd();
+      if ((await this.adStatus(tx, attempt.userId, now)).viewsRemaining <= 0) throw limitAd();
+      // The unique event index and the locked user row make duplicate callback
+      // delivery and concurrent daily-limit checks atomic across API workers.
+      await tx.spinAdGrant.update({
+        where: { id: attempt.id },
+        data: { providerEventId: receipt.eventId, verifiedAt: now },
+      });
     });
   }
 
@@ -34,156 +110,127 @@ export class SpinService {
     ]);
     return {
       items: items.map((claim) => ({
-        id: claim.id,
-        credits: claim.credits,
-        rewardId: claim.rewardId,
-        configurationVersion: claim.configurationVersion,
-        source: "DAILY_FREE" as const,
-        status: "COMPLETED" as const,
-        claimedAt: claim.claimedAt.toISOString(),
+        id: claim.id, credits: claim.credits, rewardId: claim.rewardId,
+        configurationVersion: claim.configurationVersion, source: claim.source ?? "DAILY_FREE",
+        status: "COMPLETED" as const, claimedAt: claim.claimedAt.toISOString(),
       })),
-      page,
-      pageSize: limit,
-      total,
+      page, pageSize: limit, total,
     };
   }
 
-  async claim(userId: string, idempotencyKey: string): Promise<SpinStatus> {
+  async claim(userId: string, idempotencyKey: string, source: SpinClaimSource = "DAILY_FREE"): Promise<SpinStatus> {
     if (configuration.nodeEnv === "production") {
       throw new ForbiddenException({ code: "SPIN_UNAVAILABLE", message: "Spin rewards are available only in the local demo environment." });
     }
-
     return this.prisma.$transaction(async (tx) => {
-      await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
-        SELECT "id" FROM "users" WHERE "id" = ${userId}::uuid FOR UPDATE
-      `);
+      await this.lockUser(tx, userId);
       await this.assertActiveUser(tx, userId);
       await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
         SELECT "id" FROM "spin_reward_configs" WHERE "id" = ${SPIN_CONFIG_ID} FOR SHARE
       `);
-
-      const replay = await tx.spinClaim.findUnique({
-        where: { userId_idempotencyKey: { userId, idempotencyKey } },
-      });
-      const [config, latestClaim] = await Promise.all([
-        this.getConfig(tx),
-        tx.spinClaim.findFirst({ where: { userId }, orderBy: [{ claimedAt: "desc" }, { id: "desc" }] }),
-      ]);
-
-      if (replay) {
-        return this.toStatus(tx, userId, config, latestClaim, {
-          id: replay.id,
-          credits: replay.credits,
-          rewardId: replay.rewardId,
-          configurationVersion: replay.configurationVersion,
-          claimedAt: replay.claimedAt,
-          replayed: true,
-        }, new Date());
-      }
-      if (!config || !isUsableConfig(config)) {
-        throw new ConflictException({ code: "SPIN_UNAVAILABLE", message: "Spin rewards are not currently available." });
-      }
-
+      const replay = await tx.spinClaim.findUnique({ where: { userId_idempotencyKey: { userId, idempotencyKey } } });
+      const [config, latestFree] = await Promise.all([this.getConfig(tx), this.latestFreeClaim(tx, userId)]);
+      if (replay) return this.toStatus(tx, userId, config, latestFree, { ...replay, source: replay.source ?? "DAILY_FREE", replayed: true }, new Date());
+      if (!config || !isUsableConfig(config)) throw new ConflictException({ code: "SPIN_UNAVAILABLE", message: "Spin rewards are not currently available." });
       const now = new Date();
-      const nextSpinAt = latestClaim
-        ? new Date(latestClaim.claimedAt.getTime() + config.cooldownHours * 60 * 60 * 1000)
-        : null;
-      if (nextSpinAt && now < nextSpinAt) {
-        throw new ConflictException({ code: "SPIN_COOLDOWN", message: "The next spin is not available yet." });
-      }
-
-      const reward = chooseReward(config.rewards);
-      const claim = await tx.spinClaim.create({
-        data: {
-          userId,
-          idempotencyKey,
-          credits: reward.credits,
-          rewardId: reward.id,
-          configurationVersion: config.configVersion,
-        },
-      });
-      if (reward.credits > 0) {
-        await tx.ledgerEntry.create({
-          data: {
-            userId,
-            direction: "CREDIT",
-            credits: reward.credits,
-            reason: "SPIN_REWARD",
-            referenceId: claim.id,
-          },
+      let grantId: string | undefined;
+      if (source === "DAILY_FREE") {
+        const nextSpinAt = latestFree ? new Date(latestFree.claimedAt.getTime() + config.cooldownHours * 60 * 60 * 1000) : null;
+        if (nextSpinAt && now < nextSpinAt) throw new ConflictException({ code: "SPIN_COOLDOWN", message: "The next spin is not available yet." });
+      } else if (source === "REWARDED_AD") {
+        // A valid, verified, unconsumed ad grant is required. All historical
+        // demo grants have verifiedAt=null and can never be spent.
+        const grant = await tx.spinAdGrant.findFirst({
+          where: { userId, consumedAt: null, verifiedAt: { gte: new Date(now.getTime() - AD_WINDOW_MS) }, providerEventId: { not: null } },
+          orderBy: [{ verifiedAt: "asc" }, { id: "asc" }],
+          select: { id: true },
         });
-      }
-
-      return this.toStatus(tx, userId, config, claim, {
-        id: claim.id,
-        credits: claim.credits,
-        rewardId: claim.rewardId,
-        configurationVersion: claim.configurationVersion,
-        claimedAt: claim.claimedAt,
-        replayed: false,
-      }, now);
+        if (!grant) throw new ConflictException({ code: "SPIN_AD_GRANT_UNAVAILABLE", message: "No verified ad spin is available yet." });
+        grantId = grant.id;
+      } else throw unavailableAd();
+      const reward = chooseReward(config.rewards);
+      const claim = await tx.spinClaim.create({ data: {
+        userId, idempotencyKey, credits: reward.credits, rewardId: reward.id,
+        configurationVersion: config.configVersion, source,
+      } });
+      if (grantId) await tx.spinAdGrant.update({ where: { id: grantId }, data: { consumedAt: now } });
+      if (reward.credits > 0) await tx.ledgerEntry.create({ data: { userId, direction: "CREDIT", credits: reward.credits, reason: "SPIN_REWARD", referenceId: claim.id } });
+      return this.toStatus(tx, userId, config, source === "DAILY_FREE" ? claim : latestFree,
+        { ...claim, source, replayed: false }, now);
     });
   }
 
   private async getConfig(tx: Prisma.TransactionClient) {
-    return tx.spinRewardConfig.findUnique({
-      where: { id: SPIN_CONFIG_ID },
-      include: { rewards: { orderBy: [{ sortOrder: "asc" }, { id: "asc" }] } },
-    });
+    return tx.spinRewardConfig.findUnique({ where: { id: SPIN_CONFIG_ID }, include: { rewards: { orderBy: [{ sortOrder: "asc" }, { id: "asc" }] } } });
   }
-
+  private async latestFreeClaim(tx: Prisma.TransactionClient, userId: string) {
+    return tx.spinClaim.findFirst({ where: { userId, source: "DAILY_FREE" }, orderBy: [{ claimedAt: "desc" }, { id: "desc" }] });
+  }
+  private async lockUser(tx: Prisma.TransactionClient, userId: string) {
+    await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`SELECT "id" FROM "users" WHERE "id" = ${userId}::uuid FOR UPDATE`);
+  }
   private async assertActiveUser(tx: Prisma.TransactionClient, userId: string): Promise<void> {
     const user = await tx.user.findFirst({ where: { id: userId, status: "ACTIVE" }, select: { id: true } });
     if (!user) throw new ForbiddenException({ code: "ACCOUNT_UNAVAILABLE", message: "An active account is required for spin rewards." });
   }
 
+  private async attemptTimes(tx: Prisma.TransactionClient, id: string) {
+    const rows = await tx.$queryRaw<Array<{ granted_at_ms: bigint; expires_at_ms: bigint | null }>>(Prisma.sql`
+      SELECT (extract(epoch FROM granted_at)*1000)::bigint AS granted_at_ms,
+             (extract(epoch FROM expires_at)*1000)::bigint AS expires_at_ms
+      FROM spin_ad_grants WHERE id = ${id}::uuid
+    `);
+    const row = rows[0];
+    return row?.expires_at_ms == null ? null : { grantedAtMs: Number(row.granted_at_ms), expiresAtMs: Number(row.expires_at_ms) };
+  }
+
+  private async adStatus(tx: Prisma.TransactionClient, userId: string, now: Date): Promise<SpinRewardedAdStatus> {
+    const windowStart = new Date(now.getTime() - AD_WINDOW_MS);
+    const rows = await tx.$queryRaw<Array<{ completed: bigint; spins: bigint; oldest_ms: bigint | null }>>(Prisma.sql`
+      SELECT count(*) AS completed,
+             count(*) FILTER (WHERE consumed_at IS NULL) AS spins,
+             (extract(epoch FROM min(verified_at))*1000)::bigint AS oldest_ms
+      FROM spin_ad_grants
+      WHERE user_id = ${userId}::uuid AND verified_at >= ${windowStart} AND provider_event_id IS NOT NULL
+    `);
+    const completed = Number(rows[0]?.completed ?? 0);
+    return {
+      available: hasQaAdPlayback(),
+      dailyLimit: AD_VIEW_LIMIT,
+      viewsRemaining: Math.max(0, AD_VIEW_LIMIT - completed),
+      spinsAvailable: Number(rows[0]?.spins ?? 0),
+      nextViewAt: completed >= AD_VIEW_LIMIT && rows[0]?.oldest_ms != null
+        ? new Date(Number(rows[0].oldest_ms) + AD_WINDOW_MS).toISOString() : null,
+    };
+  }
+
   private async toStatus(
-    tx: Prisma.TransactionClient,
-    userId: string,
-    config: SpinConfig,
-    latestClaim: { claimedAt: Date } | null,
-    claim: { id: string; credits: number; rewardId: string | null; configurationVersion: number; claimedAt: Date; replayed: boolean } | null,
-    now: Date,
+    tx: Prisma.TransactionClient, userId: string, config: SpinConfig,
+    latestClaim: { claimedAt: Date } | null, claim: Claim | null, now: Date,
   ): Promise<SpinStatus> {
-    const [credits, debits] = await Promise.all([
+    const [credits, debits, rewardedAd] = await Promise.all([
       tx.ledgerEntry.aggregate({ where: { userId, direction: "CREDIT" }, _sum: { credits: true } }),
       tx.ledgerEntry.aggregate({ where: { userId, direction: "DEBIT" }, _sum: { credits: true } }),
+      this.adStatus(tx, userId, now),
     ]);
     const usableConfig = config && isUsableConfig(config) ? config : null;
-    const cooldownEndsAt = usableConfig && latestClaim
-      ? new Date(latestClaim.claimedAt.getTime() + usableConfig.cooldownHours * 60 * 60 * 1000)
-      : null;
+    const cooldownEndsAt = usableConfig && latestClaim ? new Date(latestClaim.claimedAt.getTime() + usableConfig.cooldownHours * 60 * 60 * 1000) : null;
     const eligible = Boolean(usableConfig) && (!cooldownEndsAt || now >= cooldownEndsAt);
     return {
-      eligible,
+      eligible, rewardedAd: { ...rewardedAd, available: rewardedAd.available && Boolean(usableConfig), spinsAvailable: usableConfig ? rewardedAd.spinsAvailable : 0 },
       nextSpinAt: usableConfig && !eligible ? cooldownEndsAt?.toISOString() ?? null : null,
-      cooldownHours: usableConfig?.cooldownHours ?? null,
-      configurationVersion: config?.configVersion ?? 0,
-      rewards: usableConfig ? usableConfig.rewards.map(({ id, credits: rewardCredits, weightBasisPoints, displayName, color, sortOrder }) => ({
-        id,
-        credits: rewardCredits,
-        weightBasisPoints,
-        displayName,
-        color,
-        sortOrder,
-      })) : [],
-      claim: claim ? {
-        id: claim.id,
-        credits: claim.credits,
-        rewardId: claim.rewardId,
-        configurationVersion: claim.configurationVersion,
-        source: "DAILY_FREE" as const,
-        status: "COMPLETED" as const,
-        claimedAt: claim.claimedAt.toISOString(),
-        replayed: claim.replayed,
-      } : null,
-      balance: (credits._sum.credits ?? 0) - (debits._sum.credits ?? 0),
-      unit: "DEMO_UCOINS",
-      isSimulation: true,
+      cooldownHours: usableConfig?.cooldownHours ?? null, configurationVersion: config?.configVersion ?? 0,
+      rewards: usableConfig ? usableConfig.rewards.map(({ id, credits: rewardCredits, weightBasisPoints, displayName, color, sortOrder }) => ({ id, credits: rewardCredits, weightBasisPoints, displayName, color, sortOrder })) : [],
+      claim: claim ? { id: claim.id, credits: claim.credits, rewardId: claim.rewardId, configurationVersion: claim.configurationVersion,
+        source: claim.source, status: "COMPLETED", claimedAt: claim.claimedAt.toISOString(), replayed: claim.replayed } : null,
+      balance: (credits._sum.credits ?? 0) - (debits._sum.credits ?? 0), unit: "DEMO_UCOINS", isSimulation: true,
     };
   }
 }
 
+function unavailableAd() { return new ForbiddenException({ code: "SPIN_AD_UNAVAILABLE", message: "Test rewarded ads are unavailable." }); }
+function limitAd() { return new ConflictException({ code: "SPIN_AD_LIMIT_REACHED", message: "You have reached the 10 verified ad views in 24 hours limit." }); }
+function expiredAd() { return new ConflictException({ code: "SPIN_AD_INVALID_ATTEMPT", message: "The ad verification attempt is invalid or expired." }); }
 function isUsableConfig(config: SpinConfig): config is NonNullable<SpinConfig> {
   if (!config?.enabled || !Number.isSafeInteger(config.configVersion) || config.configVersion < 1
     || !Number.isInteger(config.cooldownHours) || config.cooldownHours < 1 || config.rewards.length === 0) return false;

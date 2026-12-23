@@ -437,12 +437,14 @@ export interface SpinRewardOption {
   sortOrder: number;
 }
 
+export type SpinClaimSource = "DAILY_FREE" | "REWARDED_AD";
+
 export interface SpinClaimReceipt {
   id: string;
   credits: number;
   rewardId: string | null;
   configurationVersion: number;
-  source: "DAILY_FREE";
+  source: SpinClaimSource;
   status: "COMPLETED";
   claimedAt: string;
   replayed: boolean;
@@ -453,14 +455,28 @@ export interface SpinClaimHistoryItem {
   credits: number;
   rewardId: string | null;
   configurationVersion: number;
-  source: "DAILY_FREE";
+  source: SpinClaimSource;
   status: "COMPLETED";
   claimedAt: string;
 }
 
+export interface SpinRewardedAdStatus {
+  available: boolean;
+  dailyLimit: number;
+  viewsRemaining: number;
+  spinsAvailable: number;
+  nextViewAt: string | null;
+}
+export interface SpinRewardedAdAttempt {
+  id: string;
+  customData: string;
+  adUnit: string;
+  expiresAt: string;
+}
 /** Spin balance is local, non-purchasable demo UCoins with no cash value. */
 export interface SpinStatus {
   eligible: boolean;
+  rewardedAd?: SpinRewardedAdStatus;
   nextSpinAt: string | null;
   /** Current free-spin cooldown configured by the active campaign, or null when unavailable. */
   cooldownHours: number | null;
@@ -491,7 +507,7 @@ export interface AdminSpinClaimItem {
   credits: number;
   rewardId: string | null;
   configurationVersion: number;
-  source: "DAILY_FREE";
+  source: SpinClaimSource;
   status: "COMPLETED";
   claimedAt: string;
 }
@@ -747,5 +763,7 @@ export const API_ROUTES = {
   walletDemoGrant: `${API_BASE_PATH}/wallet/demo-grant`,
   spin: `${API_BASE_PATH}/spin`,
   spinClaim: `${API_BASE_PATH}/spin/claim`,
+  spinAdStart: `${API_BASE_PATH}/spin/ad/start`,
+  spinAdCancel: `${API_BASE_PATH}/spin/ad/cancel`,
   spinHistory: `${API_BASE_PATH}/spin/history`,
 } as const;

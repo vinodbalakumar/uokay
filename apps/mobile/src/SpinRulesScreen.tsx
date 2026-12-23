@@ -18,8 +18,9 @@ export function SpinRulesScreen({ status, onBack }: { status: SpinStatus | null;
     <View style={styles.ruleCard}><RuleIcon name="gift-outline" /><Text style={styles.ruleText}>{status?.cooldownHours ? `One free spin every ${status.cooldownHours} hours.` : "Free-spin timing follows your current eligibility."}</Text></View>
     <View style={styles.ruleCard}><RuleIcon name="sparkles-outline" /><Text style={styles.ruleText}>Rewards are selected at random. A spin can award zero UCoins.</Text></View>
     <View style={styles.ruleCard}><RuleIcon name="wallet-outline" /><Text style={styles.ruleText}>Promotional UCoins have no cash value and cannot be redeemed for money.</Text></View>
+    <View style={styles.ruleCard}><RuleIcon name="play-circle-outline" /><Text style={styles.ruleText}>Rewarded ad spins: up to 10 verified ad views in a rolling 24-hour window, separate from the free spin. An ad alone does not grant credit until verified.</Text></View>
     <View style={styles.rewardCard}>
-      <Text style={styles.sectionTitle}>Rewards &amp; chances</Text>
+      <Text style={styles.sectionTitle}>Rewards &amp; actual chances (equal wheel segments)</Text>
       {rewards.length ? rewards.map((reward) => <View key={reward.id} style={styles.rewardRow}>
         <View style={[styles.dot, { backgroundColor: /^#[0-9a-f]{6}$/i.test(reward.color) ? reward.color : colors.primary }]} />
         <Text style={styles.rewardName}>{reward.displayName}</Text>

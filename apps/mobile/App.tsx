@@ -1,7 +1,7 @@
 import { refreshLocalInstallation } from "./src/installation-identity-platform";
 import { getRandomCallModeChoices } from "./src/random-call-modes";
 import { Ionicons } from "@expo/vector-icons";
-import type { AuthSession, AuthenticatedUserProfile, BlockedAccountView, CallHistoryItem, CallMode, CallSession, ChatMessage, ConversationSummary, CreatorApplicationView, CreatorDiscoveryProfile, CreatorLiveStartResult, FriendRequestView, FriendsOverview, LiveRoomDetail, LiveRoomSummary, NotificationView, ProfileUpdate, RoomCategory, SafetyReport, SpinClaimHistoryItem, SpinClaimReceipt, SpinStatus, UserProfile } from "@uokay/contracts";
+import type { AuthSession, AuthenticatedUserProfile, BlockedAccountView, CallHistoryItem, CallMode, CallSession, ChatMessage, ConversationSummary, CreatorApplicationView, CreatorDiscoveryProfile, CreatorLiveStartResult, FriendRequestView, FriendsOverview, LiveRoomDetail, LiveRoomSummary, NotificationView, ProfileUpdate, RoomCategory, SafetyReport, SpinClaimHistoryItem, SpinClaimReceipt, SpinClaimSource, SpinStatus, UserProfile } from "@uokay/contracts";
 import { StatusBar } from "expo-status-bar";
 import * as SplashScreen from "expo-splash-screen";
 import * as SecureStore from "expo-secure-store";
@@ -823,6 +823,7 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
         spinClaimInProgressRef.current = true;
         spinClaimGenerationRef.current += 1;
         spinClaimKeyRef.current = pendingKey;
+        setSpinReceipt(null);
         setSpinStage("wheel");
         try {
           const { idempotencyKey, result: recovered } = await executeRecoverableSpinClaim(
@@ -872,18 +873,19 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
     } catch (e) { setSpinHistoryError(spinErrorMessage(e)); }
     finally { spinHistoryLoadingMoreRef.current = false; setSpinHistoryLoadingMore(false); }
   }, [session, spinHistoryHasMore]);
-  const claimSpin = async () => {
-    if (!session || !spinStatus?.eligible || spinClaimInProgressRef.current || spinRecoveryInProgressRef.current) return;
+  const claimSpin = async (source: SpinClaimSource = "DAILY_FREE") => {
+    if (!session || spinClaimInProgressRef.current || spinRecoveryInProgressRef.current || !spinStatus || (source === "DAILY_FREE" ? !spinStatus.eligible : !(spinStatus.rewardedAd?.spinsAvailable))) return;
     spinClaimInProgressRef.current = true;
     spinClaimGenerationRef.current += 1;
-    if (!spinClaimKeyRef.current) spinClaimKeyRef.current = `spin-${session.user.id}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+    if (!spinClaimKeyRef.current) spinClaimKeyRef.current = `${source === "REWARDED_AD" ? "spin-ad" : "spin"}-${session.user.id}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+    setSpinReceipt(null); setSpinStage("wheel");
     setSpinSubmitting(true); setSpinError("");
     try {
       const { idempotencyKey, result: claimed } = await executeRecoverableSpinClaim(
         SecureStore,
         session.user.id,
         spinClaimKeyRef.current,
-        () => `spin-${session.user.id}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`,
+        () => `${source === "REWARDED_AD" ? "spin-ad" : "spin"}-${session.user.id}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`,
         (key) => claimSpinReward(session, key),
       );
       spinClaimKeyRef.current = null;
@@ -1684,7 +1686,7 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
     error={spinError}
     now={spinNow}
     onStage={setSpinStage}
-    onSpin={() => void claimSpin()}
+    onSpin={(source) => void claimSpin(source)}
     onAnimationComplete={clearSpinAnimation}
     onBack={() => setScreen("home")}
     onHistory={() => setScreen("spin-history")}

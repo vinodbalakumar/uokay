@@ -18,6 +18,11 @@ export function spinErrorMessage(error: unknown): string {
   if (apiError?.code === "SPIN_UNAVAILABLE") {
     return "Spin rewards aren’t available right now. Refresh to check again.";
   }
+  if (apiError?.code === "SPIN_AD_GRANT_UNAVAILABLE") return "The ad reward has not been verified yet. Refresh to check again.";
+  if (apiError?.code === "SPIN_AD_LIMIT_REACHED") return "You have reached your 10 verified ad views in 24 hours.";
+  if (apiError?.code === "SPIN_AD_ATTEMPT_LIMIT") return "Too many ad attempts. Please try again later.";
+  if (apiError?.code === "SPIN_AD_PENDING") return "A previous ad is still awaiting verification.";
+  if (apiError?.code === "SPIN_AD_UNAVAILABLE") return "Rewarded ads are unavailable right now.";
   if (apiError?.code === "SPIN_CONFIG_INVALID") {
     return "Spin rewards need an update before you can spin. Please try again later.";
   }

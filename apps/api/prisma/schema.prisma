@@ -249,6 +249,7 @@ model User {
   roomSpeakerRequests          RoomSpeakerRequest[]
   ledgerEntries                LedgerEntry[]
   spinClaims                   SpinClaim[]
+  spinAdGrants                 SpinAdGrant[]
   demoCreditGrant              DemoCreditGrant?
   giftsSent                    VirtualGift[]                 @relation("GiftSender")
   giftsReceived                VirtualGift[]                 @relation("GiftRecipient")
@@ -882,6 +883,30 @@ model SpinRewardOption {
   @@map("spin_reward_options")
 }
 
+enum SpinClaimSource {
+  DAILY_FREE
+  REWARDED_AD
+}
+
+model SpinAdGrant {
+  id               String   @id @default(uuid()) @db.Uuid
+  userId           String   @map("user_id") @db.Uuid
+  idempotencyKey   String   @map("idempotency_key") @db.VarChar(80)
+  grantedAt        DateTime @default(now()) @map("granted_at") @db.Timestamptz(3)
+  consumedAt       DateTime? @map("consumed_at") @db.Timestamptz(3)
+  verifiedAt       DateTime? @map("verified_at") @db.Timestamptz(3)
+  expiresAt        DateTime? @map("expires_at") @db.Timestamptz(3)
+  adUnit           String?   @map("ad_unit") @db.VarChar(128)
+  providerEventId  String?   @unique(map: "spin_ad_grants_provider_event_id_key") @map("provider_event_id") @db.VarChar(128)
+  user             User      @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@unique([userId, idempotencyKey], map: "spin_ad_grants_user_id_idempotency_key_key")
+  @@index([userId, grantedAt], map: "spin_ad_grants_user_id_granted_at_idx")
+  @@index([userId, consumedAt, grantedAt], map: "spin_ad_grants_user_id_consumed_at_granted_at_idx")
+  @@index([userId, verifiedAt], map: "spin_ad_grants_user_id_verified_at_idx")
+  @@map("spin_ad_grants")
+}
+
 model SpinClaim {
   id                   String   @id @default(uuid()) @db.Uuid
   userId               String   @db.Uuid
@@ -889,6 +914,7 @@ model SpinClaim {
   credits              Int
   rewardId             String?  @db.Uuid
   configurationVersion Int      @default(1)
+  source               SpinClaimSource @default(DAILY_FREE)
   claimedAt            DateTime @default(now())
   user                 User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 

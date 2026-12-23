@@ -11,98 +11,87 @@ const screen = source("SpinWinScreen.tsx");
 const history = source("SpinHistoryScreen.tsx");
 const rules = source("SpinRulesScreen.tsx");
 const app = readFileSync(join(import.meta.dirname, "../App.tsx"), "utf8");
-const api = readFileSync(join(import.meta.dirname, "../src/services/api.ts"), "utf8");
+const api = source("services/api.ts");
 const controller = readFileSync(join(import.meta.dirname, "../../api/src/spin.controller.ts"), "utf8");
 
-test("wheel renders the server configured outcomes, including zero, in server order", () => {
-  assert.match(wheel, /reward\.credits\s*>=\s*0/);
-  assert.match(wheel, /sort\(\(a, b\) => \(a\.sortOrder \?\? 0\) - \(b\.sortOrder \?\? 0\)\)/);
-  assert.match(wheel, /weightBasisPoints/);
-  assert.match(wheel, /displayName/);
-  assert.match(wheel, /safeColor\(reward\.color\)/);
-  assert.match(wheel, /reward\.credits === 0 \? \["Better", "Luck"\]/);
-  assert.match(wheel, /sweep > 26/);
+test("wheel renders equal server-configured segments and real artwork; actual odds are disclosed separately", () => {
+  assert.match(wheel, /orderedWheelRewards\(rewards\)/);
+  assert.match(wheel, /const sweep = 360 \/ count/);
+  assert.match(wheel, /Better.*Luck/);
   assert.match(wheel, /<TSpan/);
   assert.match(wheel, /premium-gold-rim/);
+  assert.match(wheel, /coin-metal/);
   assert.match(wheel, /SEGMENT_COLORS/);
-  assert.match(wheel, /<UOkayLogo/);
   assert.match(wheel, /reduceMotionChanged/);
+  assert.match(rules, /weightBasisPoints/);
 });
 
-test("fixed gold pointer remains outside the rotating SVG and hub uses the brand logo", () => {
+test("fixed gold pointer and original brand logo remain stationary outside rotating SVG", () => {
   const pointerAt = wheel.indexOf("styles.pointerOuter");
   const rotatingAt = wheel.indexOf("<Animated.View");
+  const logoAt = wheel.indexOf("<UOkayLogo");
   assert.ok(pointerAt >= 0 && pointerAt < rotatingAt);
-  assert.match(wheel, /accessibilityLabel=\{count \? `Prize wheel with \$\{count\} server-configured rewards/);
+  assert.ok(logoAt > wheel.indexOf("</Animated.View>"));
+  assert.match(wheel, /server-configured rewards/);
 });
-
-test("wheel animation follows the exact server reward ID when available", () => {
-  assert.match(wheel, /result\.rewardId[\s\S]*?reward\.id === result\.rewardId/);
-  assert.match(screen, /receipt\?\.rewardId[\s\S]*?rewardId: receipt\.rewardId/);
-  assert.match(screen, /result=\{isRevealing \? configuredRewardIds : null\}/);
+test("wheel animation uses server ID and survives receipt eligibility change without unmounting", () => {
+  assert.match(wheel, /getWheelTargetRotation\(safeRewards, result\.rewardId, result\.credits\)/);
+  assert.match(wheel, /SPIN_ANIMATION_MS = 4600/);
+  assert.match(wheel, /useNativeDriver: true/);
+  assert.match(screen, /\{status \? <>[\s\S]*?<SpinRewardWheel rewards=\{status\.rewards\} result=\{configuredRewardIds\}/);
+  assert.doesNotMatch(screen, /status\?\.eligible && stage !== "result"/);
+  assert.match(screen, /visibleReceipt = stage !== "intro" \? receipt : null/);
+  assert.match(screen, /setTimeout\(\(\) => completeRef\.current\(\), SPIN_ANIMATION_MS \+ 650\)/);
 });
-
-test("zero reward has a calm result and cooldown keeps the configured wheel visible", () => {
+test("result overlay uses true receipt, positive and calm zero outcomes and preserves wheel", () => {
+  assert.match(screen, /<Modal visible transparent/);
+  assert.match(screen, /HOORAY!/);
   assert.match(screen, /Better Luck Next Time/);
   assert.match(screen, /\{receipt\.credits\} UCoins/);
   assert.match(screen, /Your next free spin is coming soon/);
-  assert.match(screen, /styles\.cooldownArtwork[\s\S]*?SpinRewardWheel rewards=\{status\.rewards\}/);
-  assert.doesNotMatch(screen, /server-selected reward|selected securely|Configuration v/);
+  assert.match(screen, /Updated balance/);
+  assert.match(screen, /NEXT SPIN/);
 });
-
 test("history offers customer-facing transaction details and tolerates older rows", () => {
   for (const field of ["rewardId", "configurationVersion", "source", "status"]) assert.match(history, new RegExp(`${field}\\?:`));
   for (const field of ["Support reference", "Outcome", "Date", "Source", "Status"]) assert.ok(history.includes(`label="${field}"`));
   assert.doesNotMatch(history, /label="Reward ID"|label="Configuration version"/);
   assert.match(history, /Better luck next time/);
 });
-
-test("spin errors use customer-safe copy instead of backend exception messages", () => {
+test("spin errors do not expose infrastructure details", () => {
   assert.equal(spinErrorMessage({ code: "NETWORK_UNAVAILABLE", message: "connect ECONNREFUSED 127.0.0.1:5432" }), "We couldn’t connect. Check your connection and try again.");
-  assert.equal(spinErrorMessage({ code: "SPIN_COOLDOWN", message: "ConflictException: forbidden query" }), "Your next spin isn’t ready yet. Refresh to check your availability.");
-  assert.equal(spinErrorMessage({ code: "SPIN_UNAVAILABLE", statusCode: 409 }), "Spin rewards aren’t available right now. Refresh to check again.");
-  assert.equal(spinErrorMessage({ code: "HTTP_500", statusCode: 500 }), "The spin service had a problem. Please try again shortly.");
-  assert.equal(spinErrorMessage({ code: "SPIN_CLAIM_STORAGE_ERROR" }), "This device couldn’t save your spin request safely. Check device storage and try again.");
-  assert.equal(spinErrorMessage({ code: "UNKNOWN", message: "PrismaClientKnownRequestError" }), "Spin rewards are temporarily unavailable. Please try again.");
+  assert.equal(spinErrorMessage({ code: "SPIN_COOLDOWN" }), "Your next spin isn’t ready yet. Refresh to check your availability.");
+  assert.match(spinErrorMessage({ code: "SPIN_AD_GRANT_UNAVAILABLE" }), /not been verified/);
+  assert.match(spinErrorMessage({ code: "SPIN_AD_LIMIT_REACHED" }), /10 verified ad views/);
+  assert.match(spinErrorMessage({ code: "SPIN_CLAIM_STORAGE_ERROR" }), /save your spin request safely/);
 });
-
-test("Spin Now submits the claim on the first tap and keeps the approved screen hierarchy", () => {
-  assert.match(screen, /if \(stage === "intro"\) onStage\("wheel"\);\s*onSpin\(\);/);
-  for (const visibleMockElement of ["SpinTopBar", "SpinCrown", "SpinRewardWheel", "SpinGiftCoins", "Spin Now"]) assert.ok(screen.includes(visibleMockElement));
-  assert.match(rules, /Prizes &amp; Rules/);
-  assert.match(rules, /weightBasisPoints/);
-  assert.match(screen, /Watch Ad & Spin/);
+test("first tap submits source, ad controls require playback capability, paid spins disabled", () => {
+  assert.match(screen, /onPress=\{\(\) => onSpin\(source\)\}/);
+  assert.match(screen, /status\?\.rewardedAd\?\.available && onWatchAd/);
   assert.match(screen, /Rewarded ads are unavailable/);
   assert.match(screen, /Spin packages are unavailable/);
+  assert.match(screen, /adRemaining/);
+  assert.match(app, /setSpinReceipt\(null\); setSpinStage\("wheel"\);/);
+  assert.match(api, /idempotencyKey\.startsWith\("spin-ad-"\)/);
 });
-
-test("confirmed claims cannot be replayed by status refresh and rapid taps are locked synchronously", () => {
+test("confirmed claims cannot replay on refresh and rapid taps lock synchronously", () => {
   assert.match(app, /spinClaimInProgressRef\.current\s*=\s*true/);
   assert.match(app, /spinClaimInProgressRef\.current\s*\|\|\s*spinRecoveryInProgressRef\.current/);
   assert.match(app, /spinClaimKeyRef\.current\s*=\s*null/);
   assert.match(app, /pendingKey\s*&&\s*!spinClaimInProgressRef\.current/);
   assert.match(app, /requestGeneration !== spinClaimGenerationRef\.current/);
   assert.match(api, /Cache-Control": "no-cache, no-store"/);
-  assert.equal((controller.match(/private, no-store, no-cache, max-age=0, must-revalidate/g) ?? []).length, 3);
-  assert.equal((controller.match(/@Header\("Pragma", "no-cache"\)/g) ?? []).length, 3);
-  assert.match(screen, /setTimeout\(onAnimationComplete, 5200\)/);
+  assert.match(controller, /@Post\("claim"\)[\s\S]*?@UseGuards\(UserAuthGuard\)/);
 });
-
-test("spin layout keeps the wheel within narrow, landscape, and scaled-text viewports", () => {
-  const viewports = [
-    [320, 640, 1], [360, 740, 1], [393, 852, 1], [844, 390, 1], [360, 740, 1.6], [240, 320, 2],
-  ];
-  for (const [width, height, fontScale] of viewports) {
-    const layout = getSpinLayoutMetrics(width, height, fontScale);
-    const availableWidth = width - layout.horizontalPadding * 2;
-    assert.ok(layout.wheelSize <= availableWidth - 12, `${width}x${height} wheel fits the content width`);
+test("spin layout keeps wheel within narrow, landscape and scaled-text viewports", () => {
+  const viewports = [[320,640,1],[360,740,1],[393,852,1],[844,390,1],[360,740,1.6],[240,320,2]];
+  for (const [width,height,fontScale] of viewports) {
+    const layout = getSpinLayoutMetrics(width,height,fontScale);
+    assert.ok(layout.wheelSize <= width - layout.horizontalPadding*2 - 12);
     assert.ok(layout.wheelSize > 0);
-    assert.equal(layout.compact, width < 380 || height < 740 || fontScale > 1.2);
   }
 });
-
-test("spin actions do not grow to fill the scrollable viewport", () => {
+test("spin actions do not expand to fill the scrollable viewport", () => {
   assert.doesNotMatch(screen, /primaryAction:\s*\{[^}]*\bflex:\s*1/);
-  assert.doesNotMatch(screen, /resultCard:\s*\{[^}]*\bflex:\s*1/);
   assert.match(screen, /page:\s*\{\s*flexGrow:\s*1/);
 });

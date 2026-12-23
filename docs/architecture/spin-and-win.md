@@ -4,7 +4,7 @@
 
 Spin & Win is a free, local-development promotional flow. It awards non-purchasable `DEMO_UCOINS`, which have no cash value, cannot be redeemed, and cannot be converted to creator payouts. Claims are enabled only outside production. A user can claim one daily spin per configured cooldown (24 hours by default); zero-credit outcomes are valid and consume the same cooldown.
 
-The implemented source is `DAILY_FREE`. Rewarded ads, referrals, login streaks, festivals/campaigns, paid spins, and non-coin prizes are not implemented and are not shown in the mobile UI. Do not enable or describe those opportunities until their provider/eligibility, anti-abuse, entitlement, ledger, configuration, and compliance paths exist.
+The free source is `DAILY_FREE`; the additive server-verified `REWARDED_AD` lifecycle is described in [rewarded ad verification](../qa/spin-rewarded-ad-verification.md). No native ad SDK or provider configuration is enabled. Referrals, login streaks, campaigns, paid spins and non-coin rewards remain unavailable.
 
 ## Screens and components
 
@@ -23,7 +23,7 @@ The implemented source is `DAILY_FREE`. Rewarded ads, referrals, login streaks, 
 | SW-11 | Rules and odds | Information sheet and the configured odds shown beside the wheel |
 | SW-12 | Loading and recovery | Status errors and a retry action live on the Spin screen; the Home banner always opens the feature rather than remaining on a Retry action. A pending claim idempotency key is stored per user in Expo SecureStore and retried after reopening |
 
-The wheel is drawn with `react-native-svg`; no wheel or animation dependency was added. Segment size follows the actual configured weight, and the adjacent odds list discloses each percentage. Reward display name, color, and order come from the API. The submitted fixed SVG was used as visual direction; the app builds a dynamic vector wheel so it cannot display outcomes or probabilities that differ from the server configuration.
+The wheel is drawn with `react-native-svg`; no wheel or animation dependency was added. Visual segments are equal-sized; Prizes & Rules separately discloses each actual configured probability. The server-selected reward ID controls the final target. Reward display name, color, and order come from the API. The submitted fixed SVG was used as visual direction; the app builds a dynamic vector wheel so it cannot display outcomes or probabilities that differ from the server configuration.
 
 ## API contracts
 
@@ -32,13 +32,13 @@ The wheel is drawn with `react-native-svg`; no wheel or animation dependency was
 - `GET /api/v1/spin/history?page=&limit=` returns the signed-in user's paginated claims.
 - `GET /api/v1/admin/spin/config`, `PATCH /api/v1/admin/spin/config`, and `GET /api/v1/admin/spin/claims` provide the existing local admin configuration and claim log. Config changes are ADMIN-only and disabled in production.
 
-Shared response types live in `packages/contracts/src/index.ts`. Reward outcomes include a stable option ID, credits, basis-point weight, display name, validated hex color, and display order. Claim/history records include reward ID (nullable for old records), configuration version, source (`DAILY_FREE`), status (`COMPLETED`), claim ID, credits, and timestamp.
+Shared response types live in `packages/contracts/src/index.ts`. Reward outcomes include a stable option ID, credits, basis-point weight, display name, validated hex color, and display order. Claim/history records include reward ID (nullable for old records), configuration version, source (`DAILY_FREE` or verified `REWARDED_AD`), status (`COMPLETED`), claim ID, credits, and timestamp.
 
 ## Reward selection and transaction handling
 
 `SpinService` validates the enabled reward weights total exactly 10,000 basis points and rejects negative credits, invalid weights, or unusable cooldowns. The server uses `node:crypto` `randomInt` to select the weighted outcome. It locks the user row to serialize concurrent daily claims and holds a shared configuration-row lock during selection. Claim creation and positive ledger credit commit in the same PostgreSQL transaction.
 
-Every claim, including a zero-credit result, records a unique `(userId, idempotencyKey)` and the selected reward/configuration version. Retrying the same key returns the same result. A positive reward adds one `CREDIT` entry with reason `SPIN_REWARD` and the claim ID as reference. A zero result creates no ledger entry and does not alter balance, but does consume the cooldown. The client keeps its pending idempotency key until the wheel animation finishes; after app restart it retries that key, so server idempotency prevents duplicate credits.
+Every claim, including a zero-credit result, records a unique `(userId, idempotencyKey)` and the selected reward/configuration version. Retrying the same key returns the same result. A positive reward adds one `CREDIT` entry with reason `SPIN_REWARD` and the claim ID as reference. A zero result creates no ledger entry and does not alter balance, but does consume the cooldown. The client persists the pending idempotency key before submitting and retires it after a confirmed server response. After an uncertain request, recovery uses the same key and source; the server prevents duplicate credits.
 
 ## Database and configuration
 

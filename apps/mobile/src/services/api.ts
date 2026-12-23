@@ -42,6 +42,7 @@ import type {
   RoomCategory,
   DemoWalletView,
   SpinStatus,
+  SpinRewardedAdAttempt,
   SpinClaimHistoryItem,
   RoomGift,
   VirtualGiftCatalogItem,
@@ -560,7 +561,20 @@ export function claimSpinReward(session: AuthSession, idempotencyKey: string) {
   return request<SpinStatus>(API_ROUTES.spinClaim, {
     method: "POST",
     headers: { "Cache-Control": "no-cache, no-store", Pragma: "no-cache" },
-    body: JSON.stringify({ idempotencyKey }),
+    body: JSON.stringify(idempotencyKey.startsWith("spin-ad-") ? { idempotencyKey, source: "REWARDED_AD" } : { idempotencyKey }),
+  }, accessToken(session));
+}
+
+export function startSpinRewardedAd(session: AuthSession, platform: "android" | "ios", idempotencyKey: string) {
+  return request<SpinRewardedAdAttempt>(API_ROUTES.spinAdStart, {
+    method: "POST", headers: { "Cache-Control": "no-cache, no-store", Pragma: "no-cache" },
+    body: JSON.stringify({ platform, idempotencyKey }),
+  }, accessToken(session));
+}
+export function cancelSpinRewardedAd(session: AuthSession, attemptId: string) {
+  return request<{ cancelled: boolean }>(API_ROUTES.spinAdCancel, {
+    method: "POST", headers: { "Cache-Control": "no-cache, no-store", Pragma: "no-cache" },
+    body: JSON.stringify({ attemptId }),
   }, accessToken(session));
 }
 

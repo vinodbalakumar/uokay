@@ -96,7 +96,7 @@ function SpinTransactionDetailSheet({ item, onClose }: { item: SpinHistoryItem |
           <DetailRow label="Support reference" value={item.id} />
           <DetailRow label="Outcome" value={outcome} />
           <DetailRow label="Date" value={date} />
-          <DetailRow label="Source" value={item.source ?? "Unavailable"} />
+          <DetailRow label="Source" value={item.source === "REWARDED_AD" ? "Verified rewarded ad" : item.source === "DAILY_FREE" ? "Daily free spin" : "Unavailable"} />
           <DetailRow label="Status" value={item.status ?? "Unavailable"} />
           <Text style={styles.transactionDisclosure}>DEMO UCOINS · NO CASH VALUE</Text>
         </ScrollView>

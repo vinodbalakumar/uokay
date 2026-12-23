@@ -152,7 +152,7 @@ export class SpinAdminController {
         credits: claim.credits,
         rewardId: claim.rewardId,
         configurationVersion: claim.configurationVersion,
-        source: "DAILY_FREE" as const,
+        source: claim.source ?? "DAILY_FREE",
         status: "COMPLETED" as const,
         claimedAt: claim.claimedAt.toISOString(),
       })),

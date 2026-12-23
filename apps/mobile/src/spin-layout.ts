@@ -14,9 +14,9 @@ export function getSpinLayoutMetrics(width: number, height: number, fontScale = 
   const fontAdjustedHeight = safeHeight / Math.max(1, safeFontScale * 0.82);
   const wheelSize = Math.max(1, Math.round(Math.min(
     392,
-    Math.max(1, safeWidth - 100),
+    Math.max(1, safeWidth - 36),
     Math.max(1, contentWidth - 12),
-    Math.max(1, fontAdjustedHeight * 0.42),
+    Math.max(1, fontAdjustedHeight * 0.55),
   )));
 
   return {
