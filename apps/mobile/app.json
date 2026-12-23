@@ -70,6 +70,7 @@
         }
       ],
       "expo-audio",
+      "./plugins/with-work-database-keep",
       [
         "react-native-google-mobile-ads",
         {
