@@ -7,6 +7,13 @@ test("parses valid US and Indian national numbers into E.164", () => {
   assert.equal(parseMobileNumber("9876543210", "IN")?.e164, "+919876543210");
 });
 
+test("a manually selected country remains the default for national-number parsing", () => {
+  const parsed = parseMobileNumber("020 7946 0018", "GB");
+  assert.equal(parsed?.regionCode, "GB");
+  assert.equal(parsed?.countryCode, "+44");
+  assert.equal(parsed?.e164, "+442079460018");
+});
+
 test("international pasted number is parsed once without duplicating the selected dial code", () => {
   const parsed = parseMobileNumber("+44 20 7946 0018", "US");
   assert.equal(parsed?.e164, "+442079460018");

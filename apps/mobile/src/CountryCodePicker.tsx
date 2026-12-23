@@ -1,8 +1,9 @@
-import { getCountries, getCountryCallingCode } from "libphonenumber-js";
-import { getLocales } from "expo-localization";
+import { getCountries, getCountryCallingCode, type CountryCode } from "libphonenumber-js";
+import { getCalendars, getLocales } from "expo-localization";
 import React, { useMemo, useState } from "react";
 import { FlatList, Modal, Pressable, StyleSheet, Text as NativeText, TextInput, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
+import { resolveDeviceRegionCode } from "./device-region";
 import { LocalizedText as Text } from "./localization";
 import { colors } from "./theme";
 
@@ -35,8 +36,14 @@ const countryOptions: CountryCodeOption[] = getCountries()
   .sort((left, right) => left.name.localeCompare(right.name));
 
 export function getDeviceRegionCode() {
-  const regionCode = getLocales()[0]?.regionCode?.toUpperCase();
-  return regionCode && countryOptions.some((country) => country.regionCode === regionCode) ? regionCode : "IN";
+  const timeZone = getCalendars()[0]?.timeZone;
+  const localeRegionCode = getLocales()[0]?.regionCode;
+  return resolveDeviceRegionCode(
+    timeZone,
+    localeRegionCode,
+    isSupportedCountryRegion,
+    (regionCode) => `+${getCountryCallingCode(regionCode as CountryCode)}`,
+  ) ?? "";
 }
 
 export function isSupportedCountryRegion(regionCode: string) {
@@ -50,7 +57,7 @@ export function getCountryOption(regionCode: string | undefined) {
 export function CountryCodePicker({ regionCode, onSelect, disabled = false }: CountryCodePickerProps) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
-  const selected = getCountryOption(regionCode) ?? getCountryOption("IN")!;
+  const selected = getCountryOption(regionCode);
   const filteredCountries = useMemo(() => {
     const normalized = query.trim().toLocaleLowerCase();
     if (!normalized) return countryOptions;
@@ -75,7 +82,7 @@ export function CountryCodePicker({ regionCode, onSelect, disabled = false }: Co
     <>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`Country code, ${selected.name}, ${selected.callingCode}`}
+        accessibilityLabel={selected ? `Country code, ${selected.name}, ${selected.callingCode}` : "Choose country code"}
         accessibilityHint="Opens the searchable country and calling code list"
         accessibilityState={{ disabled }}
         disabled={disabled}
@@ -83,8 +90,8 @@ export function CountryCodePicker({ regionCode, onSelect, disabled = false }: Co
         style={({ pressed }) => [styles.trigger, disabled && styles.disabled, pressed && styles.pressed]}
       >
         <View style={styles.triggerValue}>
-          <NativeText accessibilityElementsHidden style={styles.flag}>{selected.flag}</NativeText>
-          <Text style={styles.triggerCode}>{selected.callingCode}</Text>
+          {selected ? <NativeText accessibilityElementsHidden style={styles.flag}>{selected.flag}</NativeText> : null}
+          <Text style={styles.triggerCode}>{selected?.callingCode ?? "Select"}</Text>
         </View>
         <Ionicons name="chevron-down" size={15} color={colors.textSecondary} />
       </Pressable>
@@ -98,7 +105,7 @@ export function CountryCodePicker({ regionCode, onSelect, disabled = false }: Co
               <View style={styles.headerCopy}>
                 <Text style={styles.kicker}>PHONE NUMBER</Text>
                 <Text style={styles.title}>Choose your country</Text>
-                <Text style={styles.subtitle}>Suggested from your device region. You can change it anytime.</Text>
+                <Text style={styles.subtitle}>Suggested from your device timezone when it maps to one country. You can change it anytime.</Text>
               </View>
               <Pressable accessibilityRole="button" accessibilityLabel="Close country list" onPress={close} style={styles.closeButton}>
                 <Ionicons name="close" size={21} color={colors.textPrimary} />
@@ -126,7 +133,7 @@ export function CountryCodePicker({ regionCode, onSelect, disabled = false }: Co
               keyExtractor={(country) => country.regionCode}
               ListEmptyComponent={<Text style={styles.empty}>No countries match that search.</Text>}
               renderItem={({ item }) => {
-                const isSelected = item.regionCode === selected.regionCode;
+                const isSelected = item.regionCode === selected?.regionCode;
                 return (
                   <Pressable
                     accessibilityRole="radio"
