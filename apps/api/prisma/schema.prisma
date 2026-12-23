@@ -253,6 +253,7 @@ model User {
   updatedAt                    DateTime                      @updatedAt
   refreshSessions              RefreshSession[]
   nativePushRegistrations      NativePushRegistration[]
+  nativePushDeliveries         NativePushDelivery[]
   sessionSwitchChallenges      SessionSwitchChallenge[]
   initiatedCalls               CallSession[]                 @relation("CallInitiator")
   receivedCalls                CallSession[]                 @relation("CallReceiver")
@@ -427,6 +428,16 @@ enum NativePushEvent {
   SESSION_REPLACED
 }
 
+enum NativePushDeliveryStatus {
+  PENDING
+  PROCESSING
+  RETRY
+  DELIVERED
+  FAILED
+  CANCELLED
+  EXPIRED
+}
+
 /// Private, session-bound native device registration. The raw provider token is encrypted at rest.
 model NativePushRegistration {
   id                 String                @id @default(uuid()) @db.Uuid
@@ -445,6 +456,7 @@ model NativePushRegistration {
   updatedAt          DateTime              @updatedAt
   user               User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
   session            RefreshSession        @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  deliveries         NativePushDelivery[]
 
   @@unique([userId, installationId, provider, environment])
   @@index([userId, sessionId])
@@ -728,11 +740,40 @@ model Notification {
   createdAt DateTime         @default(now())
   user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
   sourceUser User?           @relation("NotificationPresenceSource", fields: [sourceUserId], references: [id], onDelete: Cascade)
+  nativePushDeliveries NativePushDelivery[]
 
   @@index([userId, createdAt])
   @@index([userId, readAt, createdAt])
   @@index([userId, kind, sourceUserId, createdAt])
   @@map("notifications")
+}
+
+/// Private durable queue for one authorized native installation per in-app notification.
+/// Payloads contain route metadata only; provider copy is generic and contains no user name.
+model NativePushDelivery {
+  id               String                    @id @default(uuid()) @db.Uuid
+  notificationId   String                    @map("notification_id") @db.Uuid
+  registrationId   String?                   @map("registration_id") @db.Uuid
+  recipientUserId  String                    @map("recipient_user_id") @db.Uuid
+  event            NativePushEvent
+  idempotencyKey   String                    @unique @map("idempotency_key") @db.VarChar(320)
+  payload          Json                      @db.JsonB
+  status           NativePushDeliveryStatus  @default(PENDING)
+  attempts         Int                       @default(0)
+  availableAt      DateTime                  @default(now()) @map("available_at")
+  leaseUntil       DateTime?                 @map("lease_until")
+  lastErrorCode    String?                   @map("last_error_code") @db.VarChar(48)
+  sentAt           DateTime?                 @map("sent_at")
+  createdAt        DateTime                  @default(now()) @map("created_at")
+  updatedAt        DateTime                  @updatedAt @map("updated_at")
+  notification     Notification              @relation(fields: [notificationId], references: [id], onDelete: Cascade)
+  registration     NativePushRegistration?   @relation(fields: [registrationId], references: [id], onDelete: SetNull)
+  recipient        User                      @relation(fields: [recipientUserId], references: [id], onDelete: Cascade)
+
+  @@unique([notificationId, registrationId])
+  @@index([status, availableAt, createdAt])
+  @@index([registrationId, status])
+  @@map("native_push_deliveries")
 }
 
 model Conversation {

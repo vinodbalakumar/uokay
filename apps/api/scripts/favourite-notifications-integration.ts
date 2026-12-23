@@ -5,6 +5,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { createServer } from "node:net";
 import { JwtService } from "@nestjs/jwt";
 import { PrismaService } from "../src/prisma.service.js";
+import { NativePushDispatcher, type NativePushProvider } from "../src/native-push.service.js";
 import { hashOpaqueToken } from "../src/security.js";
 
 const databaseUrl = new URL(process.env.DATABASE_URL ?? "");
@@ -117,11 +118,40 @@ try {
   const favouriteResponse = await request(`/favourites/${target.id}`, owner.token, "PUT");
   check(favouriteResponse.status === 201, `owner can persist favourite through authenticated API (${favouriteResponse.status} ${JSON.stringify(favouriteResponse.payload)})`);
   check((await request("/favourites/notification-preference", owner.token, "PUT", { enabled: true })).status === 200, "owner can enable preference through authenticated API");
+  const favouriteInstallation = randomUUID();
+  const favouritePushToken = `synthetic-fcm-${randomBytes(24).toString("hex")}`;
+  check((await request(`/notifications/devices/${favouriteInstallation}`, owner.token, "PUT", {
+    provider: "FCM", environment: "DEVELOPMENT", token: favouritePushToken, authorizedEvents: ["FAVOURITE_AVAILABLE"],
+  })).status === 200, "owner can authorize the favourite-available event for a synthetic installation");
   check((await request("/profile/me", target.token)).status === 200, "stale target presence is heartbeated through authenticated API");
   const first = await request("/notifications", owner.token);
   const firstItems = first.payload.data as Array<{ kind: string }>;
   check(firstItems.length === 1 && firstItems[0]?.kind === "FAVOURITE_AVAILABLE", "offline-to-available edge creates one inbox item with favourite deep-link kind");
   const firstRow = await prisma.notification.findFirstOrThrow({ where: { userId: owner.id, kind: "FAVOURITE_AVAILABLE" } });
+  const queuedDelivery = await prisma.nativePushDelivery.findFirst({ where: { notificationId: firstRow.id, recipientUserId: owner.id } });
+  check(queuedDelivery?.status === "PENDING" && queuedDelivery.registrationId !== null && JSON.stringify(queuedDelivery.payload) === JSON.stringify({ route: "favourites" }), "presence transition atomically enqueues one private route-only native delivery");
+  if (!queuedDelivery) throw new Error("Expected the favourite native delivery to be durably queued.");
+  const duplicateQueueInsert = await prisma.nativePushDelivery.createMany({
+    data: [{
+      notificationId: queuedDelivery.notificationId,
+      registrationId: queuedDelivery.registrationId,
+      recipientUserId: queuedDelivery.recipientUserId,
+      event: queuedDelivery.event,
+      idempotencyKey: queuedDelivery.idempotencyKey,
+      payload: queuedDelivery.payload,
+    }],
+    skipDuplicates: true,
+  });
+  check(duplicateQueueInsert.count === 0, "unique native delivery idempotency key suppresses repeat enqueue");
+  const mockSent: Array<{ event: string; payload: Readonly<Record<string, string>> }> = [];
+  const mockProvider: NativePushProvider = {
+    supports: () => true,
+    send: async ({ event, payload }) => { mockSent.push({ event, payload }); },
+  };
+  const dispatcher = new NativePushDispatcher(prisma, mockProvider, process.env.NATIVE_PUSH_TOKEN_ENCRYPTION_KEY);
+  check(await dispatcher.processDueDeliveries(10) === 1, "database worker claims one due installation with SKIP LOCKED");
+  const deliveredRow = await prisma.nativePushDelivery.findUniqueOrThrow({ where: { id: queuedDelivery.id } });
+  check(deliveredRow.status === "DELIVERED" && mockSent.length === 1 && mockSent[0]?.event === "FAVOURITE_AVAILABLE" && JSON.stringify(mockSent[0]?.payload) === JSON.stringify({ route: "favourites" }), "mock provider receives only route metadata after current consent, session, favourite, presence, block and busy checks");
   const duplicateInsert = await prisma.notification.createMany({
     data: [{ userId: owner.id, kind: "FAVOURITE_AVAILABLE", title: firstRow.title, body: firstRow.body, sourceUserId: target.id, dedupeKey: firstRow.dedupeKey! }],
     skipDuplicates: true,

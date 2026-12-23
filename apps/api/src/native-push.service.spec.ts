@@ -159,4 +159,110 @@ describe("NativePushDispatcher", () => {
     await expect(dispatcher.dispatch(userId, "FAVOURITE_AVAILABLE", { route: "favourites", nickname: "Synthetic name" }, "event-4")).resolves.toMatchObject({ status: "NOT_AUTHORIZED" });
     expect(send).not.toHaveBeenCalled();
   });
+
+  it("leaves durable deliveries pending without provider configuration", async () => {
+    const transaction = jest.fn();
+    const prisma = { $transaction: transaction } as unknown as PrismaService;
+    const dispatcher = new NativePushDispatcher(prisma, undefined, encryptionKey);
+    await expect(dispatcher.processDueDeliveries()).resolves.toBe(0);
+    expect(transaction).not.toHaveBeenCalled();
+  });
+
+  it("claims and sends only an eligible favourite delivery, then marks it delivered", async () => {
+    const now = new Date("2026-12-23T12:00:00.000Z");
+    const encrypted = new NativePushTokenVault(encryptionKey).encrypt(token);
+    const delivery = {
+      id: "delivery-1", event: "FAVOURITE_AVAILABLE", attempts: 1, recipientUserId: userId,
+      idempotencyKey: "native:notification:registration", payload: { route: "favourites" },
+      registration: {
+        id: "registration-1", userId, sessionId, tokenHash: "registration-token-hash", provider: "FCM", environment: "DEVELOPMENT", authorizedEvents: ["FAVOURITE_AVAILABLE"],
+        session: { id: sessionId, revokedAt: null, expiresAt: null }, user: { id: userId, status: "ACTIVE", notifyFavouriteOnline: true },
+        ...encrypted, encryptionVersion: 1,
+      },
+      notification: { kind: "FAVOURITE_AVAILABLE", createdAt: now, sourceUser: { id: otherUserId, status: "ACTIVE", presencePreference: "ONLINE", offlineSinceAt: null, lastSeenAt: now } },
+    };
+    const send = jest.fn(async () => undefined);
+    const update = jest.fn(async () => ({}));
+    const prisma = {
+      $transaction: async (operation: (tx: unknown) => unknown) => operation({ $queryRaw: async () => [{ id: delivery.id }] }),
+      nativePushDelivery: { findUnique: async () => delivery, update },
+      nativePushRegistration: { findFirst: async () => ({ id: "registration-1", tokenHash: "registration-token-hash" }) },
+      userFavourite: { findFirst: async () => ({ id: "favourite-1" }) },
+      userBlock: { findFirst: async () => null },
+      callSession: { findFirst: async () => null },
+    } as unknown as PrismaService;
+    const dispatcher = new NativePushDispatcher(prisma, { supports: () => true, send }, encryptionKey);
+    await expect(dispatcher.processDueDeliveries(10, now)).resolves.toBe(1);
+    expect(send).toHaveBeenCalledWith(expect.objectContaining({ event: "FAVOURITE_AVAILABLE", payload: { route: "favourites" }, idempotencyKey: delivery.idempotencyKey }));
+    expect(update).toHaveBeenCalledWith({ where: { id: delivery.id }, data: { status: "DELIVERED", sentAt: now, leaseUntil: null, lastErrorCode: null } });
+  });
+
+  it("cancels a queued favourite delivery when either side has blocked the other", async () => {
+    const now = new Date("2026-12-23T12:00:00.000Z");
+    const encrypted = new NativePushTokenVault(encryptionKey).encrypt(token);
+    const delivery = {
+      id: "delivery-blocked", event: "FAVOURITE_AVAILABLE", attempts: 1, recipientUserId: userId, idempotencyKey: "blocked-event", payload: { route: "favourites" },
+      registration: { id: "registration-1", userId, sessionId, tokenHash: "registration-token-hash", provider: "FCM", environment: "DEVELOPMENT", authorizedEvents: ["FAVOURITE_AVAILABLE"], session: { id: sessionId, revokedAt: null, expiresAt: null }, user: { id: userId, status: "ACTIVE", notifyFavouriteOnline: true }, ...encrypted, encryptionVersion: 1 },
+      notification: { kind: "FAVOURITE_AVAILABLE", createdAt: now, sourceUser: { id: otherUserId, status: "ACTIVE", presencePreference: "ONLINE", offlineSinceAt: null, lastSeenAt: now } },
+    };
+    const send = jest.fn(async () => undefined);
+    const update = jest.fn(async () => ({}));
+    const prisma = {
+      $transaction: async (operation: (tx: unknown) => unknown) => operation({ $queryRaw: async () => [{ id: delivery.id }] }),
+      nativePushDelivery: { findUnique: async () => delivery, update },
+      nativePushRegistration: { findFirst: async () => ({ id: "registration-1", tokenHash: "registration-token-hash" }) },
+      userFavourite: { findFirst: async () => ({ id: "favourite-1" }) },
+      userBlock: { findFirst: async () => ({ id: "block-1" }) }, callSession: { findFirst: async () => null },
+    } as unknown as PrismaService;
+    const dispatcher = new NativePushDispatcher(prisma, { supports: () => true, send }, encryptionKey);
+    await dispatcher.processDueDeliveries(10, now);
+    expect(send).not.toHaveBeenCalled();
+    expect(update).toHaveBeenCalledWith({ where: { id: delivery.id }, data: expect.objectContaining({ status: "CANCELLED", lastErrorCode: "BLOCKED" }) });
+  });
+
+  it("rechecks that the exact session-bound installation remains registered immediately before provider send", async () => {
+    const now = new Date("2026-12-23T12:00:00.000Z");
+    const encrypted = new NativePushTokenVault(encryptionKey).encrypt(token);
+    const delivery = {
+      id: "delivery-revoked", event: "FAVOURITE_AVAILABLE", attempts: 1, recipientUserId: userId, idempotencyKey: "revoked-event", payload: { route: "favourites" },
+      registration: { id: "registration-1", userId, sessionId, tokenHash: "registration-token-hash", provider: "FCM", environment: "DEVELOPMENT", authorizedEvents: ["FAVOURITE_AVAILABLE"], session: { id: sessionId, revokedAt: null, expiresAt: null }, user: { id: userId, status: "ACTIVE", notifyFavouriteOnline: true }, ...encrypted, encryptionVersion: 1 },
+      notification: { kind: "FAVOURITE_AVAILABLE", createdAt: now, sourceUser: { id: otherUserId, status: "ACTIVE", presencePreference: "ONLINE", offlineSinceAt: null, lastSeenAt: now } },
+    };
+    const update = jest.fn(async () => ({}));
+    const prisma = {
+      $transaction: async (operation: (tx: unknown) => unknown) => operation({ $queryRaw: async () => [{ id: delivery.id }] }),
+      nativePushDelivery: { findUnique: async () => delivery, update },
+      nativePushRegistration: { findFirst: async () => null },
+      userFavourite: { findFirst: async () => ({ id: "favourite-1" }) },
+      userBlock: { findFirst: async () => null }, callSession: { findFirst: async () => null },
+    } as unknown as PrismaService;
+    const send = jest.fn(async () => undefined);
+    const dispatcher = new NativePushDispatcher(prisma, { supports: () => true, send }, encryptionKey);
+    await dispatcher.processDueDeliveries(10, now);
+    expect(send).not.toHaveBeenCalled();
+    expect(update).toHaveBeenCalledWith({ where: { id: delivery.id }, data: expect.objectContaining({ status: "CANCELLED", lastErrorCode: "REGISTRATION_REVOKED" }) });
+  });
+
+  it("schedules bounded retry with generic error state and no private provider response", async () => {
+    const now = new Date("2026-12-23T12:00:00.000Z");
+    const encrypted = new NativePushTokenVault(encryptionKey).encrypt(token);
+    const delivery = {
+      id: "delivery-retry", event: "FAVOURITE_AVAILABLE", attempts: 1, recipientUserId: userId, idempotencyKey: "retry-event", payload: { route: "favourites" },
+      registration: { id: "registration-1", userId, sessionId, tokenHash: "registration-token-hash", provider: "FCM", environment: "DEVELOPMENT", authorizedEvents: ["FAVOURITE_AVAILABLE"], session: { id: sessionId, revokedAt: null, expiresAt: null }, user: { id: userId, status: "ACTIVE", notifyFavouriteOnline: true }, ...encrypted, encryptionVersion: 1 },
+      notification: { kind: "FAVOURITE_AVAILABLE", createdAt: now, sourceUser: { id: otherUserId, status: "ACTIVE", presencePreference: "ONLINE", offlineSinceAt: null, lastSeenAt: now } },
+    };
+    const update = jest.fn(async () => ({}));
+    const prisma = {
+      $transaction: async (operation: (tx: unknown) => unknown) => operation({ $queryRaw: async () => [{ id: delivery.id }] }),
+      nativePushDelivery: { findUnique: async () => delivery, update },
+      nativePushRegistration: { findFirst: async () => ({ id: "registration-1", tokenHash: "registration-token-hash" }) },
+      userFavourite: { findFirst: async () => ({ id: "favourite-1" }) },
+      userBlock: { findFirst: async () => null }, callSession: { findFirst: async () => null },
+    } as unknown as PrismaService;
+    const send = jest.fn(async () => { throw new Error("provider body with private details"); });
+    const dispatcher = new NativePushDispatcher(prisma, { supports: () => true, send }, encryptionKey);
+    await dispatcher.processDueDeliveries(10, now);
+    expect(update).toHaveBeenCalledWith({ where: { id: delivery.id }, data: { status: "RETRY", availableAt: new Date(now.getTime() + 15_000), leaseUntil: null, lastErrorCode: "PROVIDER_RETRYABLE" } });
+    expect(JSON.stringify(update.mock.calls)).not.toContain("private details");
+  });
 });

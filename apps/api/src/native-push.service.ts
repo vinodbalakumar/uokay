@@ -1,6 +1,6 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
-import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, Optional, ServiceUnavailableException } from "@nestjs/common";
-import type { NativePushEnvironment, NativePushEvent, NativePushProvider as ProviderName, Prisma } from "@prisma/client";
+import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, OnModuleDestroy, OnModuleInit, Optional, ServiceUnavailableException } from "@nestjs/common";
+import { Prisma, type NativePushDeliveryStatus, type NativePushEnvironment, type NativePushEvent, type NativePushProvider as ProviderName } from "@prisma/client";
 import { configuration } from "./config.js";
 import { PrismaService } from "./prisma.service.js";
 
@@ -99,8 +99,10 @@ export class NativePushService {
 }
 
 @Injectable()
-export class NativePushDispatcher {
+export class NativePushDispatcher implements OnModuleInit, OnModuleDestroy {
   private readonly vault: NativePushTokenVault;
+  private workerTimer: ReturnType<typeof setInterval> | null = null;
+  private processing = false;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -108,6 +110,135 @@ export class NativePushDispatcher {
     @Optional() @Inject("NATIVE_PUSH_TOKEN_ENCRYPTION_KEY") encodedKey?: string | null,
   ) {
     this.vault = new NativePushTokenVault(encodedKey ?? configuration.nativePushTokenEncryptionKey);
+  }
+
+  onModuleInit(): void {
+    this.workerTimer = setInterval(() => { void this.processDueDeliveries().catch(() => undefined); }, 5_000);
+    this.workerTimer.unref?.();
+  }
+
+  onModuleDestroy(): void {
+    if (this.workerTimer) clearInterval(this.workerTimer);
+    this.workerTimer = null;
+  }
+
+  /** Claims with SKIP LOCKED, revalidates privacy and session state, and sends only when a real provider is configured. */
+  async processDueDeliveries(limit = 20, now = new Date()): Promise<number> {
+    if (!this.provider || !this.vault.configured || this.processing) return 0;
+    this.processing = true;
+    try {
+      const batchSize = Math.max(1, Math.min(50, Math.floor(limit)));
+      const leaseUntil = new Date(now.getTime() + 90_000);
+      const claimed = await this.prisma.$transaction(async (tx) => tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
+        WITH due AS (
+          SELECT "id" FROM "native_push_deliveries"
+          WHERE (("status" IN ('PENDING'::"NativePushDeliveryStatus", 'RETRY'::"NativePushDeliveryStatus") AND "available_at" <= ${now})
+            OR ("status" = 'PROCESSING'::"NativePushDeliveryStatus" AND "lease_until" < ${now}))
+          ORDER BY "available_at", "created_at"
+          FOR UPDATE SKIP LOCKED
+          LIMIT ${batchSize}
+        )
+        UPDATE "native_push_deliveries" AS delivery
+        SET "status" = 'PROCESSING'::"NativePushDeliveryStatus", "lease_until" = ${leaseUntil}, "attempts" = delivery."attempts" + 1, "updated_at" = ${now}
+        FROM due
+        WHERE delivery."id" = due."id"
+        RETURNING delivery."id"
+      `));
+      for (const { id } of claimed) await this.processDelivery(id, now);
+      return claimed.length;
+    } finally {
+      this.processing = false;
+    }
+  }
+
+  private async processDelivery(id: string, now: Date): Promise<void> {
+    const delivery = await this.prisma.nativePushDelivery.findUnique({
+      where: { id },
+      include: {
+        registration: { include: { session: true, user: { select: { id: true, status: true, notifyFavouriteOnline: true } } } },
+        notification: { include: { sourceUser: { select: { id: true, status: true, presencePreference: true, offlineSinceAt: true, lastSeenAt: true } } } },
+      },
+    });
+    if (!delivery || !delivery.registration || delivery.event !== "FAVOURITE_AVAILABLE" || delivery.notification.kind !== "FAVOURITE_AVAILABLE") {
+      await this.finishDelivery(id, "CANCELLED", now, "NOT_ELIGIBLE");
+      return;
+    }
+    const registration = delivery.registration;
+    const session = registration.session;
+    const owner = registration.user;
+    const target = delivery.notification.sourceUser;
+    const cutoff = new Date(now.getTime() - 5 * 60_000);
+    const authorized = registration.userId === delivery.recipientUserId
+      && owner.status === "ACTIVE" && owner.notifyFavouriteOnline
+      && registration.authorizedEvents.includes(delivery.event)
+      && !session.revokedAt && (!session.expiresAt || session.expiresAt > now)
+      && target?.status === "ACTIVE" && target.presencePreference === "ONLINE"
+      && target.offlineSinceAt === null && target.lastSeenAt !== null && target.lastSeenAt >= cutoff;
+    if (!authorized || !target) {
+      await this.finishDelivery(id, "CANCELLED", now, "NOT_ELIGIBLE");
+      return;
+    }
+    const [favourite, blocked, busy] = await Promise.all([
+      this.prisma.userFavourite.findFirst({ where: { ownerId: delivery.recipientUserId, targetId: target.id }, select: { id: true } }),
+      this.prisma.userBlock.findFirst({ where: { OR: [{ blockerId: delivery.recipientUserId, blockedId: target.id }, { blockerId: target.id, blockedId: delivery.recipientUserId }] }, select: { id: true } }),
+      this.prisma.callSession.findFirst({ where: { status: { in: ["QUEUED", "RINGING", "ACTIVE"] }, OR: [{ initiatorId: target.id }, { receiverId: target.id }] }, select: { id: true } }),
+    ]);
+    if (delivery.notification.createdAt < new Date(now.getTime() - 60 * 60_000)) {
+      await this.finishDelivery(id, "EXPIRED", now, "EXPIRED");
+      return;
+    }
+    if (!favourite || blocked || busy) {
+      await this.finishDelivery(id, "CANCELLED", now, !favourite ? "NOT_FAVOURITED" : blocked ? "BLOCKED" : "BUSY");
+      return;
+    }
+    if (!this.provider!.supports(registration.provider, registration.environment)) {
+      await this.retryDelivery(id, delivery.attempts, now, "PROVIDER_UNAVAILABLE");
+      return;
+    }
+    try {
+      const currentRegistration = await this.prisma.nativePushRegistration.findFirst({
+        where: {
+          id: registration.id,
+          userId: delivery.recipientUserId,
+          sessionId: session.id,
+          authorizedEvents: { has: delivery.event },
+          session: { revokedAt: null, OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] },
+          user: { status: "ACTIVE", notifyFavouriteOnline: true },
+        },
+        select: { id: true, tokenHash: true },
+      });
+      if (!currentRegistration || currentRegistration.tokenHash !== registration.tokenHash) {
+        await this.finishDelivery(id, "CANCELLED", now, "REGISTRATION_REVOKED");
+        return;
+      }
+      const payload = delivery.payload as Record<string, string>;
+      if (!isSafePayload(delivery.event, payload)) {
+        await this.finishDelivery(id, "CANCELLED", now, "PAYLOAD_REJECTED");
+        return;
+      }
+      await this.provider!.send({ provider: registration.provider, environment: registration.environment, token: this.vault.decrypt(registration), event: delivery.event, payload, idempotencyKey: delivery.idempotencyKey });
+      await this.prisma.nativePushDelivery.update({ where: { id }, data: { status: "DELIVERED", sentAt: now, leaseUntil: null, lastErrorCode: null } });
+    } catch (error) {
+      if (error instanceof InvalidNativePushTokenError) {
+        await this.prisma.nativePushRegistration.deleteMany({ where: { id: registration.id } });
+        await this.finishDelivery(id, "CANCELLED", now, "INVALID_TOKEN");
+      } else {
+        await this.retryDelivery(id, delivery.attempts, now, "PROVIDER_RETRYABLE");
+      }
+    }
+  }
+
+  private async retryDelivery(id: string, attempts: number, now: Date, errorCode: string): Promise<void> {
+    if (attempts >= 5) {
+      await this.finishDelivery(id, "FAILED", now, errorCode);
+      return;
+    }
+    const delayMs = Math.min(60 * 60_000, 15_000 * (2 ** Math.max(0, attempts - 1)));
+    await this.prisma.nativePushDelivery.update({ where: { id }, data: { status: "RETRY", availableAt: new Date(now.getTime() + delayMs), leaseUntil: null, lastErrorCode: errorCode } });
+  }
+
+  private async finishDelivery(id: string, status: NativePushDeliveryStatus, now: Date, errorCode: string): Promise<void> {
+    await this.prisma.nativePushDelivery.update({ where: { id }, data: { status, leaseUntil: null, lastErrorCode: errorCode } });
   }
 
   async dispatch(userId: string, event: NativePushEvent, payload: Readonly<Record<string, string>>, idempotencyKey: string, sessionId?: string): Promise<{ status: "DELIVERED" | "PARTIAL" | "FAILED" | "NOT_CONFIGURED" | "NOT_AUTHORIZED"; delivered: number; removed: number; failed: number }> {

@@ -12,13 +12,20 @@ describe("NotificationsService", () => {
     let favouriteWhere: unknown;
     let cooldownWhere: unknown;
     let createArgs: unknown;
+    let deliveryArgs: unknown;
+    const pushRegistrations = [{ id: "registration-1", userId: "owner-b" }];
     const tx = {
       user: { findFirst: async ({ where }: { where: unknown }) => { targetWhere = where; return ({ id: userId, nickname: "Mira" }); } },
       userFavourite: { findMany: async ({ where }: { where: unknown }) => { favouriteWhere = where; return owners; } },
       notification: {
-        findMany: async ({ where }: { where: unknown }) => { cooldownWhere = where; return [{ userId: "owner-a" }]; },
+        findMany: async ({ where }: { where: unknown }) => {
+          if ("userId" in (where as object)) { cooldownWhere = where; return [{ userId: "owner-a" }]; }
+          return [{ id: notificationId, userId: "owner-b", dedupeKey: "favourite-online:owner-b" }];
+        },
         createMany: async (args: unknown) => { createArgs = args; return { count: 1 }; },
       },
+      nativePushRegistration: { findMany: async () => pushRegistrations },
+      nativePushDelivery: { createMany: async (args: unknown) => { deliveryArgs = args; return { count: 1 }; } },
     };
     const prisma = { $transaction: async (operation: (client: typeof tx) => unknown) => operation(tx) };
     const service = new NotificationsService(prisma as unknown as PrismaService);
@@ -40,6 +47,10 @@ describe("NotificationsService", () => {
       body: "Mira is back online and available.", sourceUserId: userId,
       dedupeKey: `favourite-online:owner-b:${userId}:ONLINE:123`, createdAt: new Date("2026-12-22T12:00:00Z"),
     }] });
+    expect(deliveryArgs).toEqual({ skipDuplicates: true, data: [{
+      notificationId, registrationId: "registration-1", recipientUserId: "owner-b", event: "FAVOURITE_AVAILABLE",
+      idempotencyKey: `native:${notificationId}:registration-1`, payload: { route: "favourites" }, createdAt: eventAt,
+    }] });
   });
 
   it("fails closed when the favourite is hidden, stale, or busy", async () => {
@@ -48,6 +59,8 @@ describe("NotificationsService", () => {
       user: { findFirst: async () => null },
       userFavourite: { findMany: async () => { favouriteQueries += 1; return [{ ownerId: "owner-a" }]; } },
       notification: { findMany: async () => [], createMany: async () => ({ count: 1 }) },
+      nativePushRegistration: { findMany: async () => [] },
+      nativePushDelivery: { createMany: async () => ({ count: 0 }) },
     };
     const prisma = { $transaction: async (operation: (client: typeof tx) => unknown) => operation(tx) };
     const service = new NotificationsService(prisma as unknown as PrismaService);
@@ -60,6 +73,8 @@ describe("NotificationsService", () => {
       user: { findFirst: async () => ({ id: userId, nickname: "Mira" }) },
       userFavourite: { findMany: async () => [{ ownerId: "owner-a" }] },
       notification: { findMany: async () => [], createMany: async ({ skipDuplicates }: { skipDuplicates: boolean }) => { expect(skipDuplicates).toBe(true); return { count: 0 }; } },
+      nativePushRegistration: { findMany: async () => [] },
+      nativePushDelivery: { createMany: async () => ({ count: 0 }) },
     };
     const prisma = { $transaction: async (operation: (client: typeof tx) => unknown) => operation(tx) };
     const service = new NotificationsService(prisma as unknown as PrismaService);

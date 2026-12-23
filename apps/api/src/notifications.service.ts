@@ -95,6 +95,39 @@ export class NotificationsService {
         }));
       if (!data.length) return 0;
       const result = await tx.notification.createMany({ data, skipDuplicates: true });
+      if (data.length) {
+        const persisted = await tx.notification.findMany({
+          where: { dedupeKey: { in: data.map(({ dedupeKey }) => dedupeKey) } },
+          select: { id: true, userId: true, dedupeKey: true },
+        });
+        const registrations = persisted.length ? await tx.nativePushRegistration.findMany({
+          where: {
+            userId: { in: persisted.map(({ userId }) => userId) },
+            authorizedEvents: { has: "FAVOURITE_AVAILABLE" },
+            session: { revokedAt: null, OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] },
+          },
+          select: { id: true, userId: true },
+        }) : [];
+        if (registrations.length) {
+          const notificationByOwner = new Map(persisted.map((notification) => [notification.userId, notification]));
+          await tx.nativePushDelivery.createMany({
+            data: registrations.flatMap((registration) => {
+              const notification = notificationByOwner.get(registration.userId);
+              if (!notification) return [];
+              return [{
+                notificationId: notification.id,
+                registrationId: registration.id,
+                recipientUserId: registration.userId,
+                event: "FAVOURITE_AVAILABLE" as const,
+                idempotencyKey: `native:${notification.id}:${registration.id}`,
+                payload: { route: "favourites" },
+                createdAt: now,
+              }];
+            }),
+            skipDuplicates: true,
+          });
+        }
+      }
       return result.count;
   }
 
