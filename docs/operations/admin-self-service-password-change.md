@@ -19,4 +19,14 @@ The Admin Settings form uses browser password-autofill hints, accessible show/hi
 
 Deploy only the API and Admin images for the reviewed source commit. Before recreating the API, verify the existing protected development runtime still has admin bootstrap inputs disabled; `AdminAuthService` intentionally provisions or resets an account when both bootstrap values are configured at startup. Keep the existing QA account allowlist, owner binding, and credential file unchanged. Preserve the previous API and Admin images for rollback. After deployment, verify API health, public Admin HTML/JS/CSS, and that the password-change route returns 401 without a bearer token. Do not verify by changing a real account password.
 
-Record the exact source commit, image IDs, deploy time, HTTP checks, and rollback tags in this file after rollout. Do not publish a release note until the change is actually deployed and verified.
+## Verified development deployment
+
+- Source commit pushed to `origin/develop`: `251d0f4078b8a0752164d41ded67f02583a21110`.
+- API image `uokay-api-private-qa:251d0f4`, image ID `sha256:4570dfe0b862f77d481ae4a97ad46681fdfc7dd85d4aa7e6ddd358373fc62376`; container started 2026-12-22 20:20:53.785 Phoenix.
+- Admin image `uokay-local-admin:251d0f4`, image ID `sha256:edb5173bd8bc241db93eb1e5eb658db680a23180fc4adc2141b3bb8575bb3a49`; container started 2026-12-22 20:21:08.177 Phoenix.
+- Public `/admin/` returned 200; linked JavaScript and CSS under `/admin/assets/` returned 200 and contained the Settings and QA-code UI. Public `/health` returned 200 and the API container was healthy.
+- Unauthenticated `POST /api/v1/admin/auth/change-password` and `GET /api/v1/admin/qa-otp/targets` returned 401.
+- Before the API recreation, the existing development container had both admin bootstrap inputs empty. The QA owner binding and account configuration were preserved. No database migration or account password change was performed. Only API and Admin containers were recreated; the gateway and other services were left running.
+- Rollback images remain available as `uokay-api-private-qa:89c23d3` and `uokay-local-admin:f1feb6f`.
+
+The authenticated password change was not submitted against a real account. Synthetic API/service and guard tests passed; a real administrator must enter their current and new passwords through the Admin Settings page. Existing Admin tokens issued before this rollout require a fresh sign-in because they do not contain the new credential-version claim.
