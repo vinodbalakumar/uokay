@@ -35,3 +35,16 @@ Provider references:
 - Service tests: `pnpm --filter @uokay/api test -- spin.service.spec.ts spin-rewarded-ad.service.spec.ts` (requires fresh generated Prisma client).
 - Apply migrations, authenticated HTTP, concurrent claims and database verification ONLY on a disposable test database before promotion. Keep feature flag false unless explicitly approved. No environment credentials in logs.
 - Must still verify live native playback on Android/iOS, SSV callbacks with the approved test project, new native build/screenshots/recordings, accessibility/reduced motion, navigation/recovery, and actual rendered layout. Do not mark those complete from source tests.
+
+## Integrated Windows QA verification (2026-12-23)
+
+Candidate based on e9a58fe, with subsequent strict type corrections for callback match groups, test fixtures and optional location metadata. Lockfile-identical pinned offline dependencies; no SDK added or paid provider enabled.
+
+- Prisma schema validation and Prisma Client 7.10.1 generation passed.
+- Contracts, API and mobile TypeScript checks passed.
+- Focused mobile: 51 passed (spin, recovery, foreground location, profile settings, sessions, call media, cleanup and random call mode).
+- Pure API: 8 passed (synthetic SSV signature/tampering and location normalization).
+- Focused API Jest: 8 suites, 79 passed, 1 skipped (spin, rewarded-ad grants, admin spin, IP geo, profile, users, RTC and calls).
+- Staged disposable PostgreSQL 18: applied all 48 historical migrations, inserted an unverified historical ad grant and manually entered location fixture, applied both additive migrations (50 total), and verified preservation of both fixtures, no trust of historical grants, check-constraint rejection of incomplete provider verification, unique provider event enforcement, only verified grants counted, and new location source enum values. The temporary container and staging directory were removed. No live DB touched.
+
+This is source, synthetic database and automated test evidence only. Native ad playback, genuine Google SSV delivery, real-device audio/video, mobile location permission and Android/iOS device rendering remain unverified.

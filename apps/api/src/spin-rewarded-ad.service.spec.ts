@@ -83,7 +83,7 @@ describe("server-verified rewarded ad spins", () => {
     process.env.SPIN_ADMOB_QA_ENABLED = "true";
     const session = await service.startRewardedAd(userId, "android", "ad-attempt-0000001");
     await expect(service.claim(userId, "ad-spin-000000001", "REWARDED_AD")).rejects.toMatchObject({ response: { code: "SPIN_AD_GRANT_UNAVAILABLE" } });
-    expect(grants[0].verifiedAt).toBeNull();
+    expect(grants[0]?.verifiedAt).toBeNull();
     expect((await service.status(userId)).eligible).toBe(true);
     await service.acceptVerifiedAd(signedReceipt(session.id));
     const claim = await service.claim(userId, "ad-spin-000000001", "REWARDED_AD");
@@ -109,8 +109,9 @@ describe("server-verified rewarded ad spins", () => {
     const session = await service.startRewardedAd(userId, "android", "ad-attempt-0000003");
     await expect(service.acceptVerifiedAd({ ...signedReceipt(session.id), adUnit: ADMOB_TEST_UNITS.ios })).rejects.toMatchObject({ response: { code: "SPIN_AD_INVALID_ATTEMPT" } });
     await service.cancelRewardedAd(other, session.id);
-    expect(grants[0].expiresAt!.getTime()).toBeGreaterThan(Date.now());
+    expect(grants[0]?.expiresAt?.getTime()).toBeGreaterThan(Date.now());
     await service.cancelRewardedAd(userId, session.id);
+    if (!grants[0]) throw new Error("Expected grant");
     grants[0].expiresAt = new Date(Date.now() - 1000);
     await expect(service.acceptVerifiedAd(signedReceipt(session.id))).rejects.toMatchObject({ response: { code: "SPIN_AD_INVALID_ATTEMPT" } });
     expect((await service.status(userId)).rewardedAd?.spinsAvailable).toBe(0);
@@ -127,6 +128,7 @@ describe("server-verified rewarded ad spins", () => {
     const free = await service.claim(userId, "free-spin-limit-01");
     expect(free.claim?.source).toBe("DAILY_FREE");
     expect(free.rewardedAd?.spinsAvailable).toBe(10);
+    if (!grants[0]) throw new Error("Expected grant");
     grants[0].verifiedAt = new Date(Date.now() - 86400001);
     expect((await service.status(userId)).rewardedAd).toMatchObject({ dailyLimit: 10, viewsRemaining: 1, spinsAvailable: 9 });
   });

@@ -31,7 +31,8 @@ export function parseAdMobCallback(originalUrl: string): ParsedQuery {
   // separators to avoid ambiguous parsed fields; never reorder or reserialize.
   const match = /^(.+)&signature=([A-Za-z0-9_-]+(?:%3[Dd]){0,2}|[A-Za-z0-9_-]+={0,2})&key_id=([0-9]{1,20})$/.exec(query);
   if (!match) throw new Error("Invalid callback");
-  const rawSigned = match[1];
+  const [, rawSigned, rawSignature, keyId] = match;
+  if (!rawSigned || !rawSignature || !keyId) throw new Error("Invalid callback");
   if (/%(?:26|3d|25|00|0a|0d|23)/i.test(rawSigned)) throw new Error("Invalid callback");
   const signed = decodeURIComponent(rawSigned);
   const params = new URLSearchParams(rawSigned);
@@ -56,9 +57,9 @@ export function parseAdMobCallback(originalUrl: string): ParsedQuery {
   const userId = params.get("user_id");
   if (userId && userId !== attemptId) throw new Error("Invalid callback");
   const millis = timestamp.length === 16 ? Math.floor(Number(timestamp) / 1000) : Number(timestamp);
-  const signature = Buffer.from(decodeURIComponent(match[2]), "base64url");
+  const signature = Buffer.from(decodeURIComponent(rawSignature), "base64url");
   if (!signature.length || signature.length > 128) throw new Error("Invalid callback");
-  return { signed, signature, keyId: match[3], receipt: { attemptId, eventId: eventId.toLowerCase(), adUnit, rewardedAt: new Date(millis) } };
+  return { signed, signature, keyId, receipt: { attemptId, eventId: eventId.toLowerCase(), adUnit, rewardedAt: new Date(millis) } };
 }
 
 export function verifyAdMobSignature(parsed: ParsedQuery, pem: string): boolean {

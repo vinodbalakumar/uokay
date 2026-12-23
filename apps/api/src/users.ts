@@ -121,7 +121,8 @@ function publicLocationName(user: ProfileRecord): string | null {
   return detectedLocationLabel({
     locationCity: user.locationCity ?? null, locationState: user.locationState ?? null,
     locationCountry: user.locationCountry ?? null, locationCountryCode: user.locationCountryCode ?? null,
-    locationSource: user.locationSource ?? null, locationIsApproximate: user.locationIsApproximate,
+    locationSource: user.locationSource ?? null,
+    ...(user.locationIsApproximate === undefined ? {} : { locationIsApproximate: user.locationIsApproximate }),
   });
 }
 
