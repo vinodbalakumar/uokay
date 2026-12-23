@@ -5,7 +5,7 @@ import { FlatList, Modal, Pressable, StyleSheet, Text as NativeText, TextInput, 
 import { Ionicons } from "@expo/vector-icons";
 import { resolveDeviceRegionCode } from "./device-region";
 import { LocalizedText as Text } from "./localization";
-import { colors } from "./theme";
+import { colors, sizes } from "./theme";
 
 export type CountryCodeOption = {
   regionCode: string;
@@ -171,7 +171,7 @@ const styles = StyleSheet.create({
   kicker: { color: colors.primaryPressed, fontSize: 9, fontWeight: "800", letterSpacing: 1.15 },
   title: { color: colors.textPrimary, fontSize: 21, fontWeight: "800" },
   subtitle: { color: colors.textSecondary, fontSize: 12, lineHeight: 17 },
-  closeButton: { width: 38, height: 38, alignItems: "center", justifyContent: "center", borderRadius: 13, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.blueSurface },
+  closeButton: { width: sizes.touchTarget, height: sizes.touchTarget, alignItems: "center", justifyContent: "center", borderRadius: 13, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.blueSurface },
   searchBox: { minHeight: 48, flexDirection: "row", alignItems: "center", gap: 9, borderRadius: 13, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white, paddingHorizontal: 12, marginBottom: 8 },
   searchInput: { flex: 1, minWidth: 0, minHeight: 44, color: colors.textPrimary, fontSize: 14 },
   countryList: { flex: 1, marginTop: 1 },

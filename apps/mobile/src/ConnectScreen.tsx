@@ -6,7 +6,7 @@ import { ProfileAvatar } from "./ProfileAvatar";
 import { LocalizedText as Text } from "./localization";
 import { UOkayLogo } from "./UOkayLogo";
 import { canStartProfileCall, connectColumnCount, connectProfileLocation, connectProfilePhotoSize, connectProfileStatus, prioritizeAvailableProfiles } from "./connect-profile-state";
-import { colors, radius, shadows } from "./theme";
+import { colors, radius, shadows, sizes } from "./theme";
 
 export type ConnectScreenProps = {
   profiles: UserProfile[];
@@ -61,6 +61,7 @@ const ProfileCard = memo(function ProfileCard({
     const enabled = callEnabled && canStartProfileCall(profile, mode);
     return <Pressable
       key={mode}
+      testID={`connect-${mode.toLowerCase()}-call`}
       accessibilityRole="button"
       accessibilityLabel={`${mode === "AUDIO" ? "Audio" : "Video"} call ${enabled ? "available" : "unavailable"} for ${profile.nickname}`}
       accessibilityState={{ disabled: !enabled || disabled }}
@@ -186,7 +187,7 @@ const styles = StyleSheet.create({
   balancePill: { minHeight: 38, flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 9, borderRadius: radius.pill, backgroundColor: colors.pinkSurface, borderWidth: 1, borderColor: colors.border },
   balanceText: { maxWidth: 72, color: colors.textPrimary, fontSize: 13, fontWeight: "800" },
   balanceUnit: { color: colors.textSecondary, fontSize: 10, fontWeight: "700" },
-  addCoins: { width: 38, height: 38, alignItems: "center", justifyContent: "center", borderRadius: radius.pill, backgroundColor: colors.primary },
+  addCoins: { width: sizes.touchTarget, height: sizes.touchTarget, alignItems: "center", justifyContent: "center", borderRadius: radius.pill, backgroundColor: colors.primary },
   heading: { gap: 1 },
   title: { color: colors.textPrimary, fontSize: 26, lineHeight: 32, fontWeight: "900" },
   subtitle: { color: colors.textSecondary, fontSize: 13 },
@@ -198,7 +199,7 @@ const styles = StyleSheet.create({
   feedHeading: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12 },
   feedTitle: { color: colors.textPrimary, fontSize: 20, fontWeight: "800" },
   feedSubtitle: { color: colors.textMuted, fontSize: 11, marginTop: 2 },
-  refresh: { width: 40, height: 40, alignItems: "center", justifyContent: "center", borderRadius: 14, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white },
+  refresh: { width: sizes.touchTarget, height: sizes.touchTarget, alignItems: "center", justifyContent: "center", borderRadius: 14, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white },
   card: { flex: 1, minWidth: 0, overflow: "hidden", flexDirection: "row", alignItems: "stretch", borderRadius: radius.card, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white, ...shadows.card },
   photoFrame: { flexShrink: 0, overflow: "hidden", backgroundColor: colors.pinkSurface },
   favouriteButton: { flexShrink: 0, width: 44, height: 44, alignItems: "center", justifyContent: "center", borderRadius: 22, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.pinkSurface },
@@ -215,7 +216,7 @@ const styles = StyleSheet.create({
   interestChip: { maxWidth: "50%", minWidth: 0, paddingHorizontal: 7, paddingVertical: 3, borderRadius: radius.pill, backgroundColor: colors.pinkSurface },
   interestText: { color: colors.textPrimary, fontSize: 9, fontWeight: "700" },
   callRow: { flexDirection: "row", gap: 6, paddingTop: 1 },
-  callButton: { flex: 1, minWidth: 0, minHeight: 44, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 5, borderRadius: 12 },
+  callButton: { flex: 1, minWidth: 0, minHeight: sizes.button.minHeight, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 5, borderRadius: 12 },
   audioButton: { backgroundColor: colors.primaryButton },
   videoButton: { backgroundColor: colors.secondary },
   callDisabled: { backgroundColor: colors.offlineSurface },
@@ -234,7 +235,7 @@ const styles = StyleSheet.create({
   matchUnavailable: { maxWidth: 130, color: colors.white, fontSize: 10, fontWeight: "700", textAlign: "right" },
   matchingRow: { flex: 1, flexDirection: "row", alignItems: "center", gap: 10 },
   matchingText: { flex: 1, color: colors.white, fontSize: 13, fontWeight: "800" },
-  cancelMatch: { minHeight: 40, alignItems: "center", justifyContent: "center", paddingHorizontal: 13, borderRadius: 13, backgroundColor: colors.white },
+  cancelMatch: { minHeight: sizes.touchTarget, alignItems: "center", justifyContent: "center", paddingHorizontal: 13, borderRadius: 13, backgroundColor: colors.white },
   cancelText: { color: colors.primaryButton, fontSize: 12, fontWeight: "900" },
   moreHint: { color: colors.textMuted, fontSize: 11, textAlign: "center", marginVertical: 16 },
   errorBox: { flexDirection: "row", alignItems: "center", gap: 8, padding: 10, borderRadius: 12, backgroundColor: colors.errorSurface },
@@ -245,6 +246,6 @@ const styles = StyleSheet.create({
   empty: { minHeight: 180, alignItems: "center", justifyContent: "center", gap: 8, padding: 24 },
   emptyTitle: { color: colors.textPrimary, fontSize: 16, fontWeight: "800", textAlign: "center" },
   emptyCopy: { color: colors.textSecondary, fontSize: 12, textAlign: "center" },
-  emptyRetry: { minHeight: 40, justifyContent: "center", paddingHorizontal: 17, marginTop: 3, borderRadius: 13, backgroundColor: colors.pinkSurface },
+  emptyRetry: { minHeight: sizes.touchTarget, justifyContent: "center", paddingHorizontal: 17, marginTop: 3, borderRadius: 13, backgroundColor: colors.pinkSurface },
   emptyRetryText: { color: colors.primaryButton, fontSize: 12, fontWeight: "800" },
 });

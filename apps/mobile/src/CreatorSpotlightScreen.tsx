@@ -6,7 +6,7 @@ import { ApiRequestError, getCreatorDiscovery } from "./services/api";
 import { ProfileAvatar } from "./ProfileAvatar";
 import { LocalizedText as Text } from "./localization";
 import { UOkayLogo } from "./UOkayLogo";
-import { colors, radius, shadows } from "./theme";
+import { colors, radius, shadows, sizes } from "./theme";
 import { presenceColor, presenceLabel } from "./presence";
 
 export type CreatorSpotlightScreenProps = {
@@ -93,7 +93,7 @@ const styles = StyleSheet.create({
   list: { flexGrow: 1, gap: 12, paddingHorizontal: 16, paddingTop: 10, paddingBottom: 28, backgroundColor: colors.background },
   columns: { gap: 12 },
   header: { minHeight: 48, flexDirection: "row", alignItems: "center", gap: 10 },
-  iconButton: { width: 42, height: 42, borderRadius: 14, alignItems: "center", justifyContent: "center", backgroundColor: colors.white, borderWidth: 1, borderColor: colors.border },
+  iconButton: { width: sizes.touchTarget, height: sizes.touchTarget, borderRadius: 14, alignItems: "center", justifyContent: "center", backgroundColor: colors.white, borderWidth: 1, borderColor: colors.border },
   logo: { flex: 1, alignItems: "center" },
   hero: { minHeight: 90, flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 15, paddingVertical: 13, borderRadius: 20, backgroundColor: colors.lavenderSurface },
   heroIcon: { width: 48, height: 48, alignItems: "center", justifyContent: "center", borderRadius: 16, backgroundColor: colors.white },
@@ -114,7 +114,7 @@ const styles = StyleSheet.create({
   bio: { color: colors.textPrimary, fontSize: 11, lineHeight: 16 },
   rights: { color: colors.textMuted, fontSize: 9, lineHeight: 14 },
   actions: { flexDirection: "row", flexWrap: "wrap", gap: 7 },
-  action: { minHeight: 42, flexGrow: 1, flexBasis: 118, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, paddingHorizontal: 8, borderRadius: 12 },
+  action: { minHeight: sizes.button.minHeight, flexGrow: 1, flexBasis: 118, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, paddingHorizontal: 8, borderRadius: 12 },
   audioAction: { backgroundColor: colors.primaryButton },
   videoAction: { backgroundColor: colors.secondary },
   actionText: { color: colors.white, fontSize: 10, fontWeight: "800" },

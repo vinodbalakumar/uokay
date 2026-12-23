@@ -40,3 +40,22 @@ appId: com.uokay.app
     id: spin-win-screen
 - assertVisible: "Spin & Win"
 - assertNotVisible: "Test Spins"
+- assertVisible:
+    id: spin-back-navigation
+- assertVisible:
+    id: spin-history-action
+- assertVisible:
+    id: spin-rules-action
+- assertVisible:
+    id: spin-primary-action
+- tapOn:
+    id: spin-back-navigation
+- scrollUntilVisible:
+    element:
+      id: home-random-call
+    direction: DOWN
+- tapOn:
+    id: home-random-call
+- assertVisible: "Select call type"
+- assertVisible: "Join Audio Call"
+- assertVisible: "Join Video Call"

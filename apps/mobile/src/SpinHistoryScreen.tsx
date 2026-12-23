@@ -3,7 +3,7 @@ import React, { useCallback, useMemo, useState } from "react";
 import { ActivityIndicator, FlatList, Modal, Pressable as NativePressable, RefreshControl, ScrollView, StyleSheet, View } from "react-native";
 import { LocalizedPressable as Pressable, LocalizedText as Text } from "./localization";
 import { SpinTopBar } from "./SpinTopBar";
-import { colors } from "./theme";
+import { colors, sizes } from "./theme";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 export type SpinHistoryItem = {
@@ -140,16 +140,16 @@ const styles = StyleSheet.create({
   topBar: { paddingHorizontal: 18, paddingTop: 8 },
   titleBlock: { paddingHorizontal: 20, paddingTop: 8, paddingBottom: 3 },
   header: { width: "100%", minHeight: 72, flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 18, borderBottomWidth: 1, borderBottomColor: colors.border, backgroundColor: colors.surface },
-  backButton: { width: 42, height: 42, alignItems: "center", justifyContent: "center", borderRadius: 14, backgroundColor: colors.background },
+  backButton: { width: sizes.touchTarget, height: sizes.touchTarget, alignItems: "center", justifyContent: "center", borderRadius: 14, backgroundColor: colors.background },
   headerTitleWrap: { flex: 1, minWidth: 0, gap: 2 },
   title: { color: colors.textPrimary, fontSize: 20, fontWeight: "800" },
   subtitle: { color: colors.textMuted, fontSize: 11 },
-  infoButton: { width: 40, height: 40, alignItems: "center", justifyContent: "center", borderRadius: 13, backgroundColor: colors.pinkSurface },
+  infoButton: { width: sizes.touchTarget, height: sizes.touchTarget, alignItems: "center", justifyContent: "center", borderRadius: 13, backgroundColor: colors.pinkSurface },
   pressed: { opacity: 0.72 },
   listContent: { flexGrow: 1, paddingHorizontal: 18, paddingTop: 18, paddingBottom: 30 },
   emptyListContent: { justifyContent: "center" },
   footer: { alignItems: "center", paddingVertical: 18 },
-  loadMore: { minHeight: 42, alignItems: "center", justifyContent: "center", marginTop: 8, borderRadius: 12, backgroundColor: colors.surface },
+  loadMore: { minHeight: sizes.touchTarget, alignItems: "center", justifyContent: "center", marginTop: 8, borderRadius: 12, backgroundColor: colors.surface },
   listHeading: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 12 },
   listTitle: { color: colors.textPrimary, fontSize: 15, fontWeight: "800" },
   listCaption: { color: colors.textMuted, fontSize: 10, marginTop: 2 },
@@ -174,11 +174,11 @@ const styles = StyleSheet.create({
   stateIcon: { width: 50, height: 50, alignItems: "center", justifyContent: "center", borderRadius: 17, backgroundColor: colors.pinkSurface },
   stateTitle: { color: colors.textPrimary, fontSize: 14, fontWeight: "800", textAlign: "center" },
   stateCopy: { maxWidth: 280, color: colors.textMuted, fontSize: 11, lineHeight: 17, textAlign: "center" },
-  retryButton: { minHeight: 38, flexDirection: "row", alignItems: "center", gap: 6, marginTop: 5, paddingHorizontal: 13, borderRadius: 12, borderWidth: 1, borderColor: colors.primary, backgroundColor: colors.surface },
+  retryButton: { minHeight: sizes.touchTarget, flexDirection: "row", alignItems: "center", gap: 6, marginTop: 5, paddingHorizontal: 13, borderRadius: 12, borderWidth: 1, borderColor: colors.primary, backgroundColor: colors.surface },
   retryText: { color: colors.primaryButton, fontSize: 11, fontWeight: "800" },
   inlineError: { flexDirection: "row", alignItems: "center", gap: 10, marginHorizontal: 18, marginTop: 12, padding: 10, borderRadius: 12, backgroundColor: colors.errorSurface, borderWidth: 1, borderColor: colors.errorBorder },
   inlineErrorText: { flex: 1, color: colors.error, fontSize: 10 },
-  inlineRetry: { minHeight: 30, justifyContent: "center", paddingHorizontal: 8 },
+  inlineRetry: { minHeight: sizes.touchTarget, justifyContent: "center", paddingHorizontal: 8 },
   modalRoot: { flex: 1, justifyContent: "flex-end", backgroundColor: colors.scrim },
   sheet: { alignItems: "center", gap: 12, maxHeight: "90%", paddingHorizontal: 22, paddingTop: 12, paddingBottom: 24, borderTopLeftRadius: 24, borderTopRightRadius: 24, backgroundColor: colors.surface },
   sheetScroll: { width: "100%", flexShrink: 1 },

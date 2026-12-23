@@ -5,7 +5,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Alert, ScrollView, StyleSheet, View } from "react-native";
 import { LocalizedPressable as Pressable, LocalizedText as Text } from "./localization";
 import { ApiRequestError, getDemoWallet, getRoomGiftCatalog, getRoomGifts, grantDemoWalletCredits, sendVirtualRoomGift, simulateQaCoinPurchase } from "./services/api";
-import { colors } from "./theme";
+import { colors, sizes } from "./theme";
 
 export function WalletPanel({ session }: { session: AuthSession }) {
   const [wallet, setWallet] = useState<DemoWalletView | null>(null);
@@ -159,7 +159,7 @@ const styles = StyleSheet.create({
   entryLabel: { flex: 1, color: colors.textSecondary, fontSize: 10, textTransform: "capitalize" },
   entryValue: { color: colors.success, fontSize: 11, fontWeight: "900" },
   debit: { color: colors.error },
-  button: { minHeight: 38, alignSelf: "flex-start", flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 7, borderRadius: 11, backgroundColor: colors.primary, paddingHorizontal: 11, paddingVertical: 8 },
+  button: { minHeight: sizes.button.minHeight, alignSelf: "flex-start", flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 7, borderRadius: 11, backgroundColor: colors.primary, paddingHorizontal: 11, paddingVertical: 8 },
   buttonText: { color: colors.textPrimary, fontSize: 10, fontWeight: "800" },
   dim: { opacity: 0.45 },
   giftChoices: { gap: 8, paddingVertical: 3 },

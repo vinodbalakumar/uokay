@@ -4,7 +4,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import { ActivityIndicator, Alert, StyleSheet, View } from "react-native";
 import { LocalizedPressable as Pressable, LocalizedText as Text, LocalizedTextInput as TextInput } from "./localization";
 import { ApiRequestError, createLiveRoom, getCreatorApplication, startCreatorLive, submitCreatorApplication, withdrawCreatorApplication } from "./services/api";
-import { colors } from "./theme";
+import { colors, sizes } from "./theme";
 
 export function CreatorApplicationPanel({ session, onLiveStarted }: { session: AuthSession; onLiveStarted: (live: CreatorLiveStartResult) => void }) {
   const [application, setApplication] = useState<CreatorApplicationView | null>(null);
@@ -119,7 +119,7 @@ const styles = StyleSheet.create({
   label: { color: colors.textSecondary, fontSize: 10, fontWeight: "700" },
   input: { minHeight: 42, borderWidth: 1, borderColor: colors.border, borderRadius: 11, paddingHorizontal: 11, paddingVertical: 8, color: colors.textPrimary, backgroundColor: colors.white, fontSize: 12 },
   multiline: { minHeight: 82, textAlignVertical: "top" },
-  action: { minHeight: 42, alignSelf: "flex-start", flexDirection: "row", alignItems: "center", gap: 7, borderRadius: 12, backgroundColor: colors.primary, paddingHorizontal: 14, paddingVertical: 9 },
+  action: { minHeight: sizes.button.minHeight, alignSelf: "flex-start", flexDirection: "row", alignItems: "center", gap: 7, borderRadius: 12, backgroundColor: colors.primary, paddingHorizontal: 14, paddingVertical: 9 },
   actionText: { color: colors.white, fontSize: 12, fontWeight: "800" },
   liveActions: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   videoAction: { backgroundColor: colors.secondary },

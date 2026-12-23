@@ -8,7 +8,7 @@ import { SpinGiftCoins } from "./SpinDecorations";
 import { LocalizedText as Text } from "./localization";
 import { SpinTopBar } from "./SpinTopBar";
 import { getSpinLayoutMetrics } from "./spin-layout";
-import { colors } from "./theme";
+import { colors, sizes } from "./theme";
 import { QaSpinExperience } from "./QaSpinExperience";
 import { getQaSpinStatus } from "./services/api";
 import { cancelQaVideo, completeQaVideo, isVinodQaVideo, qaVideoPlaybackRemaining, qaAdsBuild, startQaVideoAttempt } from "./spin-qa-ad";
@@ -147,7 +147,7 @@ export function SpinWinScreen({ status, receipt, stage, loading, submitting, err
         <SpinRewardWheel rewards={status.rewards} result={configuredRewardIds} onAnimationComplete={onAnimationComplete} maxSize={layout.wheelSize} />
         <Text style={styles.hint}>All outcomes and actual chances are in Prizes &amp; Rules.</Text>
       </View>
-      <Pressable accessibilityRole="button" accessibilityState={{ disabled: !canSpin || busy }} disabled={!canSpin || busy} onPress={() => onSpin(source)} style={[styles.primaryAction, (!canSpin || busy) && styles.disabledAction]}>
+      <Pressable testID="spin-primary-action" accessibilityRole="button" accessibilityState={{ disabled: !canSpin || busy }} disabled={!canSpin || busy} onPress={() => onSpin(source)} style={[styles.primaryAction, (!canSpin || busy) && styles.disabledAction]}>
         {busy ? <ActivityIndicator color={colors.white} /> : <Ionicons name="sparkles" color={colors.white} size={23} />}
         <Text style={styles.primaryActionText}>{isRevealing || submitting ? "Spinning…" : canSpin ? "SPIN THE WHEEL" : cooldown ? "NO SPINS AVAILABLE" : "SPIN UNAVAILABLE"}</Text>
       </Pressable>
@@ -260,7 +260,7 @@ const styles = StyleSheet.create({
   inlineErrorText: { flex: 1, color: colors.error, fontSize: 12, lineHeight: 17 },
   stateCard: { minHeight: 160, alignItems: "center", justifyContent: "center", gap: 12, padding: 20, borderRadius: 20, backgroundColor: colors.white },
   stateTitle: { color: colors.textPrimary, fontSize: 15, fontWeight: "800", textAlign: "center" },
-  secondaryAction: { minHeight: 44, alignItems:"center", justifyContent:"center", borderRadius: 13, borderWidth: 1, borderColor: colors.primaryButton, paddingHorizontal: 20 },
+  secondaryAction: { minHeight: sizes.button.minHeight, alignItems:"center", justifyContent:"center", borderRadius: 13, borderWidth: 1, borderColor: colors.primaryButton, paddingHorizontal: 20 },
   secondaryActionText: { color: colors.primaryButton, fontWeight:"800" },
   modalRoot: { flex: 1, backgroundColor: colors.spinWinScreen.modalScrim, justifyContent: "center", alignItems: "center", padding: 18 },
   modal: { width: "100%", maxWidth: 430, maxHeight: "92%", borderRadius: 27, backgroundColor: colors.spinWinScreen.modalSurface, borderWidth: 1, borderColor: colors.spinWinScreen.modalBorder, alignItems: "center", paddingHorizontal: 24, paddingTop: 24, paddingBottom: 18, gap: 13, shadowColor: colors.spinWinScreen.modalShadow, shadowOpacity: .46, shadowRadius: 20, shadowOffset: { width: 0, height: 10 }, elevation: 8 },

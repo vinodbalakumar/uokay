@@ -3,7 +3,7 @@ import React, { useState } from "react";
 import { ScrollView, StyleSheet, View } from "react-native";
 import { LocalizedPressable as Pressable, LocalizedText as Text } from "./localization";
 import { drawPromptIndex, promptCategories, type PromptCategory } from "./conversation-game";
-import { colors, radius } from "./theme";
+import { colors, radius, sizes } from "./theme";
 
 export function ConversationGames({ onBack }: { onBack: () => void }) {
   const [categoryId, setCategoryId] = useState<PromptCategory>("warm-up");
@@ -41,7 +41,7 @@ export function ConversationGames({ onBack }: { onBack: () => void }) {
 
 const styles = StyleSheet.create({
   page: { width: "100%", maxWidth: 680, alignSelf: "center", padding: 22, paddingBottom: 36, gap: 18 },
-  back: { width: 32, height: 36, alignItems: "flex-start", justifyContent: "center" },
+  back: { width: sizes.touchTarget, height: sizes.touchTarget, alignItems: "flex-start", justifyContent: "center" },
   backGlyph: { color: colors.textPrimary, fontSize: 26, lineHeight: 30, fontWeight: "400" },
   heading: { flexDirection: "row", alignItems: "center", gap: 13 },
   icon: { width: 46, height: 46, borderRadius: 15, alignItems: "center", justifyContent: "center", backgroundColor: colors.pinkSurface },
