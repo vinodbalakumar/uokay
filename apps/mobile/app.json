@@ -17,6 +17,12 @@
       "@react-native-community/datetimepicker",
       "expo-localization",
       [
+        "expo-notifications",
+        {
+          "defaultChannel": "default"
+        }
+      ],
+      [
         "expo-image-picker",
         {
           "photosPermission": "Choose a profile photo to show people you connect with.",

@@ -8,6 +8,7 @@ import { UOkayLogo } from "./UOkayLogo";
 import { colors, radius, sizes, spacing } from "./theme";
 import { getCallHistoryPage } from "./services/api";
 import { favouritesStore, useFavouritesStore } from "./favourites-store";
+import { disableFavouriteOnlinePush, enableFavouriteOnlinePush } from "./NativePushRegistration";
 import { callStatusLabel, canStartCall, contextMenuPosition, formatConnectedDuration, groupCallHistoryByDate } from "./sessions-model";
 
 type Tab = "recents" | "favourites";
@@ -121,19 +122,20 @@ export function SessionsScreen({ session, balance, balanceLoading, onWallet, onC
   const toggleNotifications = async () => {
     if (savingPreference) return;
     const next = !notifyWhenOnline;
-    if (next) {
-      Alert.alert("Notifications unavailable", "Favourite online alerts need native push permission and a configured push delivery service. This build can save the preference, but cannot deliver push alerts yet.", [
-        { text: "Not now", style: "cancel" },
-        { text: "Save preference", onPress: () => void savePreference(true) },
-      ]);
-      return;
-    }
-    await savePreference(false);
+    await savePreference(next);
   };
   const savePreference = async (enabled: boolean) => {
     setSavingPreference(true);
-    try { await favouritesStore.setNotifyWhenOnline(session, enabled); }
-    catch { Alert.alert("Couldn't save preference", "Please try again."); }
+    try {
+      await favouritesStore.setNotifyWhenOnline(session, enabled);
+      if (enabled) {
+        const result = await enableFavouriteOnlinePush(session);
+        if (result === "permission-denied") Alert.alert("Notification permission is off", "Your favourite alert preference is saved in UOkay. Allow notifications in device Settings to receive alerts while UOkay is closed.");
+        if (result === "native-unavailable") Alert.alert("Push notifications unavailable", "Your favourite alert preference is saved in UOkay. This build could not register native push notifications.");
+      } else {
+        await disableFavouriteOnlinePush(session);
+      }
+    } catch { Alert.alert("Couldn't save preference", "Please try again."); }
     finally { setSavingPreference(false); }
   };
 
