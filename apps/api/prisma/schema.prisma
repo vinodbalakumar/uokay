@@ -359,6 +359,9 @@ model OtpChallenge {
   expiresAt  DateTime
   attempts   Int       @default(0)
   consumedAt DateTime?
+  qaCodeCiphertext String?
+  qaCodeNonce      String?
+  qaCodeTag        String?
   createdAt  DateTime  @default(now())
 
   @@index([phoneE164, createdAt])

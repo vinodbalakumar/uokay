@@ -9,9 +9,9 @@ import {
   UnauthorizedException,
 } from "@nestjs/common";
 import { JwtService } from "@nestjs/jwt";
-import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomInt, randomUUID } from "node:crypto";
 import type { AuthSession, OtpRequestResult, OtpVerifyResult } from "@uokay/contracts";
-import type { User } from "@prisma/client";
+import { Prisma, type User } from "@prisma/client";
 import { configuration } from "./config.js";
 import { PrismaService } from "./prisma.service.js";
 import { NotificationsService } from "./notifications.service.js";
@@ -22,6 +22,7 @@ import { normalizePhone } from "./phone.js";
 import { LocalOtpRateLimiter } from "./auth-rate-limit.js";
 import { readQaOtpCredential } from "./qa-otp-credentials.js";
 import { withUtcLocationTimestamps } from "./location-timestamps.js";
+import { encryptQaOtp } from "./qa-otp-readback.js";
 import type { OtpRequestDto, OtpVerifyDto } from "./dto.js";
 
 @Injectable()
@@ -45,30 +46,51 @@ export class AuthService implements OnModuleInit {
 
     const qaCredential = await this.qaCredentialFor(phoneE164);
     if (!qaCredential) throw this.otpUnavailable();
-    const existing = await this.prisma.user.findUnique({ where: { phoneE164 }, select: { id: true, qaTestAccount: true } });
+    const existing = await this.prisma.user.findUnique({ where: { phoneE164 }, select: { id: true, status: true, qaTestAccount: true } });
     if (qaCredential.userId !== null) {
-      if (existing?.id !== qaCredential.userId || existing.qaTestAccount !== true) throw this.otpUnavailable();
-    } else if (qaCredential.enrollment !== true || (existing && existing.qaTestAccount !== true)) {
+      if (existing?.id !== qaCredential.userId || existing.status !== "ACTIVE" || existing.qaTestAccount !== true) throw this.otpUnavailable();
+    } else if (qaCredential.enrollment !== true || (existing && (existing.status !== "ACTIVE" || existing.qaTestAccount !== true))) {
       throw this.otpUnavailable();
     }
 
-    // A Windows-local QA operator may already have installed a temporary
-    // six-digit challenge. Never replace or reveal it through this public route.
-    const requestNow = new Date();
-    const operatorChallenge = await this.prisma.otpChallenge.findFirst({
-      where: { phoneE164, consumedAt: null, expiresAt: { gt: requestNow }, attempts: { lt: 5 } },
-      select: { id: true, expiresAt: true },
-    });
-    if (operatorChallenge) return { delivery: "QA_SIMULATION", expiresIn: Math.max(1, Math.ceil((operatorChallenge.expiresAt.getTime() - requestNow.getTime()) / 1000)) };
+    // The app request is the source of a QA challenge. Admin can only read
+    // this exact active challenge through the separately guarded owner route.
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${phoneE164}, 7102026)) IS NULL AS "locked"`;
+        const now = new Date();
+        await tx.otpChallenge.updateMany({
+          where: { phoneE164, qaCodeCiphertext: { not: null }, OR: [{ consumedAt: { not: null } }, { expiresAt: { lte: now } }, { attempts: { gte: 5 } }] },
+          data: { qaCodeCiphertext: null, qaCodeNonce: null, qaCodeTag: null },
+        });
+        const active = await tx.otpChallenge.findFirst({
+          where: { phoneE164, consumedAt: null, expiresAt: { gt: now }, attempts: { lt: 5 } },
+          select: { id: true, expiresAt: true },
+          orderBy: { createdAt: "desc" },
+        });
+        if (active) return { delivery: "QA_SIMULATION", expiresIn: Math.max(1, Math.ceil((active.expiresAt.getTime() - now.getTime()) / 1000)) };
 
-    const salt = randomBytes(16).toString("hex");
-    const codeHash = await hashOtp(qaCredential.code, salt);
-    const expiresAt = new Date(Date.now() + 5 * 60 * 1000);
-    await this.prisma.otpChallenge.create({
-      data: { id: randomUUID(), phoneE164, codeHash, salt, expiresAt },
-    });
-
-    return { delivery: "QA_SIMULATION", expiresIn: 300 };
+        const code = randomInt(0, 1_000_000).toString().padStart(6, "0");
+        const salt = randomBytes(16).toString("hex");
+        const codeHash = await hashOtp(code, salt);
+        const id = randomUUID();
+        const encrypted = encryptQaOtp(code, configuration.qaOtpReadbackKey, id, phoneE164);
+        const expiresAt = new Date(now.getTime() + 5 * 60 * 1000);
+        await tx.otpChallenge.create({ data: {
+          id, phoneE164, codeHash, salt, expiresAt,
+          qaCodeCiphertext: encrypted.ciphertext,
+          qaCodeNonce: encrypted.nonce,
+          qaCodeTag: encrypted.tag,
+        } });
+        return { delivery: "QA_SIMULATION", expiresIn: 300 };
+      }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 10_000 });
+    } catch (error) {
+      if (error instanceof Error && error.message === "Protected QA OTP readback is unavailable.") throw this.otpUnavailable();
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2034") {
+        throw new BadRequestException({ code: "OTP_RATE_LIMITED", message: "Please wait before requesting another code." });
+      }
+      throw error;
+    }
   }
 
   async verifyOtp(input: OtpVerifyDto, supportsSessionSwitch = false): Promise<OtpVerifyResult> {
@@ -94,7 +116,10 @@ export class AuthService implements OnModuleInit {
 
     const codeHash = await hashOtp(input.code, challenge.salt);
     if (!equalHex(codeHash, challenge.codeHash)) {
-      await this.prisma.otpChallenge.update({ where: { id: challenge.id }, data: { attempts: { increment: 1 } } });
+      await this.prisma.otpChallenge.update({ where: { id: challenge.id }, data: {
+        attempts: { increment: 1 },
+        ...(challenge.attempts >= 4 ? { qaCodeCiphertext: null, qaCodeNonce: null, qaCodeTag: null } : {}),
+      } });
       throw new UnauthorizedException({ code: "OTP_INVALID", message: "The code is invalid or has expired." });
     }
 
@@ -121,7 +146,7 @@ export class AuthService implements OnModuleInit {
     > => {
       const consume = await tx.otpChallenge.updateMany({
         where: { id: challenge.id, consumedAt: null, expiresAt: { gt: now }, attempts: { lt: 5 } },
-        data: { consumedAt: now },
+        data: { consumedAt: now, qaCodeCiphertext: null, qaCodeNonce: null, qaCodeTag: null },
       });
       if (consume.count !== 1) {
         throw new UnauthorizedException({ code: "OTP_ALREADY_USED", message: "That code has already been used. Request another one." });

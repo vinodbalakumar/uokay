@@ -28,27 +28,24 @@ export function parseQaOtpCredentials(text: string): QaOtpCredential[] {
 
   const phones = new Set<string>();
   const users = new Set<string>();
-  const secrets = new Set<string>();
   const result: QaOtpCredential[] = [];
   for (const value of accounts) {
     if (!value || typeof value !== "object") throw invalidConfiguration();
     const record = value as Record<string, unknown>;
     const { phoneE164, userId, code, enrollment } = record;
     const isEnrollment = enrollment === true && userId === null;
-    if ((isEnrollment
-      ? Object.keys(record).sort().join(",") !== "code,enrollment,phoneE164,userId"
-      : Object.keys(record).sort().join(",") !== "code,phoneE164,userId" || typeof userId !== "string" || !USER_ID_PATTERN.test(userId)) ||
+    const keys = Object.keys(record).sort().join(",");
+    const baseKeys = isEnrollment ? "enrollment,phoneE164,userId" : "phoneE164,userId";
+    if ((keys !== baseKeys && keys !== `code,${baseKeys}`) || (!isEnrollment && (typeof userId !== "string" || !USER_ID_PATTERN.test(userId))) ||
         typeof phoneE164 !== "string" || !E164_PATTERN.test(phoneE164) ||
-        typeof code !== "string" || !SECRET_PATTERN.test(code) ||
-        Buffer.from(code, "base64url").length !== 32 || Buffer.from(code, "base64url").toString("base64url") !== code ||
-        phones.has(phoneE164) || (typeof userId === "string" && users.has(userId)) || secrets.has(code) ||
+        (code !== undefined && (typeof code !== "string" || !SECRET_PATTERN.test(code) || Buffer.from(code, "base64url").length !== 32 || Buffer.from(code, "base64url").toString("base64url") !== code)) ||
+        phones.has(phoneE164) || (typeof userId === "string" && users.has(userId)) ||
         (enrollment !== undefined && enrollment !== true)) {
       throw invalidConfiguration();
     }
     phones.add(phoneE164);
     if (typeof userId === "string") users.add(userId);
-    secrets.add(code);
-    result.push({ phoneE164, userId: typeof userId === "string" ? userId : null, code, ...(isEnrollment ? { enrollment: true as const } : {}) });
+    result.push({ phoneE164, userId: typeof userId === "string" ? userId : null, ...(isEnrollment ? { enrollment: true as const } : {}) });
   }
   return result;
 }

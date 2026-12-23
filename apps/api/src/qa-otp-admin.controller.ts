@@ -13,15 +13,17 @@ export class QaOtpAdminController {
   @Header("Cache-Control", "no-store, no-cache, max-age=0, must-revalidate")
   @Header("Pragma", "no-cache")
   @Header("Expires", "0")
+  @Header("Vary", "Authorization")
   async targets(@CurrentAdmin() admin: AdminClaims) {
     return data({ items: await this.qaOtp.listTargets({ id: admin.sub, role: admin.role }) });
   }
 
-  @Post(":suffix/issue")
+  @Post(":suffix/read")
   @Header("Cache-Control", "no-store, no-cache, max-age=0, must-revalidate")
   @Header("Pragma", "no-cache")
   @Header("Expires", "0")
-  async issue(@CurrentAdmin() admin: AdminClaims, @Param("suffix") suffix: string) {
-    return data(await this.qaOtp.issue({ id: admin.sub, role: admin.role }, suffix));
+  @Header("Vary", "Authorization")
+  async read(@CurrentAdmin() admin: AdminClaims, @Param("suffix") suffix: string) {
+    return data(await this.qaOtp.readActiveChallenge({ id: admin.sub, role: admin.role }, suffix));
   }
 }

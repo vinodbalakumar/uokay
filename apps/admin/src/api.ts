@@ -154,12 +154,20 @@ export async function getAdminResource(path: string, token: string, page?: numbe
   return {};
 }
 
-export type QaOtpTarget = { suffix: "1680" | "1681" | "1682" | "1683" | "1684" | "1685" | "1686" | "1687" | "1688" | "1689"; available: boolean };
-export type QaOtpIssue = { suffix: QaOtpTarget["suffix"]; code: string; expiresAt: string };
+export type QaOtpTarget = {
+  suffix: "1680" | "1681" | "1682" | "1683" | "1684" | "1685" | "1686" | "1687" | "1688" | "1689";
+  available: boolean;
+  challengeStatus: "NONE" | "ACTIVE" | "UNAVAILABLE" | "EXPIRED" | "USED" | "LOCKED";
+  expiresAt: string | null;
+};
+export type QaOtpChallenge = { suffix: QaOtpTarget["suffix"]; code: string; expiresAt: string };
 
 function isQaOtpTarget(value: unknown): value is QaOtpTarget {
-  if (!value || typeof value !== "object" || !("suffix" in value) || !("available" in value)) return false;
-  return ["1680", "1681", "1682", "1683", "1684", "1685", "1686", "1687", "1688", "1689"].includes(String(value.suffix)) && typeof value.available === "boolean";
+  if (!value || typeof value !== "object" || !("suffix" in value) || !("available" in value) || !("challengeStatus" in value) || !("expiresAt" in value)) return false;
+  const item = value as Record<string, unknown>;
+  return ["1680", "1681", "1682", "1683", "1684", "1685", "1686", "1687", "1688", "1689"].includes(String(item.suffix)) &&
+    typeof item.available === "boolean" && ["NONE", "ACTIVE", "UNAVAILABLE", "EXPIRED", "USED", "LOCKED"].includes(String(item.challengeStatus)) &&
+    (item.expiresAt === null || (typeof item.expiresAt === "string" && Number.isFinite(Date.parse(item.expiresAt))));
 }
 
 export async function getQaOtpTargets(token: string): Promise<QaOtpTarget[]> {
@@ -174,13 +182,13 @@ export async function getQaOtpTargets(token: string): Promise<QaOtpTarget[]> {
   return items;
 }
 
-export async function issueQaOtpCode(suffix: QaOtpTarget["suffix"], token: string): Promise<QaOtpIssue> {
-  const result = unwrapData(await request<unknown>(`/admin/qa-otp/${suffix}/issue`, token, { method: "POST" }));
+export async function readQaOtpCode(suffix: QaOtpTarget["suffix"], token: string): Promise<QaOtpChallenge> {
+  const result = unwrapData(await request<unknown>(`/admin/qa-otp/${suffix}/read`, token, { method: "POST" }));
   const valid = Boolean(result && typeof result === "object" && "suffix" in result && result.suffix === suffix &&
     "code" in result && typeof result.code === "string" && /^\d{6}$/.test(result.code) &&
     "expiresAt" in result && typeof result.expiresAt === "string" && Number.isFinite(Date.parse(result.expiresAt)));
   if (!valid) throw new AdminApiError("The API returned an invalid temporary QA code.", 502);
-  return result as QaOtpIssue;
+  return result as QaOtpChallenge;
 }
 
 function unwrapData(payload: unknown): unknown {

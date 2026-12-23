@@ -26,6 +26,7 @@ export const configuration = {
       : randomBytes(48).toString("base64url"),
   qaOtpCredentialsFile: process.env.QA_OTP_CREDENTIALS_FILE?.trim() || null,
   qaOtpOwnerAdminId: process.env.QA_OTP_OWNER_ADMIN_ID?.trim() || null,
+  qaOtpReadbackKey: process.env.QA_OTP_READBACK_KEY?.trim() || null,
   qaTemporaryCreatorUserId: process.env.QA_TEMP_CREATOR_USER_ID?.trim() || null,
   qaTemporaryCreatorStartsAt: process.env.QA_TEMP_CREATOR_STARTS_AT?.trim() || null,
   qaTemporaryCreatorExpiresAt: process.env.QA_TEMP_CREATOR_EXPIRES_AT?.trim() || null,

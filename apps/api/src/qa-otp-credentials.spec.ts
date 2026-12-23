@@ -1,13 +1,13 @@
 import { randomBytes } from "node:crypto";
 import { parseQaOtpCredentials } from "./qa-otp-credentials.js";
 
-it("accepts only independently provisioned high-entropy QA credentials bound to exact accounts", () => {
+it("accepts exact QA account bindings without any static OTP secret", () => {
   const code = randomBytes(32).toString("base64url");
   const result = parseQaOtpCredentials(JSON.stringify({ accounts: [{
     phoneE164: "+12025550123", userId: "synthetic-qa-user", code,
   }] }));
   expect(result).toHaveLength(1);
-  expect(result[0]?.userId).toBe("synthetic-qa-user");
+  expect(result).toEqual([{ phoneE164: "+12025550123", userId: "synthetic-qa-user" }]);
 });
 
 it("accepts an explicit pending-enrollment credential with no user id", () => {
@@ -15,7 +15,13 @@ it("accepts an explicit pending-enrollment credential with no user id", () => {
   const result = parseQaOtpCredentials(JSON.stringify({ accounts: [{
     phoneE164: "+12025550124", userId: null, enrollment: true, code,
   }] }));
-  expect(result).toEqual([{ phoneE164: "+12025550124", userId: null, enrollment: true, code }]);
+  expect(result).toEqual([{ phoneE164: "+12025550124", userId: null, enrollment: true }]);
+});
+
+it("accepts the legacy protected file shape during migration without using its static code", () => {
+  const code = randomBytes(32).toString("base64url");
+  const result = parseQaOtpCredentials(JSON.stringify({ accounts: [{ phoneE164: "+12025550123", userId: "synthetic-qa-user", code }] }));
+  expect(result).toEqual([{ phoneE164: "+12025550123", userId: "synthetic-qa-user" }]);
 });
 
 it("rejects weak codes, duplicate bindings, and extra credential fields", () => {

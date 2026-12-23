@@ -11,10 +11,11 @@ export const syntheticQaEnrollmentCode = randomBytes(32).toString("base64url");
 export const syntheticQaFile = join(tmpdir(), `uokay-qa-credentials-${randomUUID()}.json`);
 
 writeFileSync(syntheticQaFile, JSON.stringify({ accounts: [
-  { phoneE164: syntheticQaPhone, userId: syntheticQaUserId, code: syntheticQaCode },
-  { phoneE164: syntheticQaEnrollmentPhone, userId: null, enrollment: true, code: syntheticQaEnrollmentCode },
+  { phoneE164: syntheticQaPhone, userId: syntheticQaUserId },
+  { phoneE164: syntheticQaEnrollmentPhone, userId: null, enrollment: true },
 ] }), { encoding: "utf8", mode: 0o600 });
 process.env.QA_OTP_CREDENTIALS_FILE = syntheticQaFile;
+process.env.QA_OTP_READBACK_KEY = randomBytes(32).toString("base64url");
 
 export function removeSyntheticQaCredentials(): void {
   rmSync(syntheticQaFile, { force: true });

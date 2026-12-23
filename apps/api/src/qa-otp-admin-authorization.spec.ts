@@ -35,7 +35,7 @@ describe("QA OTP portal authorization", () => {
   it("keeps the portal endpoints behind the existing bearer admin guard and marks responses non-cacheable", () => {
     const prototype = QaOtpAdminController.prototype;
     expect(Reflect.getMetadata(GUARDS_METADATA, QaOtpAdminController)).toContain(AdminAuthGuard);
-    for (const method of [prototype.targets, prototype.issue]) {
+    for (const method of [prototype.targets, prototype.read]) {
       expect(Reflect.getMetadata(HEADERS_METADATA, method)).toEqual(expect.arrayContaining([
         { name: "Cache-Control", value: "no-store, no-cache, max-age=0, must-revalidate" },
         { name: "Pragma", value: "no-cache" },
