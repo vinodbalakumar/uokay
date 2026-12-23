@@ -1,29 +1,33 @@
 import { FormEvent, Fragment, useEffect, useMemo, useState } from "react";
-import { AdminApiError, getAdminResource, getAdminUserDetails, getSpinClaims, getSpinRewardConfig, reviewCreatorApplication, reviewSafetyReport, signIn, updateAdminUserAccess, updatePublicRequestStatus, updateSpinRewardConfig, type AdminMemberFilters, type AdminSafetyReportStatus, type AdminSession, type ApiPayload, type PublicSupportStatus, type SpinClaim, type SpinClaimsPage, type SpinRewardConfig, type SpinRewardOption } from "./api";
+import { AdminApiError, getAdminHealth, getAdminResource, getAdminUserDetails, getSpinClaims, getSpinRewardConfig, reviewCreatorApplication, reviewSafetyReport, signIn, updateAdminUserAccess, updatePublicRequestStatus, updateSpinRewardConfig, type AdminHealth, type AdminMemberFilters, type AdminSafetyReportStatus, type AdminSession, type ApiPayload, type PublicSupportStatus, type SpinClaim, type SpinClaimsPage, type SpinRewardConfig, type SpinRewardOption } from "./api";
 import { canViewAdminSection, type AdminSectionId } from "./access";
 import { getOverviewMetricCards } from "./overview-metrics";
 import { QaOtpAdminSection } from "./QaOtpAdminSection";
 import { AdminSettingsSection } from "./AdminSettingsSection";
+import { ReleaseNotesSection } from "./ReleaseNotesSection";
+import { Icon, type IconName } from "./Icon";
 
 type SectionId = AdminSectionId;
-type Section = { id: SectionId; label: string; icon: string; endpoint?: string; description: string };
+type Section = { id: SectionId; label: string; icon: IconName; endpoint?: string; description: string; group: string };
 
 const sections: Section[] = [
-  { id: "overview", label: "Overview", icon: "◫", endpoint: "/admin/overview", description: "A live view of UOkay operations." },
-  { id: "users", label: "Members", icon: "◎", endpoint: "/admin/users", description: "Account access and member safety." },
-  { id: "creators", label: "Creators", icon: "✳", endpoint: "/admin/creators", description: "Review local host applications. Identity verification is not available here." },
-  { id: "reports", label: "Trust & safety", icon: "◇", endpoint: "/admin/reports", description: "Review reports and moderation actions." },
-  { id: "calls", label: "Calls", icon: "⌁", endpoint: "/admin/calls", description: "Call activity and service health." },
-  { id: "rooms", label: "Live rooms", icon: "◉", endpoint: "/admin/rooms", description: "Rooms, hosts, and participant reports." },
-  { id: "finance", label: "Demo ledger", icon: "◈", endpoint: "/admin/finance", description: "Simulated UCoins ledger activity. No money or payouts." },
-  { id: "spin", label: "Spin & Win", icon: "◌", endpoint: "/admin/spin/config", description: "Manage local demo rewards and review claim activity." },
-  { id: "audit", label: "Audit log", icon: "▤", endpoint: "/admin/audit-logs", description: "Review recorded administrator decisions." },
-  { id: "contact", label: "Contact inquiries", icon: "✉", endpoint: "/admin/contact-inquiries", description: "Manage messages sent from the public UOkay website." },
-  { id: "deletions", label: "Account deletion", icon: "⌫", endpoint: "/admin/account-deletion-requests", description: "Review public account deletion requests and verify identity before action." },
-  { id: "qa-codes", label: "QA sign-in codes", icon: "⌁", description: "Issue short-lived codes for approved development QA accounts." },
-  { id: "settings", label: "Settings", icon: "⚙", description: "Manage your administrator account security." },
+  { id: "overview", label: "Overview", icon: "overview", endpoint: "/admin/overview", description: "Live operational counts from the secured API.", group: "Workspace" },
+  { id: "users", label: "Members", icon: "users", endpoint: "/admin/users", description: "Account access and member safety.", group: "Operations" },
+  { id: "creators", label: "Creator applications", icon: "creators", endpoint: "/admin/creators", description: "Review host applications. Identity verification is not available here.", group: "Operations" },
+  { id: "calls", label: "Calls", icon: "calls", endpoint: "/admin/calls", description: "Call lifecycle records and provider labels.", group: "Operations" },
+  { id: "rooms", label: "Live rooms", icon: "rooms", endpoint: "/admin/rooms", description: "Rooms, hosts, and participant reports.", group: "Operations" },
+  { id: "reports", label: "Trust & safety", icon: "reports", endpoint: "/admin/reports", description: "Review reports and recorded moderation decisions.", group: "Trust & safety" },
+  { id: "deletions", label: "Account deletion", icon: "deletions", endpoint: "/admin/account-deletion-requests", description: "Review requests and verify ownership before action.", group: "Trust & safety" },
+  { id: "contact", label: "Contact inquiries", icon: "contact", endpoint: "/admin/contact-inquiries", description: "Review public website contact requests.", group: "Trust & safety" },
+  { id: "finance", label: "Demo ledger", icon: "finance", endpoint: "/admin/finance", description: "Simulated UCoins ledger. No purchases or payouts.", group: "Monetization" },
+  { id: "spin", label: "Spin & Win", icon: "spin", endpoint: "/admin/spin/config", description: "Configure local demo rewards and review claims.", group: "Monetization" },
+  { id: "release-notes", label: "Release notes", icon: "release-notes", endpoint: "/admin/release-notes", description: "Manage versioned platform notes with explicit publication.", group: "Content" },
+  { id: "audit", label: "Audit log", icon: "audit", endpoint: "/admin/audit-logs", description: "Review recorded administrator decisions.", group: "System" },
+  { id: "qa-codes", label: "QA sign-in codes", icon: "qa-codes", description: "Issue temporary codes for approved development QA accounts.", group: "System" },
+  { id: "settings", label: "Settings", icon: "settings", description: "Manage your administrator account security.", group: "System" },
 ];
 
+const navigationGroups = ["Workspace", "Operations", "Trust & safety", "Monetization", "Content", "System"];
 function unwrapRows(payload: ApiPayload): Record<string, unknown>[] {
   if (Array.isArray(payload)) return payload.filter(isRecord);
   for (const key of ["items", "rows", "results"]) {
@@ -53,16 +57,17 @@ function friendlyError(error: unknown): { message: string; unavailable: boolean 
   return { message: error.message, unavailable: false };
 }
 
-function Brand({ compact = false }: { compact?: boolean }) {
-  return <div className={`brand ${compact ? "brand-compact" : ""}`}>
-    <span className="brand-mark" aria-hidden="true"><span /><span /><span /></span>
-    {!compact && <span className="brand-word">UOkay<span>Console</span></span>}
+function Brand({ onDark = false }: { onDark?: boolean }) {
+  return <div className="brand">
+    <img className="brand-logo" src={`${import.meta.env.BASE_URL}brand/${onDark ? "uokay-logo-light.png" : "uokay-logo-dark.png"}`} alt="UOkay" />
+    <span className="brand-word">Console<span>ADMIN WORKSPACE</span></span>
   </div>;
 }
 
 function Login({ onSignedIn, notice }: { onSignedIn: (session: AdminSession) => void; notice?: string }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [passwordVisible, setPasswordVisible] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -81,7 +86,7 @@ function Login({ onSignedIn, notice }: { onSignedIn: (session: AdminSession) => 
 
   return <main className="login-page">
     <section className="login-art" aria-label="UOkay Console introduction">
-      <Brand />
+      <Brand onDark />
       <div className="login-story">
         <span className="eyebrow light">TRUST · CARE · CONNECTION</span>
         <h1>Make every<br />conversation<br /><em>feel safe.</em></h1>
@@ -101,7 +106,7 @@ function Login({ onSignedIn, notice }: { onSignedIn: (session: AdminSession) => 
           <label htmlFor="admin-email">Work email</label>
           <input id="admin-email" type="email" autoComplete="username" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="you@uokay.com" required />
           <label htmlFor="admin-password">Password</label>
-          <input id="admin-password" type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} placeholder="Enter your password" required />
+          <div className="login-password-wrap"><input id="admin-password" name="password" type={passwordVisible ? "text" : "password"} autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} placeholder="Enter your password" required /><button className="password-visibility" type="button" aria-label={`${passwordVisible ? "Hide" : "Show"} password`} aria-pressed={passwordVisible} onClick={() => setPasswordVisible((shown) => !shown)}>{passwordVisible ? "Hide" : "Show"}</button></div>
           {error && <div className="inline-error" role="alert"><span aria-hidden="true">!</span>{error}</div>}
           <button className="button button-primary login-submit" type="submit" disabled={busy}>
             {busy ? <><span className="spinner" /> Signing in…</> : <>Continue <span aria-hidden="true">↗</span></>}
@@ -114,7 +119,30 @@ function Login({ onSignedIn, notice }: { onSignedIn: (session: AdminSession) => 
   </main>;
 }
 
-function AdminApp({ session, onSignOut, onPasswordChanged }: { session: AdminSession; onSignOut: () => void; onPasswordChanged: () => void }) {
+type ThemePreference = "system" | "light" | "dark";
+
+function useAdminTheme(): [ThemePreference, (next: ThemePreference) => void] {
+  const [preference, setPreference] = useState<ThemePreference>(() => {
+    try {
+      const saved = window.localStorage.getItem("uokay-admin-theme");
+      return saved === "light" || saved === "dark" ? saved : "system";
+    } catch { return "system"; }
+  });
+  useEffect(() => {
+    const media = window.matchMedia("(prefers-color-scheme: dark)");
+    const apply = () => { document.documentElement.dataset.theme = preference === "system" ? (media.matches ? "dark" : "light") : preference; };
+    apply();
+    media.addEventListener("change", apply);
+    return () => media.removeEventListener("change", apply);
+  }, [preference]);
+  const choose = (next: ThemePreference) => {
+    setPreference(next);
+    try { if (next === "system") window.localStorage.removeItem("uokay-admin-theme"); else window.localStorage.setItem("uokay-admin-theme", next); } catch { /* Preference is optional; never block the console. */ }
+  };
+  return [preference, choose];
+}
+
+function AdminApp({ session, onSignOut, onPasswordChanged, theme, onThemeChange }: { session: AdminSession; onSignOut: () => void; onPasswordChanged: () => void; theme: ThemePreference; onThemeChange: (next: ThemePreference) => void }) {
   const [active, setActive] = useState<SectionId>("overview");
   const [page, setPage] = useState(1);
   const [payload, setPayload] = useState<ApiPayload | null>(null);
@@ -122,6 +150,10 @@ function AdminApp({ session, onSignOut, onPasswordChanged }: { session: AdminSes
   const [error, setError] = useState("");
   const [refreshRevision, setRefreshRevision] = useState(0);
   const [memberFilters, setMemberFilters] = useState<AdminMemberFilters>({});
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => window.matchMedia("(max-width: 880px)").matches);
+  const [navSearch, setNavSearch] = useState("");
+  const [health, setHealth] = useState<AdminHealth | null>(null);
+  const [healthUnavailable, setHealthUnavailable] = useState(false);
   const role = session.admin?.role;
   const visibleSections = sections.filter((section) => canViewAdminSection(role, section.id, session.admin?.canIssueQaOtpCodes));
   const activeSection = visibleSections.find((section) => section.id === active) ?? visibleSections[0] ?? sections[0]!;
@@ -129,6 +161,14 @@ function AdminApp({ session, onSignOut, onPasswordChanged }: { session: AdminSes
   const rows = useMemo(() => payload ? unwrapRows(payload) : [], [payload]);
   const record = !Array.isArray(payload) && payload ? payload : {};
   const resourcePage = active === "overview" || active === "spin" ? undefined : page;
+
+  useEffect(() => {
+    let alive = true;
+    const check = () => getAdminHealth().then((result) => { if (alive) { setHealth(result); setHealthUnavailable(false); } }).catch(() => { if (alive) { setHealth(null); setHealthUnavailable(true); } });
+    void check();
+    const timer = window.setInterval(() => { void check(); }, 60_000);
+    return () => { alive = false; window.clearInterval(timer); };
+  }, []);
 
   useEffect(() => {
     let alive = true;
@@ -141,6 +181,8 @@ function AdminApp({ session, onSignOut, onPasswordChanged }: { session: AdminSes
         ? Promise.resolve({ items: [] } as ApiPayload)
         : active === "settings"
           ? Promise.resolve({} as ApiPayload)
+          : active === "release-notes"
+            ? Promise.resolve({ items: [] } as ApiPayload)
       : getAdminResource(activeSection.endpoint!, session.accessToken, resourcePage, active === "users" ? memberFilters : undefined);
     loadResource
       .then((data) => { if (alive) setPayload(data); })
@@ -158,56 +200,89 @@ function AdminApp({ session, onSignOut, onPasswordChanged }: { session: AdminSes
   const stats = isRecord(record.metrics) ? record.metrics : isRecord(record.stats) ? record.stats : isRecord(record.summary) ? record.summary : {};
 
   return <div className="console-layout">
-    <aside className="sidebar">
-      <div className="sidebar-brand"><Brand /></div>
-      <div className="workspace-picker"><span className="workspace-avatar">U</span><span className="workspace-copy"><strong>UOkay India</strong><small>Workspace</small></span><span className="chevron">⌄</span></div>
-      <div className="nav-label">WORKSPACE</div>
+    <aside className={`sidebar ${sidebarCollapsed ? "is-collapsed" : ""}`}>
+      <div className="sidebar-head"><div className="sidebar-brand"><Brand onDark /></div><button className="sidebar-collapse icon-button" type="button" aria-label={sidebarCollapsed ? "Expand navigation" : "Collapse navigation"} aria-pressed={sidebarCollapsed} onClick={() => setSidebarCollapsed((value) => !value)}><Icon name="menu" size={18} /></button></div>
+      <div className="workspace-picker"><span className="workspace-avatar">U</span><span className="workspace-copy"><strong>UOkay Development</strong><small>Administrator workspace</small></span><Icon name="chevron" size={16} /></div>
       <nav aria-label="Admin sections" className="side-nav">
-        {visibleSections.map((section, index) => <button key={section.id} onClick={() => { setPage(1); setActive(section.id); }} className={`nav-item ${active === section.id ? "active" : ""} ${section.id === "reports" ? "nav-separated" : ""}`} aria-current={active === section.id ? "page" : undefined}>
-          <span className="nav-icon" aria-hidden="true">{section.icon}</span><span>{section.label}</span>
-        </button>)}
+        {navigationGroups.map((group) => {
+          const groupSections = visibleSections.filter((section) => section.group === group);
+          if (!groupSections.length) return null;
+          return <div className="nav-group" key={group}>
+            <div className="nav-group-label">{group}</div>
+            {groupSections.map((section) => <button key={section.id} title={sidebarCollapsed ? section.label : undefined} onClick={() => { setPage(1); setActive(section.id); setNavSearch(""); setSidebarCollapsed(window.matchMedia("(max-width: 880px)").matches); }} className={`nav-item ${active === section.id ? "active" : ""}`} aria-current={active === section.id ? "page" : undefined}>
+              <span className="nav-icon"><Icon name={section.icon} size={18} /></span><span className="nav-item-label">{section.label}</span>
+            </button>)}
+          </div>;
+        })}
       </nav>
-      <div className="sidebar-bottom"><div className="system-status"><span className="status-dot status-dot-muted" /><span>Admin API status</span><small>Unverified</small></div>{visibleIds.has("reports") ? <button className="help-link" type="button" onClick={() => setActive("reports")}><span>?</span> Safety & support</button> : null}<div className="sidebar-caption">UOkay Console <span>v0.1</span></div></div>
+      <div className="sidebar-bottom">
+        <div className={`system-health ${health?.status === "ok" ? "is-healthy" : healthUnavailable ? "is-unavailable" : "is-checking"}`} role="status"><span className="health-dot" /><span className="health-copy"><strong>{health?.status === "ok" ? "API connected" : healthUnavailable ? "API unavailable" : "Checking API"}</strong><small>{health?.dependencies?.postgres === "ok" ? "Database responding" : health?.status === "ok" ? "Health endpoint responding" : healthUnavailable ? "Check connection" : "Live status"}</small></span><span className="health-indicator" aria-hidden="true" /></div>
+        <div className="sidebar-scope"><Icon name="shield" size={16} /><span><strong>Protected workspace</strong><small>Access and changes are role checked.</small></span></div>
+        <div className="sidebar-caption">UOkay Console <span>Admin</span></div>
+      </div>
     </aside>
+    <button className="sidebar-backdrop" type="button" aria-label="Close navigation" hidden={sidebarCollapsed} onClick={() => setSidebarCollapsed(true)} />
 
     <main className="console-main">
       <header className="topbar">
-        <div className="breadcrumbs"><span>Workspace</span><span className="crumb-sep">/</span><strong>{activeSection.label}</strong></div>
-        <div className="topbar-actions"><span className="environment-tag"><span />Local environment</span><div className="profile-menu"><span className="user-avatar">{initials}</span><span className="profile-copy"><strong>{session.admin?.displayName ?? session.admin?.email ?? "Administrator"}</strong><small>{session.admin?.role ?? "Admin"}</small></span><button className="logout-button" onClick={onSignOut}>Sign out</button></div></div>
+        <div className="topbar-leading">
+          <button className="mobile-nav-trigger icon-button" type="button" aria-label={sidebarCollapsed ? "Open navigation" : "Close navigation"} aria-pressed={!sidebarCollapsed} onClick={() => setSidebarCollapsed((value) => !value)}><Icon name="menu" size={20} /></button>
+          <div><div className="breadcrumbs"><span>Workspace</span><span className="crumb-sep">/</span><strong>{activeSection.label}</strong></div><small className="topbar-context">UOkay administrator workspace</small></div>
+        </div>
+        <form className="nav-search" role="search" onSubmit={(event) => { event.preventDefault(); const query = navSearch.trim().toLowerCase(); if (!query) return; const match = visibleSections.find((section) => section.label.toLowerCase().includes(query)); if (match) { setPage(1); setActive(match.id); setNavSearch(""); } }}>
+          <Icon name="search" size={17} /><input aria-label="Search admin sections" list="admin-section-suggestions" value={navSearch} onChange={(event) => setNavSearch(event.target.value)} placeholder="Find a section…" /><datalist id="admin-section-suggestions">{visibleSections.map((section) => <option key={section.id} value={section.label} />)}</datalist><kbd>Enter</kbd>
+        </form>
+        <div className="topbar-actions">
+          <span className="environment-tag"><span aria-hidden="true" />Development</span>
+          <span className="notification-unavailable" title="Admin notification delivery is not configured"><Icon name="bell" size={18} /><span className="sr-only">Admin notification delivery is unavailable</span></span>
+          <label className="theme-picker"><span className="sr-only">Color theme</span><Icon name={theme === "light" ? "sun" : theme === "dark" ? "moon" : "monitor"} size={16} /><select aria-label="Color theme" value={theme} onChange={(event) => onThemeChange(event.target.value as ThemePreference)}><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
+          <details className="profile-menu"><summary><span className="user-avatar">{initials}</span><span className="profile-copy"><strong>{session.admin?.displayName ?? session.admin?.email ?? "Administrator"}</strong><small>{session.admin?.role ?? "Admin"}</small></span><Icon name="chevron" size={15} /></summary><div className="profile-menu-popover"><div><strong>{session.admin?.displayName ?? "Administrator"}</strong><small>{session.admin?.email ?? "Signed-in administrator"}</small></div><button type="button" onClick={() => { setActive("settings"); setPage(1); }}>Change password</button><button type="button" className="profile-signout" onClick={onSignOut}>Sign out</button></div></details>
+        </div>
       </header>
       <div className="page-content">
-        <div className="page-heading"><div><span className="eyebrow">UOKAY OPERATIONS</span><h1>{activeSection.label}</h1><p>{activeSection.description}</p></div><button className="button button-quiet" onClick={() => setRefreshRevision((value) => value + 1)} aria-label="Refresh section">↻ <span>Refresh</span></button></div>
-        {active === "overview" ? <Overview stats={stats} loading={loading} error={error} rows={rows} visibleIds={visibleIds} onNavigate={(id) => { if (!visibleIds.has(id)) return; setPage(1); setActive(id); }} /> : active === "spin" ? <SpinAdminSection config={loading || error ? null : record as unknown as SpinRewardConfig} configLoading={loading} configError={error} token={session.accessToken} page={page} refreshRevision={refreshRevision} onPage={setPage} onRefresh={() => setRefreshRevision((value) => value + 1)} onSignOut={onSignOut} /> : active === "qa-codes" ? <QaOtpAdminSection token={session.accessToken} onSignOut={onSignOut} /> : active === "settings" ? <AdminSettingsSection token={session.accessToken} onPasswordChanged={onPasswordChanged} onSignOut={onSignOut} /> : <DataSection section={activeSection} loading={loading} error={error} rows={rows} page={Number(record.page ?? page)} pageSize={Number(record.pageSize ?? 20)} total={Number(record.total ?? rows.length)} totals={isRecord(record.totals) ? record.totals : {}} onPage={setPage} token={session.accessToken} canReview={session.admin?.role === "ADMIN" || session.admin?.role === "MODERATOR"} canManageSupport={session.admin?.role === "ADMIN" || session.admin?.role === "SUPPORT"} memberFilters={memberFilters} onMemberFilters={(filters) => { setPage(1); setMemberFilters(filters); }} onRefresh={() => setRefreshRevision((value) => value + 1)} />}
+        <div className="page-heading"><div><span className="eyebrow">UOKAY OPERATIONS</span><h1>{activeSection.label}</h1><p>{activeSection.description}</p></div><button className="button button-quiet refresh-button" onClick={() => setRefreshRevision((value) => value + 1)} aria-label="Refresh section"><Icon name="refresh" size={16} /><span>Refresh</span></button></div>
+        {active === "overview" ? <Overview stats={stats} loading={loading} error={error} rows={rows} visibleIds={visibleIds} generatedAt={typeof record.generatedAt === "string" ? record.generatedAt : undefined} onNavigate={(id) => { if (!visibleIds.has(id)) return; setPage(1); setActive(id); }} /> : active === "spin" ? <SpinAdminSection config={loading || error ? null : record as unknown as SpinRewardConfig} configLoading={loading} configError={error} token={session.accessToken} page={page} refreshRevision={refreshRevision} onPage={setPage} onRefresh={() => setRefreshRevision((value) => value + 1)} onSignOut={onSignOut} /> : active === "qa-codes" ? <QaOtpAdminSection token={session.accessToken} onSignOut={onSignOut} /> : active === "settings" ? <AdminSettingsSection token={session.accessToken} onPasswordChanged={onPasswordChanged} onSignOut={onSignOut} /> : active === "release-notes" ? <ReleaseNotesSection token={session.accessToken} onSignOut={onSignOut} /> : <DataSection section={activeSection} loading={loading} error={error} rows={rows} page={Number(record.page ?? page)} pageSize={Number(record.pageSize ?? 20)} total={Number(record.total ?? rows.length)} totals={isRecord(record.totals) ? record.totals : {}} onPage={setPage} token={session.accessToken} canReview={session.admin?.role === "ADMIN" || session.admin?.role === "MODERATOR"} canManageSupport={session.admin?.role === "ADMIN" || session.admin?.role === "SUPPORT"} memberFilters={memberFilters} onMemberFilters={(filters) => { setPage(1); setMemberFilters(filters); }} onRefresh={() => setRefreshRevision((value) => value + 1)} />}
         <footer className="page-footer"><span>UOkay · Let's Talk.</span><span>Data shown here comes from the secured admin API. Empty or unavailable data is never filled with sample values.</span></footer>
       </div>
     </main>
   </div>;
 }
 
-function Overview({ stats, loading, error, rows, visibleIds, onNavigate }: { stats: Record<string, unknown>; loading: boolean; error: string; rows: Record<string, unknown>[]; visibleIds: Set<SectionId>; onNavigate: (id: SectionId) => void }) {
+function Overview({ stats, loading, error, rows, visibleIds, onNavigate, generatedAt }: { stats: Record<string, unknown>; loading: boolean; error: string; rows: Record<string, unknown>[]; visibleIds: Set<SectionId>; onNavigate: (id: SectionId) => void; generatedAt?: string | undefined }) {
   const cards = getOverviewMetricCards(stats);
+  const updated = generatedAt && Number.isFinite(Date.parse(generatedAt)) ? new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(new Date(generatedAt)) : null;
+  const unavailable = [
+    { title: "Revenue & payments", detail: "No payment provider or payment-order integration is configured." },
+    { title: "Ads & push", detail: "No ad event source or APNs/FCM delivery provider is connected." },
+    { title: "Retention & geography", detail: "No aggregated analytics endpoint is available for these trends." },
+    { title: "Feature flags & catalogs", detail: "No management API exists for flags, languages, or interests." },
+  ];
   return <div className="overview-content">
-    <div className="stats-grid">
-      {cards.map((card, index) => <div className="stat-card" key={card.key}>
-        <div className="stat-top"><span>{card.label}</span><span className={`stat-mark stat-mark-${index + 1}`}>{card.icon}</span></div>
-        <div className="stat-value">{loading ? <span className="skeleton skeleton-value" /> : displayValue(card.value, card.label)}</div>
-        <div className="stat-note">{error ? "Unavailable" : loading ? "Loading" : card.value === undefined || card.value === null ? "No API data available" : "Current API value"}</div>
-      </div>)}
-    </div>
+    <section className="overview-intro panel"><div className="overview-intro-copy"><span className="panel-kicker">EXECUTIVE SNAPSHOT</span><h2>Operations at a glance</h2><p>Current counts returned by the secured Admin API. No sample values are used.</p></div><div className="snapshot-meta"><span className={`snapshot-status ${error ? "is-unavailable" : loading ? "is-loading" : "is-live"}`}><span />{error ? "Snapshot unavailable" : loading ? "Refreshing snapshot" : "Live API snapshot"}</span><small>{updated ? `Updated ${updated}` : "Timestamp supplied by the API when available"}</small></div></section>
     {error && <div className="notice notice-error" role="status"><span className="notice-icon">!</span><div><strong>Live data unavailable</strong><p>{error}</p></div></div>}
-    <div className="content-grid">
-      <section className="panel panel-wide"><div className="panel-heading"><div><span className="panel-kicker">ACTIVITY</span><h2>Recent activity</h2><p>Recent operational events from the API.</p></div>{visibleIds.has("calls") ? <button className="text-button" onClick={() => onNavigate("calls")}>View calls <span>→</span></button> : null}</div>
-        {loading ? <div className="loading-row"><span className="spinner spinner-dark" /> Loading activity…</div> : rows.length ? <DataTable rows={rows.slice(0, 5)} /> : <EmptyState title="Activity feed not available" detail={error ? "Recent activity cannot load because the admin API is unavailable." : "The current overview API returns live counts only; an event feed is not implemented yet."} icon="◌" />}
-      </section>
-      {visibleIds.has("reports") ? <section className="panel panel-side"><div className="panel-heading"><div><span className="panel-kicker">TRUST & SAFETY</span><h2>Review queue</h2><p>Reports requiring attention.</p></div><span className="queue-icon">◇</span></div>
-        <div className="safety-callout"><div className="safety-symbol">✓</div><div><strong>Review with care</strong><p>Every report deserves a thoughtful, consistent review.</p></div></div>
-        <button className="button button-outline full-width" onClick={() => onNavigate("reports")}>Open safety queue <span>→</span></button>
-      </section> : null}
+    <div className="stats-grid">
+      {cards.map((card, index) => <article className={`stat-card stat-card-${index + 1}`} key={card.key}>
+        <div className="stat-top"><span>{card.label}</span><span className={`stat-mark stat-mark-${index + 1}`}><Icon name={card.icon} size={17} /></span></div>
+        <div className="stat-value">{loading ? <span className="skeleton skeleton-value" /> : displayValue(card.value, card.label)}</div>
+        <div className="stat-note">{error ? "Unavailable" : loading ? "Loading from API" : card.value === undefined || card.value === null ? "Metric not returned" : "Current API value"}</div>
+      </article>)}
     </div>
-    <section className="panel quick-panel"><div className="panel-heading"><div><span className="panel-kicker">QUICK ACCESS</span><h2>Operations</h2></div></div><div className="quick-links">{sections.filter((item) => item.id !== "overview" && visibleIds.has(item.id)).map((item) => <button className="quick-link" key={item.id} onClick={() => onNavigate(item.id)}><span className="quick-icon">{item.icon}</span><span><strong>{item.label}</strong><small>{item.description}</small></span><span className="quick-arrow">↗</span></button>)}</div></section>
+    <div className="dashboard-grid">
+      <section className="panel dashboard-panel">
+        <div className="panel-heading"><div><span className="panel-kicker">ACTIVITY</span><h2>Recent operational activity</h2><p>Shown only when the API returns event records.</p></div>{visibleIds.has("calls") ? <button className="text-button" onClick={() => onNavigate("calls")}>View calls <Icon name="arrow-right" size={15} /></button> : null}</div>
+        {loading ? <div className="loading-row"><span className="spinner spinner-dark" /> Loading activity…</div> : rows.length ? <DataTable rows={rows.slice(0, 6)} /> : <EmptyState title="No event feed available" detail={error ? "The current snapshot could not load." : "This overview endpoint currently provides counts only. Historical events and charts are not available yet."} icon="activity" />}
+      </section>
+      <section className="panel dashboard-panel safety-dashboard">
+        <div className="panel-heading"><div><span className="panel-kicker">TRUST & SAFETY</span><h2>Review queue</h2><p>Reports awaiting administrator review.</p></div><span className="panel-icon"><Icon name="shield" size={18} /></span></div>
+        <div className="safety-count"><strong>{loading ? "—" : displayValue(stats.pendingReports, "pendingReports")}</strong><span>open or in-review reports</span></div>
+        <p className="safety-note">Review actions are permission checked and recorded in the administrator audit log.</p>
+        {visibleIds.has("reports") ? <button className="button button-secondary full-width" onClick={() => onNavigate("reports")}>Open safety queue <Icon name="arrow-right" size={15} /></button> : null}
+      </section>
+    </div>
+    <section className="panel coverage-panel"><div className="panel-heading"><div><span className="panel-kicker">INTEGRATION STATUS</span><h2>Data and providers</h2><p>Unavailable metrics stay clearly marked until their source is connected.</p></div><span className="coverage-count">{unavailable.length} unavailable</span></div><div className="coverage-grid">{unavailable.map((item) => <article className="coverage-item" key={item.title}><span className="coverage-state"><span />Not connected</span><strong>{item.title}</strong><p>{item.detail}</p></article>)}</div><div className="coverage-footnote"><Icon name="shield" size={15} /> Real-money operations, payouts, hidden call monitoring, and unsupported features remain unavailable.</div></section>
+    <section className="panel quick-panel"><div className="panel-heading"><div><span className="panel-kicker">QUICK ACCESS</span><h2>Operations</h2><p>Open a section permitted for your administrator role.</p></div></div><div className="quick-links">{sections.filter((item) => item.id !== "overview" && visibleIds.has(item.id)).map((item) => <button className="quick-link" key={item.id} onClick={() => onNavigate(item.id)}><span className="quick-icon"><Icon name={item.icon} size={17} /></span><span><strong>{item.label}</strong><small>{item.description}</small></span><span className="quick-arrow"><Icon name="arrow-right" size={15} /></span></button>)}</div></section>
   </div>;
 }
-
 function DataSection({ section, loading, error, rows, page, pageSize, total, totals, onPage, token, canReview, canManageSupport, memberFilters, onMemberFilters, onRefresh }: { section: Section; loading: boolean; error: string; rows: Record<string, unknown>[]; page: number; pageSize: number; total: number; totals: Record<string, unknown>; onPage: (page: number) => void; token: string; canReview: boolean; canManageSupport: boolean; memberFilters: AdminMemberFilters; onMemberFilters: (filters: AdminMemberFilters) => void; onRefresh: () => void }) {
   const totalPages = Math.max(1, Math.ceil(total / Math.max(1, pageSize)));
   return <section className="panel data-panel"><div className="panel-heading"><div><span className="panel-kicker">{section.label.toUpperCase()}</span><h2>{section.label} records</h2><p>Records returned by the secured admin API.</p></div><span className="record-count">{loading ? "Loading" : error ? "Unavailable" : `${total} ${total === 1 ? "record" : "records"}`}</span></div>
@@ -359,7 +434,7 @@ function SpinAdminSection({ config, configLoading, configError, token, page, ref
       </form>
       {filterError ? <div className="notice notice-error" role="alert"><span className="notice-icon">!</span><div><strong>Invalid member filter</strong><p>{filterError}</p></div></div> : null}
       {claimsError ? <div className="notice notice-error" role="alert"><span className="notice-icon">!</span><div><strong>Claim activity unavailable</strong><p>{claimsError}</p></div></div> : null}
-      {claimsLoading ? <div className="loading-large"><span className="spinner spinner-dark" /> Loading claim activity…</div> : claimsError ? null : claims?.items.length ? <div className="table-scroll"><table><thead><tr><th>Claimed</th><th>Member</th><th>Reward</th><th>Claim ID</th></tr></thead><tbody>{claims.items.map((claim) => <SpinClaimRow key={claim.id} claim={claim} />)}</tbody></table></div> : <EmptyState title="No spin claims found" detail={userIdFilter ? "This member has no recorded claims." : "No Spin & Win claims have been recorded yet."} icon="◌" />}
+      {claimsLoading ? <div className="loading-large"><span className="spinner spinner-dark" /> Loading claim activity…</div> : claimsError ? null : claims?.items.length ? <div className="table-scroll"><table><thead><tr><th>Claimed</th><th>Member</th><th>Reward</th><th>Claim ID</th></tr></thead><tbody>{claims.items.map((claim) => <SpinClaimRow key={claim.id} claim={claim} />)}</tbody></table></div> : <EmptyState title="No spin claims found" detail={userIdFilter ? "This member has no recorded claims." : "No Spin & Win claims have been recorded yet."} icon="activity" />}
       {!claimsLoading && !claimsError && claims && claims.total > 0 ? <div className="pagination"><span>Showing {firstClaim}–{lastClaim} of {claims.total}</span><div><button type="button" disabled={page <= 1} onClick={() => onPage(page - 1)}>Previous</button><span>Page {page} of {totalPages}</span><button type="button" disabled={page >= totalPages} onClick={() => onPage(page + 1)}>Next</button></div></div> : null}
     </section>
   </div>;
@@ -524,23 +599,24 @@ function MemberDetail({ detail }: { detail: Record<string, unknown> }) {
 
 function DataTable({ rows }: { rows: Record<string, unknown>[] }) {
   const columns = Array.from(new Set(rows.flatMap((row) => Object.keys(row)))).slice(0, 5);
-  if (!columns.length) return <EmptyState title="No fields returned" detail="The API returned records without displayable fields." icon="◌" />;
+  if (!columns.length) return <EmptyState title="No fields returned" detail="The API returned records without displayable fields." icon="activity" />;
   return <div className="table-scroll"><table><thead><tr>{columns.map((column) => <th key={column}>{column.replace(/([A-Z])/g, " $1").replace(/[_-]/g, " ")}</th>)}</tr></thead><tbody>{rows.map((row, index) => <tr key={String(row.id ?? row.userId ?? row.callId ?? index)}>{columns.map((column) => <td key={column}>{displayValue(row[column], column)}</td>)}</tr>)}</tbody></table></div>;
 }
 
-function EmptyState({ title, detail, icon }: { title: string; detail: string; icon: string }) {
-  return <div className="empty-state"><div className="empty-icon">{icon}</div><strong>{title}</strong><p>{detail}</p></div>;
+function EmptyState({ title, detail, icon }: { title: string; detail: string; icon: IconName }) {
+  return <div className="empty-state"><div className="empty-icon"><Icon name={icon} size={18} /></div><strong>{title}</strong><p>{detail}</p></div>;
 }
 
 export default function App() {
   const [session, setSession] = useState<AdminSession | null>(null);
   const [loginNotice, setLoginNotice] = useState("");
+  const [theme, setTheme] = useAdminTheme();
   const signOut = useMemo(() => () => setSession(null), []);
   const passwordChanged = useMemo(() => () => {
     setLoginNotice("Your previous admin session has been revoked. Sign in again with your new password.");
     setSession(null);
   }, []);
   return session
-    ? <AdminApp session={session} onSignOut={signOut} onPasswordChanged={passwordChanged} />
+    ? <AdminApp session={session} onSignOut={signOut} onPasswordChanged={passwordChanged} theme={theme} onThemeChange={setTheme} />
     : <Login notice={loginNotice} onSignedIn={(next) => { setLoginNotice(""); setSession(next); }} />;
 }

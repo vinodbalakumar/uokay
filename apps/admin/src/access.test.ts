@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { canViewAdminSection, type AdminSectionId } from "./access";
 
-const allSections: AdminSectionId[] = ["overview", "users", "creators", "reports", "calls", "rooms", "finance", "audit", "contact", "deletions", "settings"];
+const allSections: AdminSectionId[] = ["overview", "users", "creators", "reports", "calls", "rooms", "finance", "audit", "contact", "deletions", "settings", "release-notes"];
 
 describe("admin section visibility", () => {
   it("shows all sections to administrators", () => {
@@ -25,6 +25,13 @@ describe("admin section visibility", () => {
     expect(canViewAdminSection("ADMIN", "qa-codes", true)).toBe(true);
     expect(canViewAdminSection("MODERATOR", "qa-codes", true)).toBe(false);
     expect(canViewAdminSection("SUPPORT", "qa-codes", true)).toBe(false);
+  });
+
+  it("keeps release-note publication navigation administrator-only", () => {
+    expect(canViewAdminSection("ADMIN", "release-notes")).toBe(true);
+    expect(canViewAdminSection("MODERATOR", "release-notes")).toBe(false);
+    expect(canViewAdminSection("SUPPORT", "release-notes")).toBe(false);
+    expect(canViewAdminSection(undefined, "release-notes")).toBe(false);
   });
 
   it("makes personal settings available to every signed-in admin role", () => {

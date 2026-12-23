@@ -26,6 +26,20 @@ export type SpinRewardConfig = {
 };
 export type SpinClaim = { id: string; user: { id: string; nickname: string; isDevelopmentSeed: boolean }; credits: number; claimedAt: string };
 export type SpinClaimsPage = { items: SpinClaim[]; page: number; pageSize: number; total: number; unit: "DEMO_UCOINS"; isSimulation: true; hasCashValue: false };
+export type AdminHealth = { status: "ok"; dependencies?: { postgres?: "ok" | "unavailable" }; mode?: string };
+export type AdminReleaseNote = {
+  id: string;
+  platform: "IOS" | "ANDROID";
+  appVersion: string;
+  buildId: string;
+  channel: "PUBLIC" | "PRIVATE_QA";
+  releasedAt: string;
+  publishedAt: string | null;
+  createdAt: string;
+  fixes: string[];
+  improvements: string[];
+};
+export type AdminReleaseNoteInput = Omit<AdminReleaseNote, "id" | "publishedAt" | "createdAt">;
 
 export class AdminApiError extends Error {
   constructor(
@@ -76,6 +90,44 @@ export async function signIn(email: string, password: string): Promise<AdminSess
     throw new AdminApiError("The API returned an invalid admin session.", 502);
   }
   return body as AdminSession;
+}
+
+export async function getAdminHealth(): Promise<AdminHealth> {
+  const result = unwrapData(await request<unknown>("/health"));
+  if (!result || typeof result !== "object" || !("status" in result) || result.status !== "ok") {
+    throw new AdminApiError("The health endpoint returned an invalid response.", 502);
+  }
+  return result as AdminHealth;
+}
+
+function isAdminReleaseNote(value: unknown): value is AdminReleaseNote {
+  return Boolean(value && typeof value === "object" && "id" in value && typeof value.id === "string" &&
+    "platform" in value && (value.platform === "IOS" || value.platform === "ANDROID") &&
+    "appVersion" in value && typeof value.appVersion === "string" &&
+    "buildId" in value && typeof value.buildId === "string" &&
+    "channel" in value && (value.channel === "PUBLIC" || value.channel === "PRIVATE_QA") &&
+    "releasedAt" in value && typeof value.releasedAt === "string" &&
+    "publishedAt" in value && (value.publishedAt === null || typeof value.publishedAt === "string") &&
+    "createdAt" in value && typeof value.createdAt === "string" &&
+    "fixes" in value && Array.isArray(value.fixes) && value.fixes.every((item) => typeof item === "string") &&
+    "improvements" in value && Array.isArray(value.improvements) && value.improvements.every((item) => typeof item === "string"));
+}
+
+export async function getAdminReleaseNotes(token: string): Promise<AdminReleaseNote[]> {
+  const result = unwrapData(await request<unknown>("/admin/release-notes?limit=50", token));
+  const items = Array.isArray(result) ? result : result && typeof result === "object" && "items" in result && Array.isArray(result.items) ? result.items : null;
+  if (!items || !items.every(isAdminReleaseNote)) throw new AdminApiError("The API returned invalid release notes.", 502);
+  return items;
+}
+
+export async function createAdminReleaseNote(token: string, note: AdminReleaseNoteInput): Promise<void> {
+  await request("/admin/release-notes", token, { method: "POST", body: JSON.stringify(note) });
+}
+
+export async function setAdminReleaseNotePublished(token: string, id: string, published: boolean): Promise<void> {
+  await request(`/admin/release-notes/${encodeURIComponent(id)}/publication`, token, {
+    method: "PATCH", body: JSON.stringify({ published }),
+  });
 }
 
 export async function changeAdminPassword(input: AdminPasswordChangeInput, token: string): Promise<void> {

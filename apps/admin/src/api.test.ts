@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { AdminApiError, changeAdminPassword, getAdminResource, getAdminUserDetails, getQaOtpTargets, getSpinRewardConfig, issueQaOtpCode, reviewCreatorApplication, reviewSafetyReport, signIn, updateAdminUserAccess, updateSpinRewardConfig } from "./api";
+import { AdminApiError, changeAdminPassword, createAdminReleaseNote, getAdminHealth, getAdminReleaseNotes, getAdminResource, getAdminUserDetails, getQaOtpTargets, getSpinRewardConfig, issueQaOtpCode, reviewCreatorApplication, reviewSafetyReport, setAdminReleaseNotePublished, signIn, updateAdminUserAccess, updateSpinRewardConfig } from "./api";
 
 const jsonResponse = (body: unknown, status = 200) => new Response(JSON.stringify(body), {
   status,
@@ -12,6 +12,39 @@ afterEach(() => {
 });
 
 describe("admin API client", () => {
+  it("loads health without attaching an administrator credential", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ data: { status: "ok", dependencies: { postgres: "ok" }, mode: "development" } }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(getAdminHealth()).resolves.toMatchObject({ status: "ok", dependencies: { postgres: "ok" } });
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe("http://localhost:8080/api/v1/health");
+    expect(new Headers(init.headers).has("Authorization")).toBe(false);
+    expect(init.cache).toBe("no-store");
+  });
+
+  it("uses authenticated audited release-note endpoints and keeps publication separate", async () => {
+    const note = { id: "note-1", platform: "IOS", appVersion: "1.2.0", buildId: "ios-120", channel: "PUBLIC", releasedAt: "2026-12-23T12:00:00.000Z", publishedAt: null, createdAt: "2026-12-23T12:00:00.000Z", fixes: ["Fix a synthetic issue"], improvements: [] };
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(jsonResponse({ data: { items: [note] } }))
+      .mockResolvedValueOnce(jsonResponse({ data: note }))
+      .mockResolvedValueOnce(jsonResponse({ data: { id: "note-1", publishedAt: "2026-12-23T12:05:00.000Z" } }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(getAdminReleaseNotes("admin-token")).resolves.toEqual([note]);
+    await createAdminReleaseNote("admin-token", { platform: "IOS", appVersion: "1.2.0", buildId: "ios-120", channel: "PRIVATE_QA", releasedAt: "2026-12-23T12:00:00.000Z", fixes: ["Synthetic only"], improvements: [] });
+    await setAdminReleaseNotePublished("admin-token", "note-1", true);
+
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+      "http://localhost:8080/api/v1/admin/release-notes?limit=50",
+      "http://localhost:8080/api/v1/admin/release-notes",
+      "http://localhost:8080/api/v1/admin/release-notes/note-1/publication",
+    ]);
+    expect(new Headers((fetchMock.mock.calls[0]?.[1] as RequestInit).headers).get("Authorization")).toBe("Bearer admin-token");
+    expect(JSON.parse(String((fetchMock.mock.calls[1]?.[1] as RequestInit).body)).channel).toBe("PRIVATE_QA");
+    expect(JSON.parse(String((fetchMock.mock.calls[2]?.[1] as RequestInit).body))).toEqual({ published: true });
+  });
+
   it("sends credentials and returns the API-issued admin session", async () => {
     const fetchMock = vi.fn().mockResolvedValue(jsonResponse({
       data: { accessToken: "signed-token", expiresIn: 900, admin: { id: "admin-1", email: "ops@example.test", role: "ADMIN", canIssueQaOtpCodes: true } },

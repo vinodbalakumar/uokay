@@ -27,7 +27,7 @@ describe("admin overview metrics", () => {
     const cards = getOverviewMetricCards({ users: 0 });
 
     expect(cards).toHaveLength(6);
-    expect(cards[0]).toMatchObject({ label: "Members", value: 0 });
+    expect(cards[0]).toMatchObject({ label: "Registered members", value: 0 });
     expect(cards.slice(1).every(({ value }) => value === undefined)).toBe(true);
   });
 });

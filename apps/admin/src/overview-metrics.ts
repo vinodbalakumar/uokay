@@ -1,13 +1,16 @@
+import type { IconName } from "./Icon";
+
 export const ADMIN_OVERVIEW_METRICS = [
-  { key: "users", label: "Members", icon: "↗" },
-  { key: "activeCalls", label: "Active calls", icon: "⌁" },
-  { key: "pendingReports", label: "Pending reports", icon: "◇" },
-  { key: "pendingCreators", label: "Pending creators", icon: "✳" },
-  { key: "liveRooms", label: "Live rooms", icon: "◉" },
-  { key: "ledgerEntries", label: "Ledger entries", icon: "◈" },
+  { key: "users", label: "Registered members", icon: "users" },
+  { key: "activeCalls", label: "Active calls", icon: "calls" },
+  { key: "pendingReports", label: "Reports to review", icon: "reports" },
+  { key: "pendingCreators", label: "Creator applications", icon: "creators" },
+  { key: "liveRooms", label: "Live rooms", icon: "rooms" },
+  { key: "ledgerEntries", label: "Demo ledger entries", icon: "finance" },
 ] as const;
 
-export type AdminOverviewMetric = (typeof ADMIN_OVERVIEW_METRICS)[number] & {
+export type AdminOverviewMetric = Omit<(typeof ADMIN_OVERVIEW_METRICS)[number], "icon"> & {
+  icon: IconName;
   value: unknown;
 };
 
