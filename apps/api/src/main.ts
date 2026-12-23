@@ -9,7 +9,7 @@ import { ApiExceptionFilter } from "./http.js";
 
 async function bootstrap(): Promise<void> {
   assertDevelopmentOnlyConfiguration();
-  const app = await NestFactory.create(AppModule, { bufferLogs: true });
+  const app = await NestFactory.create(AppModule, { bufferLogs: true, rawBody: true });
   app.use(helmet({ contentSecurityPolicy: false }));
   app.setGlobalPrefix("api/v1", { exclude: [{ path: "health", method: RequestMethod.GET }] });
   app.enableCors({

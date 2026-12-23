@@ -471,6 +471,10 @@ model CallSession {
   lastActivityAt DateTime       @default(now())
   startedAt      DateTime?
   endedAt        DateTime?
+  initiatorProviderPresent  Boolean?
+  initiatorProviderEventAt  BigInt?
+  receiverProviderPresent   Boolean?
+  receiverProviderEventAt   BigInt?
   initiator      User           @relation("CallInitiator", fields: [initiatorId], references: [id], onDelete: Cascade)
   receiver       User?          @relation("CallReceiver", fields: [receiverId], references: [id], onDelete: SetNull)
   feedback       CallFeedback[]

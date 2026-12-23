@@ -46,6 +46,11 @@ export class CallsController {
     return data(await this.calls.get(user.sub, id));
   }
 
+  @Get(":id/media-status")
+  async mediaStatus(@CurrentUser() user: UserClaims, @Param("id", ParseUUIDPipe) id: string) {
+    return data(await this.calls.mediaStatus(user.sub, id));
+  }
+
   @Get(":id/media-token")
   async mediaToken(@CurrentUser() user: UserClaims, @Param("id", ParseUUIDPipe) id: string): Promise<{ data: { serverUrl: string; participantToken: string } }> {
     return data(await this.calls.getMediaToken(user.sub, id));

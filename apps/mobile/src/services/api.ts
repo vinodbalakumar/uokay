@@ -7,6 +7,7 @@ import type {
   BlockedAccountView,
   CallHistoryItem,
   CallFeedback,
+  CallMediaStatus,
   SubmitCallFeedbackRequest,
   CallSession,
   ChatMessage,
@@ -625,6 +626,10 @@ export function startMatrimonyIntroductionCall(session: AuthSession, interestId:
 
 export function getCall(session: AuthSession, id: string) {
   return request<CallSession>(API_ROUTES.call(id), {}, accessToken(session));
+}
+
+export function getCallMediaStatus(session: AuthSession, id: string) {
+  return request<CallMediaStatus>(API_ROUTES.callMediaStatus(id), {}, accessToken(session));
 }
 
 export function getCurrentCall(session: AuthSession) {

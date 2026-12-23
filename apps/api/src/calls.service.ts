@@ -1,8 +1,9 @@
 import { ConflictException, ForbiddenException, Injectable, NotFoundException, ServiceUnavailableException } from "@nestjs/common";
-import type { CallFeedback, CallFeedbackTag as ContractCallFeedbackTag, CallHistoryItem, CallSession, MatchPreferences, SubmitCallFeedbackRequest } from "@uokay/contracts";
+import type { CallFeedback, CallFeedbackTag as ContractCallFeedbackTag, CallHistoryItem, CallMediaStatus, CallSession, MatchPreferences, SubmitCallFeedbackRequest } from "@uokay/contracts";
 import { CallMode, CallStatus, Prisma } from "@prisma/client";
-import { AccessToken, RoomServiceClient, TrackSource } from "livekit-server-sdk";
+import { AccessToken, RoomServiceClient, TrackSource, WebhookReceiver, type WebhookEvent } from "livekit-server-sdk";
 import { closeLiveKitCallRooms, liveKitCallMediaConfigured, terminateCallsAndCollectMedia, type CallMediaRoom } from "./call-media-rtc.js";
+import { applyProviderPresenceEvent, classifyCallMediaWebhook, summarizeCallMediaStatus, type ProviderPresenceState } from "./call-media-webhook.js";
 import { configuration } from "./config.js";
 import { PrismaService } from "./prisma.service.js";
 import { calculateAge, toUserProfile } from "./users.js";
@@ -325,6 +326,96 @@ export class CallsService {
     return this.toWire(call, participant);
   }
 
+  async mediaStatus(userId: string, callId: string): Promise<CallMediaStatus> {
+    const call = await this.prisma.callSession.findUnique({
+      where: { id: callId },
+      select: {
+        initiatorId: true,
+        receiverId: true,
+        provider: true,
+        status: true,
+        initiatorProviderPresent: true,
+        receiverProviderPresent: true,
+      },
+    });
+    if (!call) throw new NotFoundException({ code: "CALL_NOT_FOUND", message: "Call not found." });
+    if (call.initiatorId !== userId && call.receiverId !== userId) throw new ForbiddenException({ code: "CALL_FORBIDDEN", message: "You cannot access this call." });
+
+    return summarizeCallMediaStatus(call);
+  }
+
+  async handleLiveKitWebhook(rawBody: string, authorization: string | undefined): Promise<{ accepted: true; mediaDelivery: "UNVERIFIED" }> {
+    if (!configuration.livekitCallRoomsExplicitOnly || !liveKitCallMediaConfigured() || !configuration.livekitApiKey || !configuration.livekitApiSecret) {
+      throw new ForbiddenException({ code: "RTC_WEBHOOK_UNAVAILABLE", message: "Provider notifications are not enabled." });
+    }
+    if (!rawBody || Buffer.byteLength(rawBody, "utf8") > 128 * 1024) {
+      throw new ForbiddenException({ code: "RTC_WEBHOOK_INVALID", message: "Provider notification could not be verified." });
+    }
+
+    let event: WebhookEvent;
+    try {
+      event = await new WebhookReceiver(configuration.livekitApiKey, configuration.livekitApiSecret).receive(rawBody, authorization);
+    } catch {
+      throw new ForbiddenException({ code: "RTC_WEBHOOK_INVALID", message: "Provider notification could not be verified." });
+    }
+    const roomName = event.room?.name;
+    if (!roomName || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(roomName)) {
+      throw new ForbiddenException({ code: "RTC_WEBHOOK_INVALID", message: "Provider notification could not be verified." });
+    }
+
+    const call = await this.prisma.callSession.findUnique({
+      where: { id: roomName },
+      select: { id: true, provider: true, status: true, mode: true, initiatorId: true, receiverId: true },
+    });
+    if (!call) throw new ForbiddenException({ code: "RTC_WEBHOOK_INVALID", message: "Provider notification could not be verified." });
+    const allowedTrackSources = call.mode === CallMode.VIDEO ? [TrackSource.MICROPHONE, TrackSource.CAMERA] : [TrackSource.MICROPHONE];
+    const action = classifyCallMediaWebhook(event, call, allowedTrackSources);
+    if (!action) throw new ForbiddenException({ code: "RTC_WEBHOOK_INVALID", message: "Provider notification could not be verified." });
+
+    if (action.kind === "PRESENCE") await this.applyLiveKitPresence(call.id, action.userId, action.eventAt, action.present);
+    if (action.kind === "ROOM_FINISHED") {
+      await this.applyLiveKitPresence(call.id, call.initiatorId, action.eventAt, false);
+      if (call.receiverId) await this.applyLiveKitPresence(call.id, call.receiverId, action.eventAt, false);
+    }
+    return { accepted: true, mediaDelivery: "UNVERIFIED" };
+  }
+
+  private async applyLiveKitPresence(callId: string, userId: string, eventAt: bigint, present: boolean): Promise<void> {
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      const current = await this.prisma.callSession.findUnique({
+        where: { id: callId },
+        select: {
+          initiatorId: true,
+          receiverId: true,
+          provider: true,
+          status: true,
+          initiatorProviderPresent: true,
+          initiatorProviderEventAt: true,
+          receiverProviderPresent: true,
+          receiverProviderEventAt: true,
+        },
+      });
+      if (!current || current.provider !== "LIVEKIT_LOCAL" || current.status !== CallStatus.ACTIVE || current.receiverId === null) return;
+      const isInitiator = current.initiatorId === userId;
+      if (!isInitiator && current.receiverId !== userId) return;
+      const presentField = isInitiator ? "initiatorProviderPresent" : "receiverProviderPresent";
+      const eventAtField = isInitiator ? "initiatorProviderEventAt" : "receiverProviderEventAt";
+      const previous: ProviderPresenceState = { present: current[presentField], eventAt: current[eventAtField] };
+      const next = applyProviderPresenceEvent(previous, eventAt, present);
+      if (next.present === previous.present && next.eventAt === previous.eventAt) return;
+
+      const where = isInitiator
+        ? { id: callId, provider: "LIVEKIT_LOCAL", status: CallStatus.ACTIVE, initiatorProviderPresent: previous.present, initiatorProviderEventAt: previous.eventAt }
+        : { id: callId, provider: "LIVEKIT_LOCAL", status: CallStatus.ACTIVE, receiverProviderPresent: previous.present, receiverProviderEventAt: previous.eventAt };
+      const data = isInitiator
+        ? { initiatorProviderPresent: next.present, initiatorProviderEventAt: next.eventAt }
+        : { receiverProviderPresent: next.present, receiverProviderEventAt: next.eventAt };
+      const updated = await this.prisma.callSession.updateMany({ where, data });
+      if (updated.count === 1) return;
+    }
+    throw new ServiceUnavailableException({ code: "RTC_WEBHOOK_RETRY", message: "Provider notification could not be applied. Please retry." });
+  }
+
   async current(userId: string): Promise<CallSession | null> {
     const now = new Date();
     const ringingCutoff = new Date(now.getTime() - RINGING_CALL_TTL_MS);
@@ -466,7 +557,7 @@ export class CallsService {
     }
     const changed = await this.prisma.callSession.updateMany({
       where: { id: callId, status: { in: ["ACTIVE", "RINGING"] } },
-      data: { status: "ENDED", endedAt: new Date() },
+      data: { status: "ENDED", endedAt: new Date(), initiatorProviderPresent: false, receiverProviderPresent: false },
     });
     if (changed.count !== 1) {
       throw new ForbiddenException({ code: "CALL_NOT_ACTIVE", message: "This call is no longer active." });

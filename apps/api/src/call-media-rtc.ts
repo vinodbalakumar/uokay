@@ -17,11 +17,14 @@ export async function terminateCallsAndCollectMedia(
   where: Prisma.CallSessionWhereInput,
   data: Prisma.CallSessionUpdateManyMutationInput,
 ): Promise<CallMediaRoom[]> {
+  const updateData = data.status === "ENDED"
+    ? { ...data, initiatorProviderPresent: false, receiverProviderPresent: false }
+    : data;
   if (!liveKitCallMediaConfigured()) {
-    await tx.callSession.updateMany({ where, data });
+    await tx.callSession.updateMany({ where, data: updateData });
     return [];
   }
-  const changed = await tx.callSession.updateManyAndReturn({ where, data, select: roomSelect });
+  const changed = await tx.callSession.updateManyAndReturn({ where, data: updateData, select: roomSelect });
   return changed.filter((row) => row.provider === "LIVEKIT_LOCAL");
 }
 

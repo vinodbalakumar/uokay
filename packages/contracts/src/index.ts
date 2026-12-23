@@ -76,6 +76,14 @@ export interface RandomConnectPricing {
   disabledReason: "MEDIA_CONNECTED_LIFECYCLE_UNVERIFIED" | null;
 }
 
+export interface CallMediaStatus {
+  signalingActive: boolean;
+  providerParticipants: "UNAVAILABLE" | "UNKNOWN" | "NONE" | "PARTIAL" | "BOTH";
+  /** LiveKit webhook track publication does not prove delivered media. */
+  mediaDelivery: "UNVERIFIED";
+  billingEnabled: false;
+}
+
 export interface BlockedAccountView {
   id: string;
   nickname: string;
@@ -773,6 +781,7 @@ export const API_ROUTES = {
   match: (id: string) => `${API_BASE_PATH}/matches/${encodeURIComponent(id)}`,
   calls: `${API_BASE_PATH}/calls`,
   currentCall: `${API_BASE_PATH}/calls/current`,
+  callMediaStatus: (id: string) => `${API_BASE_PATH}/calls/${encodeURIComponent(id)}/media-status`,
   call: (id: string) => `${API_BASE_PATH}/calls/${encodeURIComponent(id)}`,
   acceptCall: (id: string) => `${API_BASE_PATH}/calls/${encodeURIComponent(id)}/accept`,
   endCall: (id: string) => `${API_BASE_PATH}/calls/${encodeURIComponent(id)}/end`,

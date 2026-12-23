@@ -9,6 +9,7 @@ import { ProfileService } from "./profile.service.js";
 import { DiscoveryController } from "./discovery.controller.js";
 import { DiscoveryService } from "./discovery.service.js";
 import { CallsController, MatchesController } from "./calls.controller.js";
+import { CallMediaWebhookController } from "./call-media-webhook.controller.js";
 import { CallsService } from "./calls.service.js";
 import { SafetyController } from "./safety.controller.js";
 import { SafetyService } from "./safety.service.js";
@@ -59,6 +60,7 @@ import { AdminPasswordService } from "./admin-password.service.js";
     DiscoveryController,
     MatchesController,
     CallsController,
+    CallMediaWebhookController,
     SafetyController,
     FavouritesController,
     FriendsController,
