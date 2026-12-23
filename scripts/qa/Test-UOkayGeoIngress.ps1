@@ -69,4 +69,3 @@ try {
   if ($networkCreated) { & docker network rm $network | Out-Null }
   if (Test-Path -LiteralPath $temp) { Remove-Item -LiteralPath $temp -Force }
 }
-
