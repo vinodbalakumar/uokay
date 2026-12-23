@@ -171,6 +171,17 @@ export class SubmitCallFeedbackDto {
   privateComment?: string;
 }
 
+export class GrantCallRecordingConsentDto {
+  @IsBoolean() @Equals(true)
+  accepted!: true;
+
+  @IsString() @Length(1, 40)
+  version!: string;
+
+  @IsString() @Length(1, 500)
+  purpose!: string;
+}
+
 export class SafetyReportDto {
   @IsString() @Length(36, 36)
   subjectUserId!: string;

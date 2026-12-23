@@ -56,6 +56,8 @@ import { StorePurchaseService } from "./store-purchase.service.js";
 import { STORE_PURCHASE_VERIFIER, UnavailableStorePurchaseVerifier } from "./store-purchase-verifier.js";
 import { NativePushController } from "./native-push.controller.js";
 import { NativePushDispatcher, NativePushService } from "./native-push.service.js";
+import { CallRecordingConsentController, CallRecordingReadinessController } from "./call-recording-consent.controller.js";
+import { CallRecordingConsentService } from "./call-recording-consent.service.js";
 
 @Module({
   imports: [JwtModule.register({ secret: configuration.accessSecret })],
@@ -90,6 +92,8 @@ import { NativePushDispatcher, NativePushService } from "./native-push.service.j
     AdminReleaseNotesController,
     QaOtpAdminController,
     NativePushController,
+    CallRecordingConsentController,
+    CallRecordingReadinessController,
   ],
   providers: [
     PrismaService,
@@ -122,6 +126,7 @@ import { NativePushDispatcher, NativePushService } from "./native-push.service.j
     { provide: "NATIVE_PUSH_TOKEN_ENCRYPTION_KEY", useValue: configuration.nativePushTokenEncryptionKey },
     NativePushService,
     NativePushDispatcher,
+    CallRecordingConsentService,
     UserAuthGuard,
     AdminAuthGuard,
   ],

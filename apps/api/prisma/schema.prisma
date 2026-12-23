@@ -71,6 +71,11 @@ enum CallStatus {
   FAILED
 }
 
+enum CallRecordingConsentAction {
+  GRANTED
+  REVOKED
+}
+
 enum CallFeedbackTag {
   FRIENDLY
   FUN
@@ -287,6 +292,7 @@ model User {
   matrimonyVerificationRequest MatrimonyVerificationRequest?
   matrimonyInterestsSent       MatrimonyInterest[]           @relation("MatrimonyInterestSender")
   matrimonyInterestsReceived   MatrimonyInterest[]           @relation("MatrimonyInterestReceiver")
+  callRecordingConsentEvents   CallRecordingConsentEvent[]
   matrimonyShortlistsMade      MatrimonyShortlist[]          @relation("MatrimonyShortlistOwner")
   matrimonyShortlistsTargeted  MatrimonyShortlist[]          @relation("MatrimonyShortlistTarget")
 
@@ -548,6 +554,22 @@ model CallSession {
   @@index([receiverId, createdAt])
   @@index([status, createdAt])
   @@map("call_sessions")
+}
+
+/// Append-only self-service consent history. Missing rows mean no consent.
+model CallRecordingConsentEvent {
+  id        String                    @id @default(uuid()) @db.Uuid
+  userId    String                    @map("user_id") @db.Uuid
+  revision  Int
+  action    CallRecordingConsentAction
+  version   String                    @db.VarChar(40)
+  purpose   String                    @db.VarChar(500)
+  createdAt DateTime                  @default(now()) @map("created_at") @db.Timestamptz(3)
+  user      User                      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, revision])
+  @@index([userId, revision])
+  @@map("call_recording_consent_events")
 }
 
 model UserFavourite {
