@@ -70,3 +70,15 @@ The owner also requested completing the sample-ad-to-spin and cart-to-UPI-style 
 - The test experience does not alter configured wheel reward probabilities; server-confirmed real ad proof is still required for the normal ad-spin entitlement. Private QA UI may render sample creatives (Google decides the format), not guaranteed ten video creatives.
 
 The migration and Jest cases for these new operations are authored but not applied or run against a database in this isolated branch. Native SDK package resolution is pinned in the lockfile; actual data-integrated SDK playback and mobile builds still require the coordinated verification window.
+
+### Private QA candidate focused validation, December 23
+
+Candidate 8a50e212 (following f3c559f): frozen filtered API/mobile install succeeded with pinned pnpm 11.25.0 (1296 reused, four new SDK packages downloaded; no native build). Prisma schema validated and exact client 7.10.1 generated against a deliberately non-listening synthetic URL, no database connection. Contracts, API and mobile typechecks all passed, including installed AdMob 17.6.1 types.
+
+- API Jest (single worker): 5 suites, 22 tests passed, no skips (ordinary spin, rewarded ad, admin spin, QA coin purchase, QA spin simulation).
+- Pure synthetic ECDSA SSV suite: 4 passed.
+- Focused mobile spin, playback source invariants, animation target and secure claim recovery: 23 passed.
+- Expo offline config introspection (not prebuild): generated Android manifest and iOS Info.plist show expected Google sample App IDs; Android advertising identifier permission removed.
+- Remote afd98cf changes only website config and QA doc vs candidate base 960988e, so no overlapping API/mobile changes.
+
+No native SDK build or device playback performed, no actual provider callback received and no integration migration applied to PostgreSQL for the new 51st migration in this validation. Live development services and accounts untouched. The source branch is ready for the separately coordinated sandbox DB migration test and native build acceptance.
