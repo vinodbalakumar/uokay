@@ -17,4 +17,3 @@ export function getRandomConnectPricing(): RandomConnectPricing {
     disabledReason: "MEDIA_CONNECTED_LIFECYCLE_UNVERIFIED",
   };
 }
-
