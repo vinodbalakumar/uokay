@@ -7,6 +7,7 @@ import { getInterestCatalogue, getLanguageCatalogue, getV2Profile, updateProfile
 import { formatPrivateDetectedLocation, refreshSavedLocation, resolveInterestSelection, resolveLanguageSelection, toggleSelectedId } from "./profile-settings";
 import { colors, spacing, typography } from "./theme";
 import { refreshForegroundApproximateLocation } from "./device-location";
+import { CallRecordingConsentControl } from "./CallRecordingConsentControl";
 
 export type ProfileSettingsView = "menu" | "gender" | "discovery" | "languages" | "location" | "interests" | "calls";
 
@@ -281,6 +282,7 @@ export function ProfileSettingsScreens({ session, currentProfile, initialScreen,
         <View style={styles.separator} />
         <PreferenceSwitch title="Video calls" detail="Allow people to reach you by video" icon="videocam-outline" color={colors.primary} value={video} onChange={setVideo} />
         {!audio && !video ? <Text style={styles.rowSubtitle}>You won’t receive audio or video calls while both are turned off.</Text> : null}
+        <CallRecordingConsentControl session={session} context="settings" />
       </View> : null}
 
     </ScrollView>

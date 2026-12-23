@@ -632,6 +632,38 @@ export function getCallMediaStatus(session: AuthSession, id: string) {
   return request<CallMediaStatus>(API_ROUTES.callMediaStatus(id), {}, accessToken(session));
 }
 
+export interface CallRecordingConsentStatus {
+  enabled: boolean;
+  currentVersion: string;
+  purpose: string;
+  changedAt: string | null;
+}
+
+export interface CallRecordingReadiness {
+  eligible: boolean;
+  reason: "CALL_NOT_ACTIVE" | "PARTICIPANTS_NOT_CONFIRMED" | "CONSENT_REQUIRED" | "INFRASTRUCTURE_NOT_READY" | "READY";
+  mediaScope: "AUDIO_ONLY";
+}
+
+export function getCallRecordingConsent(session: AuthSession) {
+  return request<CallRecordingConsentStatus>(`${API_ROUTES.me}/call-recording-consent`, {}, accessToken(session));
+}
+
+export function grantCallRecordingConsent(session: AuthSession, consent: Pick<CallRecordingConsentStatus, "currentVersion" | "purpose">) {
+  return request<CallRecordingConsentStatus>(`${API_ROUTES.me}/call-recording-consent`, {
+    method: "PUT",
+    body: JSON.stringify({ accepted: true, version: consent.currentVersion, purpose: consent.purpose }),
+  }, accessToken(session));
+}
+
+export function revokeCallRecordingConsent(session: AuthSession) {
+  return request<CallRecordingConsentStatus>(`${API_ROUTES.me}/call-recording-consent`, { method: "DELETE" }, accessToken(session));
+}
+
+export function getCallRecordingReadiness(session: AuthSession, callId: string) {
+  return request<CallRecordingReadiness>(`${API_ROUTES.call(callId)}/recording-readiness`, {}, accessToken(session));
+}
+
 export function getCurrentCall(session: AuthSession) {
   return request<CallSession | null>(API_ROUTES.currentCall, {}, accessToken(session));
 }

@@ -57,6 +57,7 @@ import { ProfileSettingsScreens, type ProfileSettingsView } from "./src/ProfileS
 import { PROFILE_CHILD_ROUTES, routeForProfileAction, type ProfileAction } from "./src/profile-navigation";
 import { UOkayLogo } from "./src/UOkayLogo";
 import { LiveMediaCall } from "./src/LiveMediaCall";
+import { CallRecordingStatusNotice } from "./src/CallRecordingConsentControl";
 import { callHangupAction, stopMediaBeforeCallSignal } from "./src/call-hangup";
 import { DEFAULT_LANGUAGE_PREFERENCES, UI_LANGUAGE_OPTIONS, CONVERSATION_LANGUAGE_OPTIONS, getSettingsCopy, mergeConversationLanguage, type LanguagePreferences, type UiLanguage } from "./src/language-preferences";
 import { loadLanguagePreferences, saveLanguagePreferences } from "./src/language-preference-storage";
@@ -2089,6 +2090,7 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
           <Text style={callStyles.statusCopy}>{incomingRinging ? "Accept to start your private conversation." : call.status === "QUEUED" ? "We’re finding someone available for a conversation." : call.status === "RINGING" ? `Waiting for ${call.participant?.nickname ?? "them"} to answer.` : "The other person accepted. Check the media status below before speaking."}</Text>
         </View>
         {call.status === "ACTIVE" && call.provider === "LIVEKIT_LOCAL" && session && localMediaStoppedCallId !== call.id ? <View style={callStyles.media}><LiveMediaCall session={session} callId={call.id} mode={call.mode} registerLocalStop={registerCallMediaStop} /></View> : call.status === "ACTIVE" && localMediaStoppedCallId !== call.id ? <Notice text="This call is using local signaling only. Start the local media service to enable audio and video." /> : null}
+        {call.status === "ACTIVE" && session ? <CallRecordingStatusNotice session={session} callId={call.id} /> : null}
         {incomingRinging ? <View style={callStyles.actions}>
           <Pressable accessibilityRole="button" disabled={busy} onPress={() => void acceptIncomingCall()} style={[callStyles.primaryAction, call.mode === "VIDEO" && callStyles.primaryVideo, busy && s.disabled]}>
             <Ionicons name={call.mode === "VIDEO" ? "videocam" : "call"} size={19} color={colors.white} /><Text style={callStyles.primaryActionText}>{call.mode === "VIDEO" ? "Accept video" : "Accept audio"}</Text>

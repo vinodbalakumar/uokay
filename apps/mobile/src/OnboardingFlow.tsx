@@ -4,6 +4,7 @@ import { ActivityIndicator, BackHandler, KeyboardAvoidingView, Platform, Pressab
 import type { AuthSession, AuthenticatedUserProfile } from "@uokay/contracts";
 import { LocalizedText as Text } from "./localization";
 import { OnboardingHeader } from "./OnboardingHeader";
+import { CallRecordingConsentControl } from "./CallRecordingConsentControl";
 import { DateOfBirthField } from "./DateOfBirthField";
 import { isAdult } from "./age-eligibility";
 import { getAdultDateLimit } from "./date-only";
@@ -258,6 +259,7 @@ export function OnboardingFlow({ session, initialProfile, onComplete, onBack, on
           <PreferenceSwitch title="Audio calls" detail="Let people reach you by voice" icon="call-outline" color={colors.secondary} value={audioEnabled} onChange={(value) => { setAudioEnabled(value); setError(""); }} />
           <View style={styles.separator} />
           <PreferenceSwitch title="Video calls" detail="Let people reach you by video" icon="videocam-outline" color={colors.primary} value={videoEnabled} onChange={(value) => { setVideoEnabled(value); setError(""); }} />
+          <CallRecordingConsentControl session={session} context="onboarding" />
         </> : null}
       </View>
       <Text style={styles.footer}>Your profile and preferences are saved to your UOkay account.</Text>
