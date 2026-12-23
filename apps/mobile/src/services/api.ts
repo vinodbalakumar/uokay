@@ -66,6 +66,7 @@ import { resolveApiOrigins } from "../api-origin";
 import { releaseNotesPath, type ReleaseNote, type ReleaseNotePlatform } from "../release-notes";
 import { buildRecommendedPageQuery, buildRecommendedQuery, type RecommendedFilters } from "../discovery-filters";
 import { buildRoomFilterQuery } from "../room-filters";
+import { buildNearbyDiscoveryPath, type NearbyDiscoveryResponse } from "../nearby-discovery";
 import { createSessionGeneration, createSingleFlight, handleRefreshFailure } from "../session-generation";
 import { fetchWithSessionRefresh } from "../session-http";
 import { afterSessionSwitchProtocol, SessionSwitchCapabilityUnavailableError, SessionSwitchUnsupportedError, type SessionSwitchCapabilities } from "../session-switch-compat";
@@ -555,6 +556,10 @@ export function unfollowCreator(session: AuthSession, creatorId: string) {
 
 export function getRecommended(session: AuthSession, filters: RecommendedFilters = {}, limit = 25, offset = 0) {
   return request<UserProfile[]>(`${API_ROUTES.discovery}${buildRecommendedPageQuery(filters, limit, offset)}`, {}, accessToken(session));
+}
+
+export function getNearbyDiscovery(session: AuthSession, filters: RecommendedFilters = {}, limit = 25, offset = 0) {
+  return request<NearbyDiscoveryResponse>(buildNearbyDiscoveryPath(filters, limit, offset), {}, accessToken(session));
 }
 
 export function getOfflineRecommended(session: AuthSession, filters: RecommendedFilters = {}, limit = 25, offset = 0) {

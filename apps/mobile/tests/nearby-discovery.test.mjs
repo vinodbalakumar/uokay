@@ -1,0 +1,37 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+import { buildNearbyDiscoveryPath, NEARBY_DISCOVERY_PATH } from "../src/nearby-discovery.ts";
+
+const screen = readFileSync(new URL("../src/NearbyFriendsScreen.tsx", import.meta.url), "utf8");
+const service = readFileSync(new URL("../src/services/api.ts", import.meta.url), "utf8");
+
+test("nearby requests use the authenticated versioned route and bounded discovery filters", () => {
+  assert.equal(NEARBY_DISCOVERY_PATH, "/api/v1/discovery/nearby");
+  assert.equal(buildNearbyDiscoveryPath({ languages: ["English", "தமிழ்"], topics: ["music & dance"] }, 99, 999), "?languages=English&languages=%E0%AE%A4%E0%AE%AE%E0%AE%BF%E0%AE%B4%E0%AF%8D&topics=music%20%26%20dance&limit=25&offset=475".replace(/^/, "/api/v1/discovery/nearby"));
+  assert.match(service, /getNearbyDiscovery\(session: AuthSession/);
+  assert.match(service, /request<NearbyDiscoveryResponse>\(buildNearbyDiscoveryPath/);
+});
+
+test("Nearby screen displays coarse scope only and keeps language fallback separate", () => {
+  for (const id of ["nearby-friends-screen", "nearby-avatar-row", "nearby-language-fallback", "nearby-no-matches", "nearby-location-sharing-disabled", "nearby-location-unavailable"]) {
+    assert.ok(screen.includes(id), `${id} is exposed for native QA`);
+  }
+  assert.match(screen, /function scopeText\(scope: "CITY" \| "STATE"\)/);
+  assert.match(screen, /Shown separately from nearby matches/);
+  assert.doesNotMatch(screen, /profile\.locationCity|profile\.locationState|distanceIn|distanceKm/);
+});
+
+test("Nearby and future Moments sections use compact native tabs; Moments stays disabled until real feed is ready", () => {
+  assert.match(screen, /testID="uokay-nearby-section"/);
+  assert.match(screen, /testID="uokay-moments-section"/);
+  assert.match(screen, /accessibilityState=\{\{ selected: false, disabled: true \}\} disabled/);
+  assert.match(screen, /sectionTab: \{ flex: 1, minHeight: sizes\.touchTarget/);
+  assert.match(screen, /modeButton: \{ width: sizes\.touchTarget, minHeight: sizes\.touchTarget/);
+});
+
+test("location states point to profile settings without requesting location from the screen", () => {
+  assert.match(screen, /onLocationSettings: \(\) => void/);
+  assert.match(screen, /testID="nearby-open-location-settings"/);
+  assert.doesNotMatch(screen, /requestForegroundPermissionsAsync|requestPermissionsAsync|Location\.get/);
+});
