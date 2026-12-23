@@ -4,7 +4,7 @@ import { CurrentUser, type UserClaims } from "./current-user.decorator.js";
 import { UserAuthGuard } from "./user-auth.guard.js";
 import { data } from "./http.js";
 import { WalletService } from "./wallet.service.js";
-import { SendRoomGiftDto } from "./wallet.dto.js";
+import { QaCoinPurchaseDto, SendRoomGiftDto } from "./wallet.dto.js";
 
 @Controller("wallet")
 @UseGuards(UserAuthGuard)
@@ -14,6 +14,12 @@ export class WalletController {
   @Get()
   async getWallet(@CurrentUser() user: UserClaims): Promise<{ data: DemoWalletView }> {
     return data(await this.wallet.wallet(user.sub));
+  }
+
+  @Post("qa-purchase")
+  @HttpCode(HttpStatus.OK)
+  async simulateQaPurchase(@CurrentUser() user: UserClaims, @Body() body: QaCoinPurchaseDto): Promise<{ data: DemoWalletView }> {
+    return data(await this.wallet.simulateQaPurchase(user.sub, body.packageId, body.idempotencyKey));
   }
 
   @Post("demo-grant")

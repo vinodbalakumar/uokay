@@ -3,6 +3,7 @@ import type { PaginatedResponse, SpinClaimHistoryItem, SpinClaimSource, SpinRewa
 import { Prisma } from "@prisma/client";
 import { randomInt } from "node:crypto";
 import { configuration } from "./config.js";
+import { eligibleQaDemoAccount } from "./qa-demo-eligibility.js";
 import { PrismaService } from "./prisma.service.js";
 import { AD_ATTEMPT_MS, AD_VIEW_LIMIT, AD_WINDOW_MS, ADMOB_TEST_UNITS, hasQaAdPlayback, sameAdUnit, type AdMobVerifiedReceipt, type RewardedAdPlatform } from "./spin-admob-ssv.js";
 
@@ -30,6 +31,7 @@ export class SpinService {
     return this.prisma.$transaction(async (tx) => {
       await this.lockUser(tx, userId);
       await this.assertActiveUser(tx, userId);
+      if (!await this.isQaAdAccount(tx, userId)) throw unavailableAd();
       const config = await this.getConfig(tx);
       if (!config || !isUsableConfig(config)) throw unavailableAd();
       const now = new Date();
@@ -72,6 +74,7 @@ export class SpinService {
       if (!initial) throw expiredAd();
       await this.lockUser(tx, initial.userId);
       await this.assertActiveUser(tx, initial.userId);
+      if (!await this.isQaAdAccount(tx, initial.userId)) throw unavailableAd();
       const attempt = await tx.spinAdGrant.findUnique({ where: { id: initial.id } });
       if (!attempt?.adUnit || !sameAdUnit(attempt.adUnit, receipt.adUnit)) throw expiredAd();
       // Re-delivery is an idempotent 200. Different events cannot verify the same attempt.
@@ -184,6 +187,11 @@ export class SpinService {
     return row?.expires_at_ms == null ? null : { grantedAtMs: Number(row.granted_at_ms), expiresAtMs: Number(row.expires_at_ms) };
   }
 
+  private async isQaAdAccount(tx: Prisma.TransactionClient, userId: string): Promise<boolean> {
+    if (!hasQaAdPlayback()) return false;
+    return eligibleQaDemoAccount(await tx.user.findUnique({ where: { id: userId }, select: { phoneE164: true, qaTestAccount: true, status: true, acceptedTermsAt: true, acceptedPrivacyAt: true } }));
+  }
+
   private async adStatus(tx: Prisma.TransactionClient, userId: string, now: Date): Promise<SpinRewardedAdStatus> {
     const windowStart = new Date(now.getTime() - AD_WINDOW_MS);
     const rows = await tx.$queryRaw<Array<{ completed: bigint; spins: bigint; oldest_ms: bigint | null }>>(Prisma.sql`
@@ -195,7 +203,7 @@ export class SpinService {
     `);
     const completed = Number(rows[0]?.completed ?? 0);
     return {
-      available: hasQaAdPlayback(),
+      available: await this.isQaAdAccount(tx, userId),
       dailyLimit: AD_VIEW_LIMIT,
       viewsRemaining: Math.max(0, AD_VIEW_LIMIT - completed),
       spinsAvailable: Number(rows[0]?.spins ?? 0),

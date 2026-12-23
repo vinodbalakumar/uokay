@@ -425,6 +425,12 @@ export interface WalletLedgerItem {
   createdAt: string;
 }
 
+export interface QaCoinPackage {
+  id: string;
+  credits: number;
+  currency: "USD";
+  simulatedPriceCents: number;
+}
 export interface DemoWalletView {
   balance: number;
   unit: "DEMO_UCOINS";
@@ -433,6 +439,7 @@ export interface DemoWalletView {
   purchasable: false;
   redeemable: false;
   grantAvailable: boolean;
+  qaCoinPackages?: QaCoinPackage[];
   entries: WalletLedgerItem[];
 }
 
@@ -770,6 +777,7 @@ export const API_ROUTES = {
   adminSpinConfig: `${API_BASE_PATH}/admin/spin/config`,
   adminSpinClaims: `${API_BASE_PATH}/admin/spin/claims`,
   wallet: `${API_BASE_PATH}/wallet`,
+  walletQaPurchase: `${API_BASE_PATH}/wallet/qa-purchase`,
   walletDemoGrant: `${API_BASE_PATH}/wallet/demo-grant`,
   spin: `${API_BASE_PATH}/spin`,
   spinClaim: `${API_BASE_PATH}/spin/claim`,

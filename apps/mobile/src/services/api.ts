@@ -827,6 +827,10 @@ export function getDemoWallet(session: AuthSession) {
   return request<DemoWalletView>(API_ROUTES.wallet, {}, accessToken(session));
 }
 
+export function simulateQaCoinPurchase(session: AuthSession, packageId: string, idempotencyKey: string) {
+  return request<DemoWalletView>(API_ROUTES.walletQaPurchase, { method: "POST", body: JSON.stringify({ packageId, idempotencyKey }) }, accessToken(session));
+}
+
 export function grantDemoWalletCredits(session: AuthSession) {
   return request<DemoWalletView>(API_ROUTES.walletDemoGrant, { method: "POST" }, accessToken(session));
 }

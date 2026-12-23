@@ -11,7 +11,7 @@ export const AD_ATTEMPT_MS = 15 * 60 * 1000;
 const KEYS_URI = "https://www.gstatic.com/admob/reward/verifier-keys.json";
 const KEY_CACHE_MS = 60 * 60 * 1000;
 const MIN_REFRESH_MS = 60_000;
-export const hasQaAdPlayback = () => process.env.NODE_ENV !== "production"
+export const hasQaAdPlayback = () => process.env.NODE_ENV === "development"
   && process.env.SPIN_ADMOB_QA_ENABLED === "true";
 
 export interface AdMobVerifiedReceipt {

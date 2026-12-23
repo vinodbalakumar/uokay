@@ -31,7 +31,7 @@ function fixture() {
       }
       return [];
     },
-    user: { findFirst: async ({ where }: { where: { id: string } }) => [userId, other].includes(where.id) ? { id: where.id } : null },
+    user: { findFirst: async ({ where }: { where: { id: string } }) => [userId, other].includes(where.id) ? { id: where.id } : null, findUnique: async ({ where }: { where: { id: string } }) => where.id === userId ? { qaTestAccount: true, status: "ACTIVE", acceptedTermsAt: new Date(), acceptedPrivacyAt: new Date(), phoneE164: "+16786971680" } : null },
     spinRewardConfig: { findUnique: async () => ({ id: "default", enabled: true, cooldownHours: 24, configVersion: 1, rewards: [{ id: randomUUID(), credits: 5, weightBasisPoints: 10000, displayName: "5 Demo UCoins", color: "#EC008C", sortOrder: 0 }] }) },
     spinAdGrant: {
       count: async ({ where }: { where: { userId: string; grantedAt: { gte: Date } } }) => grants.filter(g => g.userId === where.userId && g.adUnit && g.grantedAt >= where.grantedAt.gte).length,
@@ -72,8 +72,9 @@ function signedReceipt(attemptId: string, eventId = randomUUID().replaceAll("-",
   return { attemptId, eventId, adUnit: ADMOB_TEST_UNITS.android, rewardedAt: new Date() };
 }
 const initial = process.env.SPIN_ADMOB_QA_ENABLED;
-beforeEach(() => { process.env.SPIN_ADMOB_QA_ENABLED = "true"; });
-afterEach(() => { if (initial === undefined) delete process.env.SPIN_ADMOB_QA_ENABLED; else process.env.SPIN_ADMOB_QA_ENABLED = initial; });
+const initialNodeEnv = process.env.NODE_ENV;
+beforeEach(() => { process.env.SPIN_ADMOB_QA_ENABLED = "true"; process.env.NODE_ENV = "development"; });
+afterEach(() => { if (initialNodeEnv === undefined) delete process.env.NODE_ENV; else process.env.NODE_ENV = initialNodeEnv; if (initial === undefined) delete process.env.SPIN_ADMOB_QA_ENABLED; else process.env.SPIN_ADMOB_QA_ENABLED = initial; });
 
 describe("server-verified rewarded ad spins", () => {
   it("requires enabled QA, cannot spend an unverified completion, and does not affect free cooldown", async () => {
@@ -81,6 +82,7 @@ describe("server-verified rewarded ad spins", () => {
     delete process.env.SPIN_ADMOB_QA_ENABLED;
     await expect(service.startRewardedAd(userId, "android", "ad-attempt-0000001")).rejects.toMatchObject({ response: { code: "SPIN_AD_UNAVAILABLE" } });
     process.env.SPIN_ADMOB_QA_ENABLED = "true";
+    await expect(service.startRewardedAd(other, "android", "ad-unauthorized-0001")).rejects.toMatchObject({ response: { code: "SPIN_AD_UNAVAILABLE" } });
     const session = await service.startRewardedAd(userId, "android", "ad-attempt-0000001");
     await expect(service.claim(userId, "ad-spin-000000001", "REWARDED_AD")).rejects.toMatchObject({ response: { code: "SPIN_AD_GRANT_UNAVAILABLE" } });
     expect(grants[0]?.verifiedAt).toBeNull();

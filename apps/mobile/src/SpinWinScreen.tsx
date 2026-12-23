@@ -1,13 +1,14 @@
 import { Ionicons } from "@expo/vector-icons";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { AccessibilityInfo, ActivityIndicator, Animated, Modal, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from "react-native";
-import type { SpinClaimReceipt, SpinClaimSource, SpinStatus } from "@uokay/contracts";
+import type { AuthSession, SpinClaimReceipt, SpinClaimSource, SpinStatus } from "@uokay/contracts";
 import { SPIN_ANIMATION_MS, SpinRewardWheel } from "./SpinRewardWheel";
 import { SpinGiftCoins } from "./SpinDecorations";
 import { LocalizedText as Text } from "./localization";
 import { SpinTopBar } from "./SpinTopBar";
 import { getSpinLayoutMetrics } from "./spin-layout";
 import { colors } from "./theme";
+import { playQaRewardedAd, qaAdPlaybackRemaining, qaAdsBuild } from "./spin-qa-ad";
 
 export type SpinStage = "intro" | "wheel" | "result";
 type Props = {
@@ -17,9 +18,10 @@ type Props = {
   onAnimationComplete: () => void; onBack: () => void; onHistory: () => void;
   onRules: () => void; onRetry: () => void;
   onWatchAd?: () => void; adPlaying?: boolean; adMessage?: string;
+  session?: AuthSession | null; onAddCoins?: () => void;
 };
 
-export function SpinWinScreen({ status, receipt, stage, loading, submitting, error, now, onStage, onSpin, onAnimationComplete, onBack, onHistory, onRules, onRetry, onWatchAd, adPlaying = false, adMessage }: Props) {
+export function SpinWinScreen({ status, receipt, stage, loading, submitting, error, now, onStage, onSpin, onAnimationComplete, onBack, onHistory, onRules, onRetry, onWatchAd: externalWatchAd, adPlaying: externalPlaying = false, adMessage: externalMessage, session, onAddCoins }: Props) {
   const { width, height, fontScale } = useWindowDimensions();
   const layout = getSpinLayoutMetrics(width, height, fontScale);
   const cooldown = status?.nextSpinAt ? countdown(status.nextSpinAt, now) : null;
@@ -27,7 +29,36 @@ export function SpinWinScreen({ status, receipt, stage, loading, submitting, err
   const configuredRewardIds = useMemo(() => visibleReceipt ? { id: visibleReceipt.id, rewardId: visibleReceipt.rewardId, credits: visibleReceipt.credits } : null, [visibleReceipt?.id, visibleReceipt?.rewardId, visibleReceipt?.credits]);
   const isRevealing = Boolean(receipt && stage === "wheel");
   const adSpins = status?.rewardedAd?.spinsAvailable ?? 0;
-  const adRemaining = status?.rewardedAd?.viewsRemaining ?? 0;
+  const [nativePlaying, setNativePlaying] = useState(false);
+  const [nativeMessage, setNativeMessage] = useState("");
+  const [testRemaining, setTestRemaining] = useState<number | null>(null);
+  const adLock = useRef(false);
+  const active = useRef(true);
+  useEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
+  useEffect(() => {
+    if (!session || !qaAdsBuild) return;
+    let mounted = true;
+    void qaAdPlaybackRemaining(session.user.id).then(count => { if (mounted) setTestRemaining(count); }).catch(() => { if (mounted) setTestRemaining(0); });
+    return () => { mounted = false; };
+  }, [session?.user.id]);
+  async function watchNativeAd() {
+    if (!session || adLock.current || !qaAdsBuild) return;
+    adLock.current = true; setNativePlaying(true); setNativeMessage("");
+    try {
+      const message = await playQaRewardedAd(session, () => { if (active.current) onRetry(); });
+      if (active.current) setNativeMessage(message);
+    } catch (cause) {
+      if (active.current) setNativeMessage(cause instanceof Error ? cause.message : "Test ad unavailable.");
+    } finally {
+      adLock.current = false;
+      const remaining = await qaAdPlaybackRemaining(session.user.id).catch(() => 0);
+      if (active.current) { setTestRemaining(remaining); setNativePlaying(false); onRetry(); }
+    }
+  }
+  const onWatchAd = externalWatchAd ?? (qaAdsBuild && session && testRemaining !== null ? () => void watchNativeAd() : undefined);
+  const adPlaying = externalPlaying || nativePlaying;
+  const adMessage = nativeMessage || externalMessage;
+  const adRemaining = Math.min(status?.rewardedAd?.viewsRemaining ?? 0, testRemaining ?? 10);
   const adsEnabled = Boolean(status?.rewardedAd?.available && onWatchAd);
   const canSpin = Boolean(status?.eligible || adSpins > 0);
   const source = status?.eligible ? "DAILY_FREE" : "REWARDED_AD";
@@ -69,12 +100,13 @@ export function SpinWinScreen({ status, receipt, stage, loading, submitting, err
       </Pressable>
       <View style={styles.adCard}>
         <View style={styles.adIcon}><Ionicons name="play-circle" size={30} color="#2775E6" /></View>
-        <View style={styles.adCopy}><Text style={styles.cardTitle}>Watch Ad &amp; Spin</Text><Text style={styles.cardDetail}>{adsEnabled ? `${adRemaining} of ${status.rewardedAd?.dailyLimit ?? 10} ad views remaining` : "Rewarded ads are unavailable · 10 verified views / 24h when enabled"}</Text></View>
+        <View style={styles.adCopy}><Text style={styles.cardTitle}>Watch Test Ad &amp; Spin</Text><Text style={styles.cardDetail}>{adsEnabled ? `${adRemaining} of ${status.rewardedAd?.dailyLimit ?? 10} QA test ads remaining` : "Rewarded ads are unavailable · 10 verified views / 24h when enabled"}</Text></View>
         <Pressable accessibilityRole="button" accessibilityState={{ disabled: !adsEnabled || busy || adRemaining <= 0 }} disabled={!adsEnabled || busy || adRemaining <= 0} onPress={onWatchAd} style={[styles.adButton, (!adsEnabled || busy || adRemaining <= 0) && styles.disabledAction]}>
           {adPlaying ? <ActivityIndicator color="#FFFFFF" /> : <Text style={styles.adButtonText}>{adsEnabled ? "Watch" : "Unavailable"}</Text>}
         </Pressable>
       </View>
       {adMessage ? <Text accessibilityLiveRegion="polite" style={styles.hint}>{adMessage}</Text> : null}
+      {onAddCoins ? <Pressable accessibilityRole="button" onPress={onAddCoins} style={styles.rulesCard}><Ionicons name="add-circle-outline" color={colors.primaryButton} size={23}/><View style={styles.adCopy}><Text style={styles.cardTitle}>Add UCoins</Text><Text style={styles.cardDetail}>View demo UCoin options (no actual payment).</Text></View><Ionicons name="chevron-forward" color={colors.primaryButton} size={20}/></Pressable> : null}
       <View style={styles.buyCard}><Ionicons name="wallet-outline" size={24} color="#A96C22"/><View style={styles.adCopy}><Text style={styles.cardTitle}>Buy Spins</Text><Text style={styles.cardDetail}>Spin packages are unavailable</Text></View><Ionicons name="lock-closed-outline" size={18} color={colors.textMuted}/></View>
       <Pressable accessibilityRole="button" onPress={onRules} style={styles.rulesCard}><Ionicons name="information-circle-outline" color={colors.primaryButton} size={23}/><View style={styles.adCopy}><Text style={styles.cardTitle}>Prizes &amp; Rules</Text><Text style={styles.cardDetail}>See reward chances, free spin timing and ad eligibility.</Text></View><Ionicons name="chevron-forward" color={colors.primaryButton} size={20}/></Pressable>
       <Text style={styles.disclosure}>DEMO UCOINS · NO CASH VALUE</Text>
@@ -117,7 +149,7 @@ function SpinResultModal({ receipt, balance, canSpin, adsEnabled, onNext, onClos
         <Text style={styles.resultCopy}>{won ? "Your reward is already added to your demo balance." : "You didn’t win this time. Your next free spin is coming soon."}</Text>
         {balance !== undefined ? <View style={styles.resultBalanceBox}><Ionicons name="checkmark-circle" size={19} color="#F9D98B"/><Text style={styles.resultBalance}>Updated balance · {balance.toLocaleString()} UCoins</Text></View> : null}
         <Pressable accessibilityRole="button" onPress={onNext} style={styles.modalPrimary}><Text style={styles.primaryActionText}>{canSpin ? "NEXT SPIN" : "BACK TO SPIN"}</Text></Pressable>
-        {adsEnabled ? <Pressable accessibilityRole="button" onPress={onWatchAd} style={styles.modalSecondary}><Text style={styles.modalSecondaryText}>Watch Ad &amp; Spin</Text></Pressable> : null}
+        {adsEnabled ? <Pressable accessibilityRole="button" onPress={onWatchAd} style={styles.modalSecondary}><Text style={styles.modalSecondaryText}>Watch Test Ad &amp; Spin</Text></Pressable> : null}
         <Pressable accessibilityRole="button" onPress={onHistory} style={styles.modalSecondary}><Text style={styles.modalSecondaryText}>Spin history</Text></Pressable>
         </ScrollView>
       </Animated.View>

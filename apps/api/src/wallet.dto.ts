@@ -9,3 +9,11 @@ export class SendRoomGiftDto {
   @IsString() @Length(8, 80) @Matches(/^[a-zA-Z0-9._:-]+$/)
   idempotencyKey!: string;
 }
+
+export class QaCoinPurchaseDto {
+  @IsString() @Length(2, 32) @Matches(/^[a-z0-9_-]+$/)
+  packageId!: string;
+
+  @IsString() @Length(8, 80) @Matches(/^[a-zA-Z0-9._:-]+$/)
+  idempotencyKey!: string;
+}

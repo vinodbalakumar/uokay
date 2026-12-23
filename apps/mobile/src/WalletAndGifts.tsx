@@ -1,15 +1,48 @@
 import { Ionicons } from "@expo/vector-icons";
-import type { AuthSession, DemoWalletView, RoomGift as RoomGiftView, RoomParticipant, VirtualGiftCatalogItem } from "@uokay/contracts";
+import type { AuthSession, DemoWalletView, QaCoinPackage, RoomGift as RoomGiftView, RoomParticipant, VirtualGiftCatalogItem } from "@uokay/contracts";
+import * as SecureStore from "expo-secure-store";
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { ActivityIndicator, ScrollView, StyleSheet, View } from "react-native";
+import { ActivityIndicator, Alert, ScrollView, StyleSheet, View } from "react-native";
 import { LocalizedPressable as Pressable, LocalizedText as Text } from "./localization";
-import { ApiRequestError, getDemoWallet, getRoomGiftCatalog, getRoomGifts, grantDemoWalletCredits, sendVirtualRoomGift } from "./services/api";
+import { ApiRequestError, getDemoWallet, getRoomGiftCatalog, getRoomGifts, grantDemoWalletCredits, sendVirtualRoomGift, simulateQaCoinPurchase } from "./services/api";
 import { colors } from "./theme";
 
 export function WalletPanel({ session }: { session: AuthSession }) {
   const [wallet, setWallet] = useState<DemoWalletView | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState("");
+  const purchaseLock = useRef(false);
+  const pendingPurchase = useRef<{ packageId: string; key: string } | null>(null);
+  async function buyTestPackage(item: QaCoinPackage) {
+    if (purchaseLock.current) return;
+    purchaseLock.current = true; setBusy(true); setError(""); setNotice("");
+    if (pendingPurchase.current && pendingPurchase.current.packageId !== item.id) {
+      purchaseLock.current = false; setBusy(false);
+      setError("Retry the previous test package before selecting another one."); return;
+    }
+    try {
+      const storageKey = "uokay.qa.coin.purchase." + session.user.id;
+      const saved = await SecureStore.getItemAsync(storageKey);
+      const persisted = saved ? JSON.parse(saved) as { packageId?: unknown; key?: unknown } : null;
+      if (persisted && (typeof persisted.packageId !== "string" || typeof persisted.key !== "string")) throw new Error("Invalid pending test purchase.");
+      if (persisted?.packageId && persisted.packageId !== item.id) throw new Error("Retry the previous test package first.");
+      const pending = pendingPurchase.current ?? { packageId: item.id, key: typeof persisted?.key === "string" ? persisted.key : makeIdempotencyKey() };
+      pendingPurchase.current = pending;
+      await SecureStore.setItemAsync(storageKey, JSON.stringify(pending));
+      setWallet(await simulateQaCoinPurchase(session, item.id, pending.key));
+      await SecureStore.deleteItemAsync(storageKey);
+      pendingPurchase.current = null;
+      setNotice("Demo credits added. No money was charged.");
+    } catch (cause) {
+      if (cause instanceof ApiRequestError && ["QA_PACKAGE_UNKNOWN", "QA_PURCHASE_DISABLED", "QA_PURCHASE_LIMIT"].includes(cause.code)) {
+        await SecureStore.deleteItemAsync("uokay.qa.coin.purchase." + session.user.id).catch(() => undefined);
+        pendingPurchase.current = null;
+      }
+      setError(cause instanceof Error ? cause.message : "Could not confirm the simulated test purchase. Retry the same package.");
+    }
+    finally { purchaseLock.current = false; setBusy(false); }
+  }
 
   const refresh = useCallback(async () => {
     try { setWallet(await getDemoWallet(session)); setError(""); }
@@ -29,6 +62,12 @@ export function WalletPanel({ session }: { session: AuthSession }) {
     <View style={styles.header}><View style={styles.icon}><Ionicons name="wallet-outline" size={20} color={colors.primaryButton} /></View><View style={{ flex: 1 }}><Text style={styles.title}>Demo wallet</Text><Text style={styles.caption}>SIMULATED UCOINS · NO CASH VALUE</Text></View><Text style={styles.balance}>{wallet?.balance ?? "—"}</Text></View>
     <Text style={styles.note}>Demo UCoins are not money. They cannot be purchased, redeemed, or paid out.</Text>
     {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
+    {notice ? <Text accessibilityLiveRegion="polite" style={styles.note}>{notice}</Text> : null}
+    {wallet?.qaCoinPackages?.length ? <View style={styles.entries}>
+      <Text style={styles.title}>Add UCoins (QA test only)</Text>
+      <Text style={styles.note}>Example USD test prices only. No payment details or actual charges. Up to three test packages per 24 hours.</Text>
+      {wallet.qaCoinPackages.map(item => <View key={item.id} style={styles.entry}><Text style={styles.entryLabel}>{item.credits} demo UCoins</Text><Button label={"TEST $" + (item.simulatedPriceCents / 100).toFixed(2)} icon="add-circle-outline" disabled={busy} loading={busy} onPress={() => Alert.alert("Simulate test purchase", "Add " + item.credits + " demo UCoins? No money will be charged.", [{ text: "Cancel", style: "cancel" }, { text: "Simulate", onPress: () => void buyTestPackage(item) }])} /></View>)}
+    </View> : null}
     {wallet?.grantAvailable ? <Button label="Claim 100 demo UCoins" icon="sparkles-outline" disabled={busy} onPress={() => void claim()} loading={busy} /> : null}
     {wallet && wallet.entries.length > 0 ? <View style={styles.entries}>{wallet.entries.slice(0, 5).map((entry) => <View key={entry.id} style={styles.entry}><Text style={styles.entryLabel}>{entry.reason.replaceAll("_", " ").toLowerCase()}</Text><Text style={[styles.entryValue, entry.direction === "DEBIT" && styles.debit]}>{entry.direction === "CREDIT" ? "+" : "−"}{entry.credits}</Text></View>)}</View> : null}
   </View>;

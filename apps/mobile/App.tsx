@@ -1719,6 +1719,8 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
   /> : welcome;
 
   const spinPage = <SpinWinScreen
+    session={session}
+    onAddCoins={openWallet}
     status={spinStatus}
     receipt={spinReceipt}
     stage={spinStage}
