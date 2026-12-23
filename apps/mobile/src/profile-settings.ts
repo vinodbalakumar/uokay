@@ -23,10 +23,12 @@ export function hasRequiredSelection(selected: readonly string[], minimum = 1): 
 }
 
 /** Authenticated-owner-only locality; public locationName intentionally hides sharing-off data. */
-export function formatPrivateDetectedLocation(profile: { autoLocationEnabled: boolean; locationSource: "IP_GEOLOCATION" | "MANUAL" | null; locationCity: string | null; locationCountry: string | null }): string | null {
-  if (!profile.autoLocationEnabled || profile.locationSource !== "IP_GEOLOCATION") return null;
-  const parts = [profile.locationCity, profile.locationCountry].map(part => part?.trim()).filter((part): part is string => Boolean(part));
-  return [...new Map(parts.map(part => [part.toLocaleLowerCase(), part])).values()].join(", ") || null;
+export function formatPrivateDetectedLocation(profile: { autoLocationEnabled: boolean; locationSource: "IP_GEOLOCATION" | "DEVICE_GPS" | "DEVICE_REGION" | "MANUAL" | null; locationCity: string | null; locationState?: string | null; locationCountry: string | null }): string | null {
+  if (!profile.autoLocationEnabled || !profile.locationSource || profile.locationSource === "MANUAL") return null;
+  const parts = (profile.locationSource === "DEVICE_REGION" ? [profile.locationCountry] : [profile.locationCity, profile.locationState, profile.locationCountry])
+    .map(part => part?.trim()).filter((part): part is string => Boolean(part));
+  const label = [...new Map(parts.map(part => [part.toLocaleLowerCase(), part])).values()].join(", ");
+  return label ? profile.locationSource === "DEVICE_REGION" ? "Estimated country (device region): " + label : label : null;
 }
 
 /** Resolve a best-effort lookup after the server confirms the opt-in was saved. */

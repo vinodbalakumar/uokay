@@ -44,6 +44,8 @@ enum PresencePreference {
 enum LocationSource {
   MANUAL
   IP_GEOLOCATION
+  DEVICE_GPS
+  DEVICE_REGION
 }
 
 enum DiscoveryPreference {

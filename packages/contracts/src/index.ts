@@ -81,6 +81,15 @@ export interface SessionSwitchRequired {
 
 export type OtpVerifyResult = AuthSession | SessionSwitchRequired;
 
+export type LocationSource = "MANUAL" | "IP_GEOLOCATION" | "DEVICE_GPS" | "DEVICE_REGION";
+/** Approximate device assertion only: no coordinates, raw address, IP, timezone, or locale. */
+export interface DeviceLocationEstimate {
+  source: "DEVICE_GPS" | "DEVICE_REGION";
+  city?: string | null;
+  state?: string | null;
+  countryCode: string;
+}
+
 /** Private fields returned only to the signed-in account, never to discovery. */
 export interface AuthenticatedUserProfile extends UserProfile {
   presencePreference: PresencePreference;
@@ -98,7 +107,7 @@ export interface AuthenticatedUserProfile extends UserProfile {
   locationState: string | null;
   locationCountry: string | null;
   locationCountryCode: string | null;
-  locationSource: "MANUAL" | "IP_GEOLOCATION" | null;
+  locationSource: LocationSource | null;
   locationIsApproximate: boolean | null;
   locationDetectedAt: string | null;
   locationUpdatedAt: string | null;
@@ -156,7 +165,7 @@ export interface UserDataExport {
     locationState: string | null;
     locationCountry: string | null;
     locationCountryCode: string | null;
-    locationSource: "MANUAL" | "IP_GEOLOCATION" | null;
+    locationSource: LocationSource | null;
     locationIsApproximate: boolean | null;
     locationDetectedAt: string | null;
     locationUpdatedAt: string | null;
@@ -689,6 +698,7 @@ export const API_ROUTES = {
   logout: `${API_BASE_PATH}/auth/logout`,
   me: `${API_BASE_PATH}/me`,
   profileLocationRefresh: `${API_BASE_PATH}/profile/me/location/refresh`,
+  profileLocationDetected: `${API_BASE_PATH}/profile/me/location/detected`,
   meExport: `${API_BASE_PATH}/me/export`,
   meAccount: `${API_BASE_PATH}/me/account`,
   creatorApplication: `${API_BASE_PATH}/creators/application`,

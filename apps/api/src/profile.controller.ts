@@ -1,7 +1,7 @@
 import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Patch, Post, Put, Req, UseGuards } from "@nestjs/common";
 import type { Request } from "express";
 import { CurrentUser, type UserClaims } from "./current-user.decorator.js";
-import { SelectedCatalogueIdsDto, UpdateProfileDto, ProfilePreferencesDto } from "./dto.js";
+import { SelectedCatalogueIdsDto, UpdateProfileDto, ProfilePreferencesDto, DeviceLocationEstimateDto } from "./dto.js";
 import { data } from "./http.js";
 import { ProfileService } from "./profile.service.js";
 import { UserAuthGuard } from "./user-auth.guard.js";
@@ -23,6 +23,12 @@ export class ProfileController {
   @Post("profile/me/location/refresh")
   async refreshLocation(@CurrentUser() user: UserClaims, @Req() request: Request) {
     await this.geolocation.refreshForUser(user.sub, this.resolveClientIp(request));
+    return data(await this.profiles.get(user.sub));
+  }
+
+  @Post("profile/me/location/detected")
+  async saveDetectedLocation(@CurrentUser() user: UserClaims, @Body() body: DeviceLocationEstimateDto) {
+    await this.profiles.saveDeviceLocation(user.sub, body);
     return data(await this.profiles.get(user.sub));
   }
 

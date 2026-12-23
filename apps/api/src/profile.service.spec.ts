@@ -32,9 +32,13 @@ function harness({ gender = null, avatarUrl = null, defaultAvatarId = null, avat
     presencePreferenceExpiresAt: null as Date | null,
     defaultAvatarId,
     locationName: null as string | null,
-    locationSource: null as "MANUAL" | "IP_GEOLOCATION" | null,
+    locationSource: null as "MANUAL" | "IP_GEOLOCATION" | "DEVICE_GPS" | "DEVICE_REGION" | null,
     locationCity: null as string | null,
+    locationState: null as string | null,
     locationCountry: null as string | null,
+    locationCountryCode: null as string | null,
+    locationIsApproximate: null as boolean | null,
+    locationUpdatedAt: null as Date | null,
     autoLocationEnabled: false,
     showLocation: false,
     status: "ACTIVE" as const,
@@ -53,8 +57,11 @@ function harness({ gender = null, avatarUrl = null, defaultAvatarId = null, avat
         Object.assign(account, data);
         return { ...account, defaultAvatar: matchingAvatar() };
       }),
-      updateMany: jest.fn(async ({ where, data }: { where: { id: string; gender: typeof account.gender; defaultAvatarId: string | null }; data: Record<string, unknown> }) => {
-        if (where.id !== account.id || where.gender !== account.gender || where.defaultAvatarId !== account.defaultAvatarId) return { count: 0 };
+      updateMany: jest.fn(async ({ where, data }: { where: { id: string; gender?: typeof account.gender; defaultAvatarId?: string | null; autoLocationEnabled?: boolean; locationUpdatedAt?: Date | null }; data: Record<string, unknown> }) => {
+        if (where.id !== account.id || (Object.hasOwn(where, "gender") && where.gender !== account.gender) ||
+          (Object.hasOwn(where, "defaultAvatarId") && where.defaultAvatarId !== account.defaultAvatarId) ||
+          (Object.hasOwn(where, "autoLocationEnabled") && where.autoLocationEnabled !== account.autoLocationEnabled) ||
+          (Object.hasOwn(where, "locationUpdatedAt") && where.locationUpdatedAt?.getTime() !== account.locationUpdatedAt?.getTime())) return { count: 0 };
         Object.assign(account, data);
         return { count: 1 };
       }),
@@ -230,7 +237,7 @@ describe("ProfileService paired location preference updates", () => {
     const { service, account } = harness();
     Object.assign(account, { autoLocationEnabled: true, showLocation: true, locationSource: "IP_GEOLOCATION", locationCity: "Old detected", locationCountry: "Old country" });
     const profile = await service.update("user-1", { autoLocationEnabled: false, manualLocationName: "New manual city" });
-    expect(profile).toMatchObject({ autoLocationEnabled: false, locationSource: "MANUAL", manualLocationName: "New manual city", locationName: "New manual city", showLocation: true });
+    expect(profile).toMatchObject({ autoLocationEnabled: false, locationSource: "IP_GEOLOCATION", manualLocationName: "New manual city", locationName: "New manual city", showLocation: true });
     expect(account.locationCity).toBe("Old detected");
   });
 
@@ -238,7 +245,37 @@ describe("ProfileService paired location preference updates", () => {
     const { service, account } = harness();
     Object.assign(account, { autoLocationEnabled: true, showLocation: true, locationSource: "IP_GEOLOCATION", locationCity: "Old detected", locationCountry: "Old country" });
     const profile = await service.update("user-1", { autoLocationEnabled: false });
-    expect(profile).toMatchObject({ autoLocationEnabled: false, locationSource: null, locationName: null, showLocation: true });
+    expect(profile).toMatchObject({ autoLocationEnabled: false, locationSource: "IP_GEOLOCATION", locationName: null, showLocation: true });
     expect(account.locationCity).toBe("Old detected");
+  });
+});
+
+describe("consented device location fallback writes", () => {
+  it("stores only place fields for an existing opted-in account, never manual or sharing fields", async () => {
+    const { service, account, tx } = harness();
+    account.locationName = "Owner-selected manual city";
+    await service.saveDeviceLocation(account.id, { source: "DEVICE_GPS", city: "Phoenix", state: "Arizona", countryCode: "US" });
+    expect(tx.user.updateMany).not.toHaveBeenCalled();
+    account.autoLocationEnabled = true;
+    await service.saveDeviceLocation(account.id, { source: "DEVICE_GPS", city: "Phoenix", state: "Arizona", countryCode: "US" });
+    expect(account).toMatchObject({ locationName: "Owner-selected manual city", showLocation: false, locationCity: "Phoenix", locationState: "Arizona", locationCountryCode: "US", locationSource: "DEVICE_GPS" });
+    const data = tx.user.updateMany.mock.calls[0]?.[0].data;
+    expect(data).not.toHaveProperty("locationName");
+    expect(data).not.toHaveProperty("showLocation");
+    expect(data).not.toHaveProperty("latitude");
+    expect(data).not.toHaveProperty("longitude");
+    await service.saveDeviceLocation(account.id, { source: "DEVICE_REGION", countryCode: "IN" });
+    expect(tx.user.updateMany).toHaveBeenCalledTimes(1);
+    expect(account.locationCity).toBe("Phoenix");
+    account.autoLocationEnabled = false;
+    await service.saveDeviceLocation(account.id, { source: "DEVICE_GPS", city: "Another city", countryCode: "IN" });
+    expect(tx.user.updateMany).toHaveBeenCalledTimes(1);
+  });
+
+  it("rejects invalid country, extra coordinate fields, and locale-derived fake city", async () => {
+    const { service } = harness();
+    await expect(service.saveDeviceLocation("user-1", { source: "DEVICE_REGION", countryCode: "ZZ" })).rejects.toThrow();
+    await expect(service.saveDeviceLocation("user-1", { source: "DEVICE_REGION", city: "Fake", countryCode: "US" })).rejects.toThrow();
+    await expect(service.saveDeviceLocation("user-1", { source: "DEVICE_GPS", countryCode: "US", latitude: 1 } as never)).rejects.toThrow();
   });
 });

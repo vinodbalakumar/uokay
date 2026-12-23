@@ -27,7 +27,7 @@
       [
         "expo-location",
         {
-          "locationWhenInUsePermission": "Use your location once to look up a city or region you choose to share. UOkay saves the place name only, not your coordinates."
+          "locationWhenInUsePermission": "Allow approximate location while using UOkay to look up a city, region or country when you opt in. UOkay saves place names, not coordinates. Sharing is a separate choice."
         }
       ],
       "@livekit/react-native-expo-plugin",

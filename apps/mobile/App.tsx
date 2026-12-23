@@ -62,6 +62,7 @@ import { needsProfileOnboarding } from "./src/onboarding";
 import { scheduleSplashCompletion } from "./src/splash-layout";
 import { parseMobileNumber } from "./src/phone-input";
 import { sessionSwitchPrompt } from "./src/session-switch-copy";
+import { refreshForegroundApproximateLocation } from "./src/device-location";
 
 void SplashScreen.preventAutoHideAsync().catch(() => undefined);
 
@@ -375,6 +376,7 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
   const [favouriteUpdatingId, setFavouriteUpdatingId] = useState<string | null>(null);
   const sessionRef = useRef(session);
   sessionRef.current = session;
+  const locationAttemptRef = useRef<{ accountId: string; attemptedAt: number } | null>(null);
   const [pending, setPending] = useState<PendingAuth | null>(null);
   const [qaCredentialMode, setQaCredentialMode] = useState(false);
   const [phone, setPhone] = useState("");
@@ -529,6 +531,45 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
     });
     return () => subscription.remove();
   }, [session, reconcileCurrentCall]);
+  useEffect(() => {
+    const run = () => {
+      const target = sessionRef.current;
+      if (!target) { locationAttemptRef.current = null; return; }
+      if (!target.user.autoLocationEnabled || !target.user.onboardingCompleted) {
+        locationAttemptRef.current = null;
+        return;
+      }
+      if (AppState.currentState !== "active") return;
+      const last = locationAttemptRef.current;
+      if (last?.accountId === target.user.id && Date.now() - last.attemptedAt < 5 * 60 * 1000) return;
+      locationAttemptRef.current = { accountId: target.user.id, attemptedAt: Date.now() };
+      void refreshForegroundApproximateLocation(target, target.user).then(profile => {
+        setSession(current => {
+          if (!current || current.user.id !== target.user.id || !current.user.autoLocationEnabled) return current;
+          const previous = current.user;
+          // Do not apply a late result over a newer edit, privacy toggle or account switch.
+          if (previous.manualLocationName !== target.user.manualLocationName || previous.showLocation !== target.user.showLocation) return current;
+          if (previous.locationUpdatedAt && (!profile.locationUpdatedAt || Date.parse(previous.locationUpdatedAt) > Date.parse(profile.locationUpdatedAt))) return current;
+          if (profile.locationDetectedAt === previous.locationDetectedAt && profile.locationName === previous.locationName) return current;
+          return { ...current, user: {
+            ...previous,
+            locationName: profile.locationName,
+            locationCity: profile.locationCity,
+            locationState: profile.locationState,
+            locationCountry: profile.locationCountry,
+            locationCountryCode: profile.locationCountryCode,
+            locationSource: profile.locationSource,
+            locationIsApproximate: profile.locationIsApproximate,
+            locationDetectedAt: profile.locationDetectedAt,
+            locationUpdatedAt: profile.locationUpdatedAt,
+          } };
+        });
+      }).catch(() => undefined);
+    };
+    run();
+    const subscription = AppState.addEventListener("change", state => { if (state === "active") run(); });
+    return () => subscription.remove();
+  }, [session?.user.id, session?.user.autoLocationEnabled, session?.user.onboardingCompleted]);
   const isIncomingRinging = appIsForeground && callDirection === "INCOMING" && call?.status === "RINGING";
   useEffect(() => {
     let wasBackgrounded = AppState.currentState !== "active";
@@ -1575,7 +1616,7 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
       </View>
     </View>
     <Pressable accessibilityRole="button" accessibilityLabel="Open Spin and Win" onPress={() => { setSpinStage("intro"); setScreen("spin"); }} style={s.spinBanner}><MiniSpinWheel /><View style={s.spinBannerCopy}><Text style={s.spinBannerTitle}>Spin &amp; Win</Text><Text numberOfLines={1} style={s.small}>{spinBannerSubtitle}</Text></View>{width >= 350 ? <MiniRewardArt compact={width < 390} /> : null}<View style={[s.spinBannerActionButton, homeSpinStyles.actionButton]}><Text style={s.spinBannerAction}>{spinBannerActionLabel}</Text></View></Pressable>
-    {session && !session.user.autoLocationEnabled && !session.user.manualLocationName ? <Pressable accessibilityRole="button" accessibilityLabel="Optional location preferences" onPress={() => openProfileRoute("location")} style={s.homeEmpty}><Ionicons name="location-outline" size={19} color={colors.primaryButton} /><View style={{ flex: 1, minWidth: 0 }}><Text style={s.profileName}>Set your location (optional)</Text><Text style={s.small}>Choose approximate city/country and whether to show it.</Text></View><Ionicons name="chevron-forward" size={18} color={colors.primaryButton} /></Pressable> : null}
+    {session && !session.user.autoLocationEnabled && !session.user.manualLocationName ? <Pressable accessibilityRole="button" accessibilityLabel="Optional location preferences" onPress={() => openProfileRoute("location")} style={s.homeEmpty}><Ionicons name="location-outline" size={19} color={colors.primaryButton} /><View style={{ flex: 1, minWidth: 0 }}><Text style={s.profileName}>Set your location (optional)</Text><Text style={s.small}>Choose an approximate location and whether to show it.</Text></View><Ionicons name="chevron-forward" size={18} color={colors.primaryButton} /></Pressable> : null}
     {returnableCall ? <Pressable accessibilityRole="button" onPress={() => { if (session) void reconcileCurrentCall(session, true); }} style={homeCallStyles.returnCall}><Ionicons name="call-outline" size={17} color={colors.white} /><Text style={homeCallStyles.returnCallText}>{callRecoveryLoading ? "Checking your call…" : "Return to Call"}</Text><Ionicons name="chevron-forward" size={17} color={colors.white} /></Pressable> : callRecoveryError ? <Pressable accessibilityRole="button" onPress={() => { if (session) void reconcileCurrentCall(session); }} style={homeCallStyles.callRecovery}><Ionicons name="refresh-outline" size={16} color={colors.secondary} /><Text style={s.small}>Could not verify your call. Tap to retry.</Text></Pressable> : null}
     <View style={s.sectionHeading}><View><Text style={s.sectionTitle}>UOkay Connect</Text><Text style={s.small}>{homeLanguageContext}</Text></View><Pressable accessibilityRole="button" disabled={busy} onPress={selectRandomCallType} style={[s.randomButton, busy && s.disabled]}><Ionicons name="shuffle-outline" size={15} color={colors.primary} /><Text style={s.randomButtonLabel}>Random</Text></Pressable></View>
     {profilesLoading && homeProfiles.length === 0 ? <Loading label="Finding people to connect with…" /> : null}

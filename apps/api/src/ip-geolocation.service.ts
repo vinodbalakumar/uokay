@@ -6,6 +6,7 @@ import { open, type CityResponse, type Reader } from "maxmind";
 import { PrismaService } from "./prisma.service.js";
 import { configuration } from "./config.js";
 import { isPublicIp } from "./trusted-client-ip.js";
+import { canReplaceDetectedLocation } from "./location-detection.js";
 
 type LocationResult = {
   city: string | null;
@@ -107,9 +108,13 @@ export class IpGeolocationService implements OnModuleInit {
           locationState: true,
           locationCountry: true,
           locationCountryCode: true,
+          locationIsApproximate: true,
         },
       });
-      if (!existing?.autoLocationEnabled) return;
+      if (!existing?.autoLocationEnabled || !canReplaceDetectedLocation(existing, {
+        locationCity: result.city, locationState: result.state, locationCountry: result.country,
+        locationCountryCode: result.countryCode, locationSource: "IP_GEOLOCATION", locationIsApproximate: true,
+      })) return;
 
       const changed = existing.locationCity !== result.city
         || existing.locationState !== result.state

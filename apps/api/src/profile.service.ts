@@ -1,5 +1,5 @@
 import { BadRequestException, Injectable, NotFoundException, Optional } from "@nestjs/common";
-import type { AuthenticatedUserProfile } from "@uokay/contracts";
+import type { AuthenticatedUserProfile, DeviceLocationEstimate } from "@uokay/contracts";
 import { PrismaService } from "./prisma.service.js";
 import { toAuthenticatedUserProfile } from "./users.js";
 import { ensureDefaultAvatarAssignment } from "./avatar-assignment.js";
@@ -8,6 +8,7 @@ import { IpGeolocationService } from "./ip-geolocation.service.js";
 import { NotificationsService } from "./notifications.service.js";
 import { offlineTransitionKey } from "./presence-transition.js";
 import { withUtcLocationTimestamps } from "./location-timestamps.js";
+import { automaticLocationSource, canReplaceDetectedLocation, normalizeDeviceLocation } from "./location-detection.js";
 
 @Injectable()
 export class ProfileService {
@@ -54,6 +55,30 @@ export class ProfileService {
     return withV2Fields(toAuthenticatedUserProfile(await withUtcLocationTimestamps(this.prisma, user)), user);
   }
 
+  async saveDeviceLocation(userId: string, input: DeviceLocationEstimate): Promise<void> {
+    const candidate = normalizeDeviceLocation(input);
+    if (!candidate) throw new BadRequestException({ code: "LOCATION_ESTIMATE_INVALID", message: "Choose a valid approximate location." });
+    await this.prisma.$transaction(async tx => {
+      await tx.$executeRaw`SET LOCAL TIME ZONE 'UTC' `;
+      const current = await tx.user.findUnique({ where: { id: userId }, select: {
+        status: true, autoLocationEnabled: true, locationSource: true, locationCity: true,
+        locationState: true, locationCountry: true, locationCountryCode: true, locationIsApproximate: true,
+        locationUpdatedAt: true,
+      } });
+      // The server enforces consent even if an outdated/malicious client submits a result.
+      if (!current || current.status !== "ACTIVE" || !current.autoLocationEnabled ||
+          !canReplaceDetectedLocation(current, candidate)) return;
+      const detectedAt = new Date();
+      await tx.user.updateMany({
+        where: { id: userId, status: "ACTIVE", autoLocationEnabled: true,
+          locationUpdatedAt: current.locationUpdatedAt,
+          OR: [{ locationDetectedAt: null }, { locationDetectedAt: { lte: detectedAt } }],
+        },
+        data: { ...candidate, locationDetectedAt: detectedAt, locationUpdatedAt: detectedAt },
+      });
+    });
+  }
+
   async update(userId: string, patch: ProfilePatch): Promise<ProfileResponse> {
     if ((patch.presencePreferenceStartsAt !== undefined) !== (patch.presencePreferenceExpiresAt !== undefined)) {
       throw new BadRequestException({ code: "PRESENCE_SCHEDULE_INVALID", message: "Choose both a start time and an end time for Away." });
@@ -91,11 +116,9 @@ export class ProfileService {
         const automaticEnabled = patch.autoLocationEnabled ?? current.autoLocationEnabled;
         if (manualLocationPatch !== undefined) data.locationName = manualLocationName;
         if (patch.autoLocationEnabled !== undefined) data.autoLocationEnabled = automaticEnabled;
-        // Use the final values of a combined patch, not the previous manual
-        // preference. A retained IP result is never selected after opting out.
-        data.locationSource = automaticEnabled && (current.locationCity || current.locationCountry)
-          ? "IP_GEOLOCATION"
-          : manualLocationName ? "MANUAL" : null;
+        // Keep detected provenance across preference changes. The public
+        // projection checks consent and keeps the separately entered manual label.
+        data.locationSource = automaticLocationSource(current) ?? (manualLocationName ? "MANUAL" : null);
         await tx.$executeRaw`SET LOCAL TIME ZONE 'UTC' `;
         data.locationUpdatedAt = new Date();
       }

@@ -10,14 +10,12 @@ import { getAdultDateLimit } from "./date-only";
 import { defaultDiscoveryPreference, FALLBACK_MINIMUM_INTERESTS, isCatalogSelectionComplete, ONBOARDING_V2_STEP_COUNT, onboardingProgressPercent, resolveCatalogSelection } from "./onboarding-v2";
 import { colors, radius, spacing, typography } from "./theme";
 import { initialNickname } from "./onboarding";
-import { refreshSavedLocation } from "./profile-settings";
 import {
   completeOnboarding,
   getInterestCatalogue,
   getLanguageCatalogue,
   getOnboardingStatus,
   getV2Profile,
-  refreshProfileLocation,
   saveOnboardingProgress,
   updateV2Interests,
   updateV2Languages,
@@ -153,12 +151,11 @@ export function OnboardingFlow({ session, initialProfile, onComplete, onBack, on
       if (step === 4) await updateV2Interests(session, selectedInterests);
       if (step === 5) {
         await saveOnboardingDateOfBirth(session, dateOfBirth);
-        const savedProfile = await updateV2Profile(session, {
+        await updateV2Profile(session, {
           fullName: fullName.trim(), nickname: nickname.trim(), avatarUrl: photoUri ?? initialProfile.avatarUrl, bio: bio.trim() || null,
           autoLocationEnabled, showLocation,
         });
-        // An unavailable local IP lookup must never stop onboarding.
-        await refreshSavedLocation(savedProfile, () => refreshProfileLocation(session));
+        // After onboarding completes the foreground hook offers native permission and detects best-effort.
       }
       if (step === 6) {
         await updateV2Preferences(session, { audioCallsEnabled: audioEnabled, videoCallsEnabled: videoEnabled });
@@ -252,9 +249,9 @@ export function OnboardingFlow({ session, initialProfile, onComplete, onBack, on
           <Text style={styles.label}>About you · required</Text><TextInput accessibilityLabel="About you, required" value={bio} onChangeText={(value) => { setBio(value); setError(""); }} multiline maxLength={280} style={[styles.input, styles.bio]} placeholder="Share a little about yourself" placeholderTextColor={colors.textMuted} />
           <Text style={styles.helper}>{bio.length}/280</Text>
           <Text style={styles.label}>Location (optional)</Text>
-          <PreferenceSwitch title="Detect approximate location" detail="Estimate city/country from your internet connection. No GPS or stored IP address." icon="globe-outline" color={colors.secondary} value={autoLocationEnabled} onChange={setAutoLocationEnabled} />
+          <PreferenceSwitch title="Detect approximate location" detail="With permission, use approximate location while open; otherwise use the internet or estimate your country from device region. Only place names are saved." icon="globe-outline" color={colors.secondary} value={autoLocationEnabled} onChange={setAutoLocationEnabled} />
           <View style={styles.separator} />
-          <PreferenceSwitch title="Show location on my profile" detail="Separate choice: let other people see an approximate city or manual place name." icon="location-outline" color={colors.primary} value={showLocation} onChange={setShowLocation} />
+          <PreferenceSwitch title="Show location on my profile" detail="Separate choice: let people see an approximate city, region or country, or your manual place name." icon="location-outline" color={colors.primary} value={showLocation} onChange={setShowLocation} />
           <Text style={styles.helper}>You can leave both off and change these anytime in Profile settings under Location.</Text>
         </> : null}
         {step === 6 ? <>

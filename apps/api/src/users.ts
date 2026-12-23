@@ -1,6 +1,7 @@
 import type { User } from "@prisma/client";
 import { ForbiddenException } from "@nestjs/common";
-import type { AuthenticatedUserProfile, DefaultAvatarSummary, UserPresence, UserProfile } from "@uokay/contracts";
+import { detectedLocationLabel } from "./location-detection.js";
+import type { AuthenticatedUserProfile, DefaultAvatarSummary, UserPresence, UserProfile, LocationSource } from "@uokay/contracts";
 
 type ProfileRecord = Pick<User,
   "id" | "dateOfBirth" | "nickname" | "avatarUrl" | "bio" | "languages" | "interests" | "lastSeenAt" | "callAvailability" |
@@ -13,7 +14,7 @@ type ProfileRecord = Pick<User,
   locationState?: string | null;
   locationCountry?: string | null;
   locationCountryCode?: string | null;
-  locationSource?: "MANUAL" | "IP_GEOLOCATION" | null;
+  locationSource?: LocationSource | null;
   locationIsApproximate?: boolean | null;
   locationDetectedAt?: Date | null;
   locationUpdatedAt?: Date | null;
@@ -116,12 +117,12 @@ function publicLocationName(user: ProfileRecord): string | null {
   const manual = user.locationName?.trim() || null;
   // Automatic detection consent and public sharing are separate. Never
   // publish a retained automatic result when its consent has been withdrawn.
-  if (user.autoLocationEnabled !== true) return manual;
-  const parts = [user.locationCity, user.locationCountry]
-    .map((part) => part?.trim())
-    .filter((part): part is string => Boolean(part));
-  const label = [...new Map(parts.map((part) => [part.toLocaleLowerCase(), part])).values()].join(", ");
-  return label ? `Approx. ${label}` : manual;
+  if (manual || user.autoLocationEnabled !== true) return manual;
+  return detectedLocationLabel({
+    locationCity: user.locationCity ?? null, locationState: user.locationState ?? null,
+    locationCountry: user.locationCountry ?? null, locationCountryCode: user.locationCountryCode ?? null,
+    locationSource: user.locationSource ?? null, locationIsApproximate: user.locationIsApproximate,
+  });
 }
 
 export function calculateAge(dateOfBirth: Date, now = new Date()): number {

@@ -99,13 +99,19 @@ describe("location privacy in public profiles", () => {
   it("keeps detected location hidden unless the separate sharing control is enabled", () => {
     expect(toUserProfile(base)).toMatchObject({ locationName: null, showLocation: false });
     expect(toUserProfile({ ...base, showLocation: true })).toMatchObject({
-      locationName: "Approx. Synthetic City, Synthetic Country", showLocation: true,
+      locationName: "Approx. Synthetic City, Synthetic State, Synthetic Country", showLocation: true,
     });
   });
 
   it("shows only a user's manual label when they chose a manual location", () => {
     expect(toUserProfile({ ...base, showLocation: true, autoLocationEnabled: false, locationName: "My Manual City", locationSource: "MANUAL" }))
       .toMatchObject({ locationName: "My Manual City", showLocation: true });
+  });
+
+  it("keeps manual city authoritative even after device GPS and labels locale-only estimates", () => {
+    expect(toUserProfile({ ...base, showLocation: true, locationName: "Chosen City", locationSource: "DEVICE_GPS" })).toMatchObject({ locationName: "Chosen City" });
+    expect(toUserProfile({ ...base, showLocation: true, locationSource: "DEVICE_REGION", locationCity: null, locationState: null })).toMatchObject({ locationName: "Estimated country: Synthetic Country" });
+    expect(toUserProfile({ ...base, showLocation: false, locationSource: "DEVICE_GPS" })).toMatchObject({ locationName: null });
   });
 
   it("does not expose a retained IP locality after opting out of automatic detection", () => {

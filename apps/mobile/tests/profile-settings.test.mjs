@@ -31,11 +31,12 @@ test("selection toggles are immutable and minimum validation is explicit", () =>
 
 
 test("owner's detected city and country are independent of public sharing and redacted public label", () => {
-  const privateProfile = { autoLocationEnabled: true, locationSource: "IP_GEOLOCATION", locationCity: "City", locationCountry: "Country", locationState: "Do not show state", showLocation: false, locationName: null };
-  assert.equal(formatPrivateDetectedLocation(privateProfile), "City, Country");
+  const privateProfile = { autoLocationEnabled: true, locationSource: "IP_GEOLOCATION", locationCity: "City", locationCountry: "Country", locationState: "State", showLocation: false, locationName: null };
+  assert.equal(formatPrivateDetectedLocation(privateProfile), "City, State, Country");
   assert.equal(formatPrivateDetectedLocation({ ...privateProfile, autoLocationEnabled: false }), null);
   assert.equal(formatPrivateDetectedLocation({ ...privateProfile, locationSource: "MANUAL" }), null);
-  assert.equal(formatPrivateDetectedLocation({ ...privateProfile, locationCity: null }), "Country");
+  assert.equal(formatPrivateDetectedLocation({ ...privateProfile, locationCity: null }), "State, Country");
+  assert.equal(formatPrivateDetectedLocation({ ...privateProfile, locationSource: "DEVICE_REGION" }), "Estimated country (device region): Country");
 });
 
 test("explicit location save uses only server-confirmed consent and keeps sharing independent", async () => {
@@ -59,7 +60,7 @@ test("onboarding offers separate optional location detection and sharing, neithe
   assert.match(onboarding, /useState\(initialProfile\.showLocation === true\)/);
   assert.match(onboarding, /title="Detect approximate location"/);
   assert.match(onboarding, /title="Show location on my profile"/);
-  assert.match(onboarding, /await refreshSavedLocation\(savedProfile/);
+  assert.match(onboarding, /autoLocationEnabled, showLocation,/);
   assert.match(settings, /view === "location" \? <View style=\{styles\.card\}>/);
   assert.match(settings, /manualLocationName: manualLocationName\.trim\(\) \|\| null/);
   assert.match(settings, /onSaved\(updated, true\)/);

@@ -1,6 +1,7 @@
 import type {
   ApiError,
   AuthenticatedUserProfile,
+  DeviceLocationEstimate,
   AuthSession,
   OtpVerifyResult,
   BlockedAccountView,
@@ -411,6 +412,11 @@ export function updateProfile(session: AuthSession, payload: ProfileUpdate) {
 
 export function refreshProfileLocation(session: AuthSession): Promise<AuthenticatedUserProfile> {
   return request(API_ROUTES.profileLocationRefresh, { method: "POST" }, accessToken(session));
+}
+
+export function saveDeviceLocation(session: AuthSession, estimate: DeviceLocationEstimate): Promise<AuthenticatedUserProfile> {
+  // The request contains only approximate place labels and the ISO country code.
+  return request(API_ROUTES.profileLocationDetected, { method: "POST", body: JSON.stringify(estimate) }, accessToken(session));
 }
 
 export function getMatrimonyProfile(session: AuthSession) {

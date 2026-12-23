@@ -107,6 +107,20 @@ export class OnboardingDateOfBirthDto {
   dateOfBirth!: string;
 }
 
+export class DeviceLocationEstimateDto {
+  @IsIn(["DEVICE_GPS", "DEVICE_REGION"])
+  source!: "DEVICE_GPS" | "DEVICE_REGION";
+
+  @IsOptional() @IsString() @Length(1, 150)
+  city?: string | null;
+
+  @IsOptional() @IsString() @Length(1, 150)
+  state?: string | null;
+
+  @IsString() @Length(2, 2)
+  countryCode!: string;
+}
+
 export class ProfilePreferencesDto {
   @IsOptional() @IsIn(["MALE", "FEMALE", "OTHER"])
   gender?: "MALE" | "FEMALE" | "OTHER";

@@ -3,9 +3,10 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { ActivityIndicator, Alert, BackHandler, Linking, Platform, ScrollView, StyleSheet, Switch, useWindowDimensions, View } from "react-native";
 import type { AuthSession, AuthenticatedUserProfile, DiscoveryPreference, UserGender } from "@uokay/contracts";
 import { LocalizedPressable as LocalPressable, LocalizedText as Text, LocalizedTextInput } from "./localization";
-import { getInterestCatalogue, getLanguageCatalogue, getV2Profile, refreshProfileLocation, updateProfile, updateV2Interests, updateV2Languages, updateV2Preferences, type InterestCatalogueCategory, type LanguageCatalogueEntry } from "./services/api";
+import { getInterestCatalogue, getLanguageCatalogue, getV2Profile, updateProfile, updateV2Interests, updateV2Languages, updateV2Preferences, type InterestCatalogueCategory, type LanguageCatalogueEntry } from "./services/api";
 import { formatPrivateDetectedLocation, refreshSavedLocation, resolveInterestSelection, resolveLanguageSelection, toggleSelectedId } from "./profile-settings";
 import { colors, spacing, typography } from "./theme";
+import { refreshForegroundApproximateLocation } from "./device-location";
 
 export type ProfileSettingsView = "menu" | "gender" | "discovery" | "languages" | "location" | "interests" | "calls";
 
@@ -168,11 +169,14 @@ export function ProfileSettingsScreens({ session, currentProfile, initialScreen,
           autoLocationEnabled,
           showLocation,
         });
-        const lookup = await refreshSavedLocation(updated, () => refreshProfileLocation(session));
+        // Show the saved preferences immediately while optional location lookup runs.
+        setProfile(updated);
+        setLocationNotice(updated.autoLocationEnabled ? "Preferences saved. Checking your approximate location..." : "Location preferences saved.");
+        const lookup = await refreshSavedLocation(updated, () => refreshForegroundApproximateLocation(session, updated));
         updated = lookup.profile;
         setLocationNotice(lookup.result === "disabled" ? "Location preferences saved."
           : lookup.result === "unavailable" ? "Preferences saved. Could not refresh the approximate location yet. Try again."
-          : formatPrivateDetectedLocation(updated) ? "Preferences saved. Your approximate location is available."
+          : formatPrivateDetectedLocation(updated) ? "Preferences saved. Your saved location estimate is available."
           : "Preferences saved. No approximate location is available from this network yet. You can add a manual city instead.");
         setProfile(updated);
         setManualLocationName(updated.manualLocationName ?? "");
@@ -206,12 +210,12 @@ export function ProfileSettingsScreens({ session, currentProfile, initialScreen,
     }
     setLoading(true);
     try {
-      const updated = await refreshProfileLocation(session);
+      const updated = await refreshForegroundApproximateLocation(session, profile);
       setProfile(updated);
       setManualLocationName(updated.manualLocationName ?? "");
       onSaved(updated, true);
       const detected = formatPrivateDetectedLocation(updated);
-      setLocationNotice(detected ? `Saved approximate location: ${detected}` : "Location is unavailable from this network right now.");
+      setLocationNotice(detected ? `Saved approximate location: ${detected}` : "Location is unavailable right now. You can enter a manual place instead.");
     } catch (error) {
       setSaveError(error instanceof Error ? error.message : "Could not refresh your approximate location. Try again later.");
     } finally {
@@ -245,15 +249,15 @@ export function ProfileSettingsScreens({ session, currentProfile, initialScreen,
       {view === "discovery" ? <View style={styles.card}>{DISCOVERY_OPTIONS.map((option) => <SelectRow key={option.value} title={option.label} selected={discovery === option.value} onPress={() => setDiscovery(option.value)} />)}</View> : null}
       {view === "location" ? <View style={styles.card}>
         <Text style={styles.listHeading}>Your location</Text>
-        <Text style={styles.rowSubtitle}>Optional and approximate. When enabled, UOkay estimates a city from your internet connection. It does not use GPS or store your IP address.</Text>
+        <Text style={styles.rowSubtitle}>Optional and approximate. With permission, UOkay checks location while open; otherwise it tries internet location, then estimates country from your device timezone or region. Only place labels are saved.</Text>
         <LocalPressable accessibilityRole="link" onPress={() => void Linking.openURL("https://db-ip.com")}><Text style={styles.locationLookupText}>IP Geolocation by DB-IP</Text></LocalPressable>
-        <PreferenceSwitch title="Detect approximate location" detail="Approximate city/country from your internet connection when you sign in or come online" icon="globe-outline" color={colors.secondary} value={autoLocationEnabled} onChange={(value) => { setAutoLocationEnabled(value); setLocationNotice(""); }} />
+        <PreferenceSwitch title="Detect approximate location" detail="City, state and country when available. No background tracking, stored coordinates or IP address." icon="globe-outline" color={colors.secondary} value={autoLocationEnabled} onChange={(value) => { setAutoLocationEnabled(value); setLocationNotice(""); }} />
         <View style={styles.separator} />
-        <PreferenceSwitch title="Show location on my profile" detail="Allow your approximate city or manual place name on profile cards" icon="location-outline" color={colors.primary} value={showLocation} onChange={(value) => { setShowLocation(value); setLocationNotice(""); }} />
-        <Text style={styles.listHeading}>Manual city or region</Text>
+        <PreferenceSwitch title="Show location on my profile" detail="Allow your approximate city, state, country or manual place name on profile cards" icon="location-outline" color={colors.primary} value={showLocation} onChange={(value) => { setShowLocation(value); setLocationNotice(""); }} />
+        <Text style={styles.listHeading}>Manual city, state or country</Text>
         <LocalizedTextInput accessibilityLabel="Manual public city or region" value={manualLocationName} onChangeText={(value) => { setManualLocationName(value); setLocationNotice(""); }} placeholder="Optional manual location" placeholderTextColor={colors.textMuted} maxLength={120} style={styles.search} />
         <Text style={styles.rowSubtitle}>Use a city or region only, not an address or live location.</Text>
-        {autoLocationEnabled ? <Text style={styles.rowSubtitle}>{detectedLocation ? "Detected approximately: " + detectedLocation : "No city or country detected yet. Save and refresh, or enter a manual city."}</Text> : <Text style={styles.rowSubtitle}>Automatic detection is off. Your manual city is optional.</Text>}
+        {autoLocationEnabled ? <Text style={styles.rowSubtitle}>{detectedLocation ? (profile.locationSource === "DEVICE_REGION" ? detectedLocation : "Detected approximately: " + detectedLocation) : "No location estimate yet. Save and refresh, or enter a manual place."}</Text> : <Text style={styles.rowSubtitle}>Automatic detection is off. Your manual location is optional.</Text>}
         <Text style={styles.rowSubtitle}>{showLocation ? "Sharing enabled: cards can show your detected or manual city when available." : "Sharing off: other people cannot see your saved location."}</Text>
         <LocalPressable accessibilityRole="button" accessibilityState={{ disabled: loading || dirty || !profile.autoLocationEnabled, busy: loading }} disabled={loading || dirty || !profile.autoLocationEnabled} onPress={() => void refreshLocation()} style={[styles.locationLookup, (!profile.autoLocationEnabled || loading || dirty) && styles.buttonDisabled]}><Ionicons name="refresh-outline" size={19} color={colors.primaryButton} /><Text style={styles.locationLookupText}>{loading ? "Refreshing…" : "Refresh approximate location"}</Text></LocalPressable>
         {dirty ? <Text style={styles.rowSubtitle}>Save changes before refreshing.</Text> : null}
