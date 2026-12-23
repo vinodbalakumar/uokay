@@ -82,3 +82,9 @@ Candidate 8a50e212 (following f3c559f): frozen filtered API/mobile install succe
 - Remote afd98cf changes only website config and QA doc vs candidate base 960988e, so no overlapping API/mobile changes.
 
 No native SDK build or device playback performed, no actual provider callback received and no integration migration applied to PostgreSQL for the new 51st migration in this validation. Live development services and accounts untouched. The source branch is ready for the separately coordinated sandbox DB migration test and native build acceptance.
+
+### Disposable PostgreSQL integration acceptance
+
+After resource coordination, the committed disposable harness executed against a new unique PostgreSQL 18 database on a dedicated Docker network and loopback-only binding (256 MB database limit; initial Windows RAM 2.60 GiB). Applied all 50 historical migrations, inserted only synthetic existing account/location, unverified historical grant and credit ledger fixtures plus a non-allowlisted account, then applied the new 51st migration. 51 Prisma migration records verified.
+
+All **40 actual database/service assertions passed**, including historical row preservation, default-off and operator-off flags, exact eligible QA allowlist, concurrent coin/cart/request replay and package caps, ten sample QA assertions and rejection of the eleventh, old unverified grant exclusion, and test spin entitlement consumption without ordinary SpinClaim or ledger credit changes. Foreign key, check constraint and unique replay index violations were rejected. No native playback or provider verification was inferred from these unit/service assertions. Test container/network/staging removed. No live database or service modified.
