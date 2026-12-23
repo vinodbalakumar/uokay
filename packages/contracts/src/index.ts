@@ -68,9 +68,12 @@ export interface RandomConnectPricing {
   scope: "RANDOM_CONNECT";
   unit: "DEMO_UCOINS_PER_MINUTE";
   ratesPerMinute: { AUDIO: number; VIDEO: number };
+  payer: "INITIATOR";
   /** False until provider-connected billing is implemented and verified. */
   billingEnabled: boolean;
   chargeCondition: "VERIFIED_MEDIA_CONNECTED";
+  /** Explains why rates are informational instead of an active charge. */
+  disabledReason: "MEDIA_CONNECTED_LIFECYCLE_UNVERIFIED" | null;
 }
 
 export interface BlockedAccountView {

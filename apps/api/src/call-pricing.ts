@@ -11,14 +11,10 @@ export function getRandomConnectPricing(): RandomConnectPricing {
     scope: "RANDOM_CONNECT",
     unit: "DEMO_UCOINS_PER_MINUTE",
     ratesPerMinute: { ...RANDOM_CONNECT_RATES_PER_MINUTE },
+    payer: "INITIATOR",
     billingEnabled: false,
     chargeCondition: "VERIFIED_MEDIA_CONNECTED",
+    disabledReason: "MEDIA_CONNECTED_LIFECYCLE_UNVERIFIED",
   };
-}
-
-/** One-minute threshold calculation only; billing and debits are not implemented here. */
-export function hasMinimumRandomConnectBalance(mode: "AUDIO" | "VIDEO", balance: number): boolean {
-  if (!Number.isSafeInteger(balance) || balance < 0) return false;
-  return balance >= RANDOM_CONNECT_RATES_PER_MINUTE[mode];
 }
 
