@@ -1,0 +1,36 @@
+appId: com.uokay.app
+---
+# Isolated signed-in QA viewer, one locked premium post, five test credits.
+- tapOn:
+    id: tab-friends
+- tapOn:
+    id: uokay-moments
+- assertVisible: "Live Vibes"
+- assertVisible:
+    id: moment-preview
+- assertNotVisible:
+    id: moment-full
+- scrollUntilVisible:
+    element:
+      id: moment-unlock
+    direction: DOWN
+- tapOn:
+    id: moment-unlock
+- tapOn: "Cancel"
+- assertVisible:
+    id: moment-unlock
+- tapOn:
+    id: moment-unlock
+- tapOn: "Use 5 UCoins"
+- assertVisible:
+    id: moment-full
+- assertNotVisible:
+    id: moment-unlock
+- tapOn:
+    id: uokay-nearby
+- tapOn:
+    id: uokay-moments
+- assertVisible:
+    id: moment-full
+- assertNotVisible:
+    id: moment-unlock

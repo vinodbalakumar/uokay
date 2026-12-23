@@ -1,0 +1,21 @@
+appId: com.uokay.app
+---
+# Disposable signed-in QA viewer, two free posts by different creators, no stories.
+- tapOn:
+    id: tab-friends
+- tapOn:
+    id: uokay-moments
+- tapOn:
+    id: moment-options
+    index: 0
+- tapOn: "Report Moment"
+- tapOn: "Report"
+- assertVisible:
+    id: moment-full
+- tapOn:
+    id: moment-options
+    index: 0
+- tapOn: "Block creator"
+- tapOn: "Block"
+- assertVisible:
+    id: moments-empty
