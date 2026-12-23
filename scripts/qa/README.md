@@ -26,6 +26,8 @@ $env:Path = "$env:JAVA_HOME\bin;$env:Path"
 $env:COREPACK_ENABLE_NETWORK = '0'
 $env:npm_config_offline = 'true'
 function pnpm { corepack pnpm @args }
+& git -C 'C:\t\952406' fetch origin develop
+if ($LASTEXITCODE -ne 0) { throw 'Could not fetch the origin/develop commit object into the prepared stage.' }
 $remoteLine = (& git -C 'C:\t\952406' ls-remote origin refs/heads/develop | Out-String).Trim()
 if ($LASTEXITCODE -ne 0 -or $remoteLine -notmatch '^([0-9a-f]{40})\s+refs/heads/develop$') { throw 'Could not resolve exact origin/develop SHA.' }
 $expectedDevelop = $Matches[1]
