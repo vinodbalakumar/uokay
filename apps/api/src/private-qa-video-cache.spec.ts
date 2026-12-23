@@ -19,6 +19,14 @@ describe("private QA video cache headers", () => {
     expect(setHeader).toHaveBeenCalledTimes(2);
   });
 
+  it("covers Nest route-relative paths without matching similarly named routes", () => {
+    const setHeader = jest.fn<(name: string, value: string) => void>();
+
+    expect(setPrivateQaVideoNoCache("spin/qa/video/metadata", setHeader)).toBe(true);
+    expect(setPrivateQaVideoNoCache("/api/v1/spin/qa/videoish", setHeader)).toBe(false);
+    expect(setHeader).toHaveBeenCalledTimes(2);
+  });
+
   it("does not change headers on other API routes or prefix lookalikes", () => {
     const setHeader = jest.fn<(name: string, value: string) => void>();
 
