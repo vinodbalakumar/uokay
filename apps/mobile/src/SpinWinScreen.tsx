@@ -1,6 +1,7 @@
 import { Ionicons } from "@expo/vector-icons";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { AccessibilityInfo, ActivityIndicator, Animated, Modal, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from "react-native";
+import * as ImagePicker from "expo-image-picker";
 import type { AuthSession, QaSpinStatus, SpinClaimReceipt, SpinClaimSource, SpinStatus } from "@uokay/contracts";
 import { SPIN_ANIMATION_MS, SpinRewardWheel } from "./SpinRewardWheel";
 import { SpinGiftCoins } from "./SpinDecorations";
@@ -10,7 +11,8 @@ import { getSpinLayoutMetrics } from "./spin-layout";
 import { colors } from "./theme";
 import { QaSpinExperience } from "./QaSpinExperience";
 import { getQaSpinStatus } from "./services/api";
-import { playQaRewardedAd, qaAdPlaybackRemaining, qaAdsBuild } from "./spin-qa-ad";
+import { cancelQaVideo, completeQaVideo, isVinodQaVideo, qaVideoPlaybackRemaining, qaAdsBuild, startQaVideoAttempt } from "./spin-qa-ad";
+import { QaSpinVideoPlayer } from "./QaSpinVideoPlayer";
 
 export type SpinStage = "intro" | "wheel" | "result";
 type Props = {
@@ -33,6 +35,10 @@ export function SpinWinScreen({ status, receipt, stage, loading, submitting, err
   const adSpins = status?.rewardedAd?.spinsAvailable ?? 0;
   const [nativePlaying, setNativePlaying] = useState(false);
   const [nativeMessage, setNativeMessage] = useState("");
+  const [videoUri, setVideoUri] = useState<string | null>(null);
+  const [videoAttempt, setVideoAttempt] = useState<string | null>(null);
+  const [videoSaving, setVideoSaving] = useState(false);
+  const [videoError, setVideoError] = useState("");
   const [qaStatus,setQaStatus]=useState<QaSpinStatus|null>(null);
   const [qaStep,setQaStep]=useState<"cart"|"spin"|null>(null);
   useEffect(()=>{
@@ -48,24 +54,57 @@ export function SpinWinScreen({ status, receipt, stage, loading, submitting, err
   useEffect(() => {
     if (!session || !qaAdsBuild) return;
     let mounted = true;
-    void qaAdPlaybackRemaining(session.user.id).then(count => { if (mounted) setTestRemaining(count); }).catch(() => { if (mounted) setTestRemaining(0); });
+    void qaVideoPlaybackRemaining(session.user.id).then(count => { if (mounted) setTestRemaining(count); }).catch(() => { if (mounted) setTestRemaining(0); });
     return () => { mounted = false; };
   }, [session?.user.id]);
-  async function watchNativeAd() {
+  async function watchVideo() {
     if (!session || adLock.current || !qaAdsBuild) return;
     adLock.current = true; setNativePlaying(true); setNativeMessage("");
     try {
-      const message = await playQaRewardedAd(session, () => { if (active.current) onRetry(); }, qaStatus ? next => { if(active.current){setQaStatus(next);setQaStep("spin");} } : undefined);
-      if (active.current) setNativeMessage(message);
+      const selected = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ["videos"], allowsEditing: false, selectionLimit: 1 });
+      if (selected.canceled) {
+        if (active.current) setNativeMessage("No video selected. No spin was added.");
+        return;
+      }
+      const asset = selected.assets[0];
+      if (!asset || !isVinodQaVideo({ uri: asset.uri, fileName: asset.fileName ?? null, fileSize: asset.fileSize ?? null })) {
+        throw new Error("Select the supplied videoplayback.mp4 file to continue.");
+      }
+      const attempt = await startQaVideoAttempt(session);
+      if (active.current) { setVideoAttempt(attempt.id); setVideoUri(asset.uri); setVideoError(""); }
+      else await cancelQaVideo(session, attempt.id).catch(() => undefined);
     } catch (cause) {
-      if (active.current) setNativeMessage(cause instanceof Error ? cause.message : "Test ad unavailable.");
+      if (active.current) setNativeMessage(cause instanceof Error ? cause.message : "Video unavailable.");
     } finally {
       adLock.current = false;
-      const remaining = await qaAdPlaybackRemaining(session.user.id).catch(() => 0);
+      const remaining = await qaVideoPlaybackRemaining(session.user.id).catch(() => 0);
       if (active.current) { setTestRemaining(remaining); setNativePlaying(false); onRetry(); }
     }
   }
-  const onWatchAd = externalWatchAd ?? (qaAdsBuild && session && testRemaining !== null ? () => void watchNativeAd() : undefined);
+  async function finishVideo() {
+    if (!session || !videoAttempt) return;
+    setVideoSaving(true); setVideoError("");
+    try {
+      const next = await completeQaVideo(session, videoAttempt);
+      if (active.current) {
+        setQaStatus(next); setQaStep("spin"); setVideoUri(null); setVideoAttempt(null);
+        setNativeMessage("Video completed. A spin is ready.");
+        setTestRemaining(await qaVideoPlaybackRemaining(session.user.id));
+      }
+    } catch (cause) {
+      if (active.current) setVideoError(cause instanceof Error ? cause.message : "A spin could not be added.");
+    } finally {
+      if (active.current) setVideoSaving(false);
+      onRetry();
+    }
+  }
+  async function cancelVideo() {
+    const attempt = videoAttempt;
+    setVideoUri(null); setVideoAttempt(null); setVideoError("");
+    if (session && attempt) await cancelQaVideo(session, attempt).catch(() => undefined);
+    if (active.current) setNativeMessage("Video closed before completion. No spin was added.");
+  }
+  const onWatchAd = externalWatchAd ?? (qaAdsBuild && session && testRemaining !== null ? () => void watchVideo() : undefined);
   const adPlaying = externalPlaying || nativePlaying;
   const adMessage = nativeMessage || externalMessage;
   const qaRemaining = Math.max(0, Math.min(10, testRemaining ?? 10, qaStatus?.sampleViewsRemaining ?? 10));
@@ -102,7 +141,7 @@ export function SpinWinScreen({ status, receipt, stage, loading, submitting, err
       <View style={styles.summary}>
         <View style={styles.summaryColumn}><Text style={styles.summaryLabel}>FREE SPIN</Text><Text style={styles.summaryValue}>{status.eligible ? "1 available" : cooldown ?? "Unavailable"}</Text></View>
         <View style={styles.summaryDivider} />
-        <View style={styles.summaryColumn}><Text style={styles.summaryLabel}>AD SPINS</Text><Text style={styles.summaryValue}>{adSpins} available</Text></View>
+        <View style={styles.summaryColumn}><Text style={styles.summaryLabel}>VIDEO SPINS</Text><Text style={styles.summaryValue}>{adSpins} available</Text></View>
       </View>
       <View style={styles.wheelStage}>
         <SpinRewardWheel rewards={status.rewards} result={configuredRewardIds} onAnimationComplete={onAnimationComplete} maxSize={layout.wheelSize} />
@@ -114,19 +153,20 @@ export function SpinWinScreen({ status, receipt, stage, loading, submitting, err
       </Pressable>
       <View style={styles.adCard}>
         <View style={styles.adIcon}><Ionicons name="play-circle" size={30} color={colors.spinWinScreen.playBlue} /></View>
-        <View style={styles.adCopy}><Text style={styles.cardTitle}>Watch Test Ad &amp; Spin</Text><Text style={styles.cardDetail}>{adsEnabled ? `${adRemaining} of ${status.rewardedAd?.dailyLimit ?? 10} QA test ads remaining` : "Rewarded ads are unavailable · 10 verified views / 24h when enabled"}</Text>{adsEnabled && testRemaining !== null ? <><Text style={styles.adProgressText}>Test ads completed: {qaCompleted}/10</Text><View accessible accessibilityRole="progressbar" accessibilityLabel="Completed test ads" accessibilityValue={{ min: 0, max: 10, now: qaCompleted }} style={styles.adProgressTrack}><View style={[styles.adProgressFill, { width: (qaCompleted * 10 + "%") as `${number}%` }]} /></View></> : null}</View>
+        <View style={styles.adCopy}><Text style={styles.cardTitle}>Watch Video</Text><Text style={styles.cardDetail}>{adsEnabled ? `${adRemaining} of ${status.rewardedAd?.dailyLimit ?? 10} video views remaining` : "Video spins are unavailable right now."}</Text>{adsEnabled && testRemaining !== null ? <><Text style={styles.adProgressText}>Videos watched: {qaCompleted}/10</Text><View accessible accessibilityRole="progressbar" accessibilityLabel="Completed video views" accessibilityValue={{ min: 0, max: 10, now: qaCompleted }} style={styles.adProgressTrack}><View style={[styles.adProgressFill, { width: (qaCompleted * 10 + "%") as `${number}%` }]} /></View></> : null}</View>
         <Pressable accessibilityRole="button" accessibilityState={{ disabled: !adsEnabled || busy || adRemaining <= 0 }} disabled={!adsEnabled || busy || adRemaining <= 0} onPress={onWatchAd} style={[styles.adButton, (!adsEnabled || busy || adRemaining <= 0) && styles.disabledAction]}>
-          {adPlaying ? <ActivityIndicator color={colors.white} /> : <Text style={styles.adButtonText}>{adsEnabled ? "Watch" : "Unavailable"}</Text>}
+          {adPlaying ? <ActivityIndicator color={colors.white} /> : <Text style={styles.adButtonText}>{adsEnabled ? "Watch Video" : "Unavailable"}</Text>}
         </Pressable>
       </View>
       {adMessage ? <Text accessibilityLiveRegion="polite" style={styles.hint}>{adMessage}</Text> : null}
       {onAddCoins ? <Pressable accessibilityRole="button" disabled={busy} onPress={onAddCoins} style={styles.rulesCard}><Ionicons name="add-circle-outline" color={colors.primaryButton} size={23}/><View style={styles.adCopy}><Text style={styles.cardTitle}>Add UCoins</Text><Text style={styles.cardDetail}>View demo UCoin options (no actual payment).</Text></View><Ionicons name="chevron-forward" color={colors.primaryButton} size={20}/></Pressable> : null}
-      {qaStatus?<Pressable accessibilityRole="button" disabled={busy} onPress={()=>setQaStep("spin")} style={styles.rulesCard}><Ionicons name="sparkles-outline" color={colors.primaryButton} size={23}/><View style={styles.adCopy}><Text style={styles.cardTitle}>Test Spin · {qaStatus.availableTestSpins} available</Text><Text style={styles.cardDetail}>Separate QA simulation. No UCoins or prizes.</Text></View><Ionicons name="chevron-forward" color={colors.primaryButton} size={20}/></Pressable>:null}
-      {qaStatus?<Pressable accessibilityRole="button" disabled={busy} onPress={()=>setQaStep("cart")} style={styles.buyCard}><Ionicons name="cart-outline" size={24} color={colors.spinWinScreen.accentGold}/><View style={styles.adCopy}><Text style={styles.cardTitle}>Buy Spins · TEST</Text><Text style={styles.cardDetail}>QA cart and UPI-style simulated checkout, no charge.</Text></View><Ionicons name="chevron-forward" size={18} color={colors.textMuted}/></Pressable>:<View style={styles.buyCard}><Ionicons name="wallet-outline" size={24} color={colors.spinWinScreen.accentGold}/><View style={styles.adCopy}><Text style={styles.cardTitle}>Buy Spins</Text><Text style={styles.cardDetail}>Spin packages are unavailable</Text></View><Ionicons name="lock-closed-outline" size={18} color={colors.textMuted}/></View>}
+      {qaStatus?<Pressable accessibilityRole="button" disabled={busy} onPress={()=>setQaStep("spin")} style={styles.rulesCard}><Ionicons name="sparkles-outline" color={colors.primaryButton} size={23}/><View style={styles.adCopy}><Text style={styles.cardTitle}>Spins · {qaStatus.availableTestSpins} available</Text><Text style={styles.cardDetail}>Available spins</Text></View><Ionicons name="chevron-forward" color={colors.primaryButton} size={20}/></Pressable>:null}
+      {qaStatus?<Pressable accessibilityRole="button" disabled={busy} onPress={()=>setQaStep("cart")} style={styles.buyCard}><Ionicons name="cart-outline" size={24} color={colors.spinWinScreen.accentGold}/><View style={styles.adCopy}><Text style={styles.cardTitle}>Buy Spins · </Text><Text style={styles.cardDetail}>Checkout preview. No payment will be taken.</Text></View><Ionicons name="chevron-forward" size={18} color={colors.textMuted}/></Pressable>:<View style={styles.buyCard}><Ionicons name="wallet-outline" size={24} color={colors.spinWinScreen.accentGold}/><View style={styles.adCopy}><Text style={styles.cardTitle}>Buy Spins</Text><Text style={styles.cardDetail}>Spin packages are unavailable</Text></View><Ionicons name="lock-closed-outline" size={18} color={colors.textMuted}/></View>}
       <Pressable accessibilityRole="button" onPress={onRules} style={styles.rulesCard}><Ionicons name="information-circle-outline" color={colors.primaryButton} size={23}/><View style={styles.adCopy}><Text style={styles.cardTitle}>Prizes &amp; Rules</Text><Text style={styles.cardDetail}>See reward chances, free spin timing and ad eligibility.</Text></View><Ionicons name="chevron-forward" color={colors.primaryButton} size={20}/></Pressable>
       <Text style={styles.disclosure}>DEMO UCOINS · NO CASH VALUE</Text>
     </> : null}
 
+    {videoUri && session && videoAttempt ? <QaSpinVideoPlayer uri={videoUri} saving={videoSaving} error={videoError} onComplete={()=>void finishVideo()} onCancel={()=>void cancelVideo()} />:null}
     {session && qaStatus && qaStep ? <QaSpinExperience session={session} status={qaStatus} initialStep={qaStep} onUpdate={setQaStatus} onClose={()=>setQaStep(null)} />:null}
     {stage === "result" && receipt ? <SpinResultModal receipt={receipt} balance={status?.balance} canSpin={canSpin} adsEnabled={adsEnabled && adRemaining > 0} onNext={() => { if (canSpin) onSpin(source); else onStage("intro"); }} onClose={() => onStage("intro")} onWatchAd={() => { onStage("intro"); onWatchAd?.(); }} onHistory={() => { onStage("intro"); onHistory(); }} /> : null}
   </ScrollView>;
@@ -165,7 +205,7 @@ function SpinResultModal({ receipt, balance, canSpin, adsEnabled, onNext, onClos
         <Text style={styles.resultCopy}>{won ? "Your reward is already added to your demo balance." : "You didn’t win this time. Your next free spin is coming soon."}</Text>
         {balance !== undefined ? <View style={styles.resultBalanceBox}><Ionicons name="checkmark-circle" size={19} color={colors.spinWinScreen.balanceGold}/><Text style={styles.resultBalance}>Updated balance · {balance.toLocaleString()} UCoins</Text></View> : null}
         <Pressable accessibilityRole="button" onPress={onNext} style={styles.modalPrimary}><Text style={styles.primaryActionText}>{canSpin ? "NEXT SPIN" : "BACK TO SPIN"}</Text></Pressable>
-        {adsEnabled ? <Pressable accessibilityRole="button" onPress={onWatchAd} style={styles.modalSecondary}><Text style={styles.modalSecondaryText}>Watch Test Ad &amp; Spin</Text></Pressable> : null}
+        {adsEnabled ? <Pressable accessibilityRole="button" onPress={onWatchAd} style={styles.modalSecondary}><Text style={styles.modalSecondaryText}>Watch Video</Text></Pressable> : null}
         <Pressable accessibilityRole="button" onPress={onHistory} style={styles.modalSecondary}><Text style={styles.modalSecondaryText}>Spin history</Text></Pressable>
         </ScrollView>
       </Animated.View>
