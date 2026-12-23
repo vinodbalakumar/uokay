@@ -10,6 +10,54 @@ function Assert-QaPathWithinRoot {
   return $fullPath
 }
 
+function Assert-QaPreparedStagePath {
+  param([Parameter(Mandatory)][string]$Path)
+  if ([string]::IsNullOrWhiteSpace($Path)) { throw 'Prepared stage path is empty.' }
+  $fullPath = [IO.Path]::GetFullPath($Path.Trim()).TrimEnd('\')
+  if ($fullPath -notmatch '^C:\\t\\[0-9a-f]{6}$') {
+    throw "Prepared stage must be a canonical direct six-character child of C:\\t: $fullPath"
+  }
+  return $fullPath
+}
+
+function Test-QaMemorySamples {
+  param(
+    [Parameter(Mandatory)][int[]]$SamplesMiB,
+    [ValidateRange(1,65536)][int]$MinimumFreeMemoryMiB = 4000
+  )
+  if ($SamplesMiB.Count -lt 2) { return $false }
+  return @($SamplesMiB | Where-Object { $_ -lt $MinimumFreeMemoryMiB }).Count -eq 0
+}
+
+function Resolve-QaArchitectures {
+  param([Parameter(Mandatory)][string[]]$Requested)
+  $selected = @(@('arm64-v8a','x86_64') | Where-Object { $Requested -contains $_ })
+  if ($selected.Count -eq 0) { throw 'Select at least one supported Android ABI.' }
+  return $selected
+}
+
+function Assert-QaGeneratedAndroidConfig {
+  param(
+    [Parameter(Mandatory)][string]$ManifestText,
+    [Parameter(Mandatory)][string]$GradleText,
+    [Parameter(Mandatory)][string]$Package,
+    [Parameter(Mandatory)][string]$AdMobAppId,
+    [Parameter(Mandatory)][string[]]$BlockedPermissions
+  )
+  if ($Package -cne 'com.uokay.app') { throw "Unexpected QA Android package: $Package" }
+  if ($AdMobAppId -cne 'ca-app-pub-3940256099942544~3347511713') { throw 'Prepared Android config does not use the Google sample AdMob app ID.' }
+  if ($BlockedPermissions -notcontains 'com.google.android.gms.permission.AD_ID') { throw 'Android config does not block the advertising ID permission.' }
+  if ($ManifestText -notmatch '<uses-permission\s+android:name="android\.permission\.INTERNET"') { throw 'Generated Android manifest has no INTERNET permission.' }
+  $adMetadata = '<meta-data\b(?=[^>]*android:name="com\.google\.android\.gms\.ads\.APPLICATION_ID")(?=[^>]*android:value="' + [regex]::Escape($AdMobAppId) + '")[^>]*>'
+  if ($ManifestText -notmatch $adMetadata) { throw 'Generated Android manifest does not contain the configured Google sample AdMob app ID.' }
+  $adIdPermissionPattern = '<uses-permission\b(?=[^>]*android:name="com\.google\.android\.gms\.permission\.AD_ID")[^>]*>'
+  $adIdPermissions = @([regex]::Matches($ManifestText, $adIdPermissionPattern))
+  if ($adIdPermissions.Count -ne 1 -or $adIdPermissions[0].Value -notmatch 'tools:node="remove"') { throw 'Generated Android manifest does not exclusively remove AD_ID permission.' }
+  $appId = 'applicationId\s+["'']' + [regex]::Escape($Package) + '["'']'
+  if ($GradleText -notmatch $appId) { throw 'Generated Android Gradle config does not match the configured package.' }
+  return $true
+}
+
 function Assert-QaDeviceScope {
   param([string[]]$DeviceLines, [Parameter(Mandatory)][scriptblock]$ResolveAvdName)
   $devices = @($DeviceLines | Where-Object { $_ -match '^emulator-\d+\s+device$' })
@@ -59,4 +107,4 @@ function Get-QaApkReport {
   }
 }
 
-Export-ModuleMember -Function Assert-QaPathWithinRoot, Assert-QaDeviceScope, Get-QaApkReport
+Export-ModuleMember -Function Assert-QaPathWithinRoot, Assert-QaPreparedStagePath, Test-QaMemorySamples, Resolve-QaArchitectures, Assert-QaGeneratedAndroidConfig, Assert-QaDeviceScope, Get-QaApkReport

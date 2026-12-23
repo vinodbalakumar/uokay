@@ -3,6 +3,8 @@ param(
   [Parameter(Mandatory = $true)][ValidatePattern('^[0-9a-f]{40}$')][string]$ExpectedDevelopCommit,
   [string]$Repository = (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)),
   [string]$ApiUrl = 'https://vinodbalakumar.com',
+  [string]$PreparedStage,
+  [ValidateRange(3500,65536)][int]$MinimumFreeMemoryMiB = 4000,
   [ValidateSet('arm64-v8a','x86_64')][string[]]$Architectures = @('arm64-v8a','x86_64'),
   [switch]$InstallAndSmoke,
   [switch]$WipeOnlyUOkayAndroid10QA
@@ -10,22 +12,75 @@ param(
 
 $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $PSScriptRoot 'QaWorkflowCore.psm1') -Force
+function Get-QaStableMemorySamples {
+  param([ValidateRange(1,60)][int]$DelaySeconds = 5)
+  $samples = [Collections.Generic.List[int]]::new()
+  for ($index = 0; $index -lt 2; $index++) {
+    $os = Get-CimInstance Win32_OperatingSystem
+    $samples.Add([int][math]::Floor($os.FreePhysicalMemory / 1024))
+    if ($index -eq 0) { Start-Sleep -Seconds $DelaySeconds }
+  }
+  return $samples.ToArray()
+}
+
 if ($ApiUrl -cne 'https://vinodbalakumar.com') { throw 'QA builds are pinned to the approved HTTPS API origin.' }
+$Architectures = @(Resolve-QaArchitectures -Requested $Architectures)
+if (($InstallAndSmoke -or $WipeOnlyUOkayAndroid10QA) -and $Architectures -notcontains 'x86_64') { throw 'Android emulator install/smoke requires the x86_64 artifact.' }
 $Repository = (Resolve-Path -LiteralPath $Repository).Path
 $remote = (& git -C $Repository ls-remote origin refs/heads/develop | Out-String).Trim()
 if ($LASTEXITCODE -ne 0 -or $remote -notmatch '^([0-9a-f]{40})\s+refs/heads/develop$') { throw 'Could not read origin/develop.' }
 $commit = $Matches[1]
 if ($commit -cne $ExpectedDevelopCommit) { throw "origin/develop is $commit, expected $ExpectedDevelopCommit; refusing to build." }
+& git -C $Repository cat-file -e "$commit^{commit}"
+if ($LASTEXITCODE -ne 0) { throw "Expected commit is not available in the selected repository: $commit" }
 
-$buildId = "android-$($commit.Substring(0,12))-$(Get-Date -Format yyyyMMdd-HHmmss)"
+$buildId = "android-$($commit.Substring(0,12))-$(Get-Date -Format yyyyMMdd-HHmmss)-$PID"
 $stageRoot = 'C:\t'
-New-Item -ItemType Directory -Force -Path $stageRoot | Out-Null
-$stage = Join-Path $stageRoot ($commit.Substring(0,6))
-$stage = Assert-QaPathWithinRoot -Path $stage -Root $stageRoot
-if (Test-Path -LiteralPath $stage) { throw "Stage already exists: $stage" }
-& git -C $Repository worktree add --detach $stage $commit
-if ($LASTEXITCODE -ne 0) { throw 'Could not create clean detached worktree.' }
-$out = Join-Path $stage 'qa-output'
+$preparedStageReused = $false
+$preparedCommit = $null
+if ($PreparedStage) {
+  $stage = Assert-QaPreparedStagePath -Path $PreparedStage
+  if (-not (Test-Path -LiteralPath $stage -PathType Container)) { throw "Prepared stage does not exist: $stage" }
+  $stageItem = Get-Item -LiteralPath $stage -Force
+  $stageRootItem = Get-Item -LiteralPath $stageRoot -Force -ErrorAction Stop
+  if (($stageItem.Attributes -band [IO.FileAttributes]::ReparsePoint) -or ($stageRootItem.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'Prepared stage or C:\t is a reparse point; refusing reuse.' }
+  $stageTop = (& git -C $stage rev-parse --show-toplevel | Out-String).Trim()
+  if ($LASTEXITCODE -ne 0 -or [IO.Path]::GetFullPath($stageTop).TrimEnd('\') -cne $stage) { throw 'Prepared stage is not the canonical root of a Git worktree.' }
+  $repositoryOrigin = (& git -C $Repository remote get-url origin | Out-String).Trim()
+  $stageOrigin = (& git -C $stage remote get-url origin | Out-String).Trim()
+  if ($LASTEXITCODE -ne 0 -or $repositoryOrigin -cne $stageOrigin) { throw 'Prepared stage origin differs from the selected repository.' }
+  $trackedStatus = @(& git -C $stage status --porcelain=v1 --untracked-files=no)
+  if ($LASTEXITCODE -ne 0 -or $trackedStatus.Count -gt 0) { throw 'Prepared stage has tracked changes; refusing checkout or reuse.' }
+  $allStatus = @(& git -C $stage status --porcelain=v1 --untracked-files=all)
+  $unexpectedStatus = @($allStatus | Where-Object { $_ -notmatch '^\?\? qa-output[\\/]' })
+  if ($LASTEXITCODE -ne 0 -or $unexpectedStatus.Count -gt 0) { throw "Prepared stage has unexpected untracked files: $($unexpectedStatus -join '; ')" }
+  $preparedCommit = (& git -C $stage rev-parse HEAD | Out-String).Trim()
+  if ($LASTEXITCODE -ne 0) { throw 'Could not resolve prepared stage commit.' }
+  foreach ($relativeOutput in @('apps\mobile\android\app\build','apps\mobile\android\app\.cxx','apps\mobile\android\.cxx','apps\mobile\android\build')) {
+    if (Test-Path -LiteralPath (Join-Path $stage $relativeOutput)) { throw "Prepared stage contains prior Gradle/CMake output ($relativeOutput); refusing to reuse it." }
+  }
+  $buildInputs = @('.gitignore','package.json','pnpm-workspace.yaml','pnpm-lock.yaml','.npmrc','apps/mobile','packages/contracts','scripts/qa/android-native')
+  $inputChanges = @(& git -C $stage diff --name-only $preparedCommit $commit -- $buildInputs)
+  if ($LASTEXITCODE -ne 0 -or $inputChanges.Count -gt 0) { throw "Prepared native inputs differ from the exact remote source: $($inputChanges -join ', ')" }
+  $targetQaFiles = @(& git -C $stage ls-tree -r --name-only $commit -- qa-output)
+  if ($LASTEXITCODE -ne 0 -or $targetQaFiles.Count -gt 0) { throw 'Target commit conflicts with preserved qa-output files.' }
+  & git -C $stage checkout --detach $commit
+  if ($LASTEXITCODE -ne 0) { throw 'Normal checkout of the exact remote commit failed; prepared files were not cleaned.' }
+  $checkedOutCommit = (& git -C $stage rev-parse HEAD | Out-String).Trim()
+  if ($LASTEXITCODE -ne 0 -or $checkedOutCommit -cne $commit) { throw 'Prepared stage checkout did not land on the exact remote commit.' }
+  $trackedStatus = @(& git -C $stage status --porcelain=v1 --untracked-files=no)
+  if ($LASTEXITCODE -ne 0 -or $trackedStatus.Count -gt 0) { throw 'Prepared stage is not tracked-clean after checkout.' }
+  $preparedStageReused = $true
+} else {
+  New-Item -ItemType Directory -Force -Path $stageRoot | Out-Null
+  $stage = Join-Path $stageRoot ($commit.Substring(0,6))
+  $stage = Assert-QaPathWithinRoot -Path $stage -Root $stageRoot
+  if (Test-Path -LiteralPath $stage) { throw "Stage already exists: $stage" }
+  & git -C $Repository worktree add --detach $stage $commit
+  if ($LASTEXITCODE -ne 0) { throw 'Could not create clean detached worktree.' }
+}
+$outRoot = Join-Path $stage 'qa-output'
+$out = Assert-QaPathWithinRoot -Path (Join-Path $outRoot $buildId) -Root $stage
 New-Item -ItemType Directory -Force -Path $out | Out-Null
 $log = Join-Path $out 'build.log'
 Start-Transcript -Path $log | Out-Null
@@ -39,10 +94,23 @@ try {
   "Build ID: $buildId`nCommit: $commit`nAPI: $ApiUrl`nGenerated: $(Get-Date -Format o)`nAuthenticated/OTP checks: SKIPPED (no approved QA account/backend fixture)`n" | Set-Content -LiteralPath (Join-Path $out 'release-note.txt')
   Push-Location (Join-Path $stage 'apps\mobile')
   try {
-    & pnpm install --frozen-lockfile
+    if ($preparedStageReused) { & pnpm install --offline --frozen-lockfile }
+    else { & pnpm install --frozen-lockfile }
     if ($LASTEXITCODE -ne 0) { throw 'Locked pnpm install failed.' }
-    & pnpm exec expo prebuild --platform android --clean
-    if ($LASTEXITCODE -ne 0) { throw 'Clean Expo Android prebuild failed.' }
+    if (-not $preparedStageReused) {
+      & pnpm exec expo prebuild --platform android --clean
+      if ($LASTEXITCODE -ne 0) { throw 'Clean Expo Android prebuild failed.' }
+    }
+    $resolvedConfigJson = & pnpm exec expo config --json | Out-String
+    if ($LASTEXITCODE -ne 0) { throw 'Could not resolve Expo Android configuration.' }
+    try { $resolvedConfig = $resolvedConfigJson | ConvertFrom-Json -ErrorAction Stop } catch { throw 'Resolved Expo configuration was not valid JSON.' }
+    $admobPackagePath = Join-Path (Get-Location).Path 'node_modules\react-native-google-mobile-ads\package.json'
+    if (-not (Test-Path -LiteralPath $admobPackagePath)) { throw 'Locked Google Mobile Ads package is missing after installation.' }
+    $admobPackage = Get-Content -LiteralPath $admobPackagePath -Raw | ConvertFrom-Json
+    if ($admobPackage.version -cne '17.6.1') { throw "Unexpected Google Mobile Ads package version: $($admobPackage.version)" }
+    $admobPlugins = @($resolvedConfig.plugins | Where-Object { $_ -is [array] -and $_.Count -ge 2 -and $_[0] -eq 'react-native-google-mobile-ads' })
+    if ($admobPlugins.Count -ne 1) { throw 'Expected one Google Mobile Ads config plugin.' }
+    $admobAppId = [string]$admobPlugins[0][1].androidAppId
     # Keep these source templates versioned with the workflow: Expo's generated
     # package path and splash attributes drifted from the pinned native modules.
     $nativeTemplate = Join-Path $PSScriptRoot 'android-native'
@@ -53,8 +121,21 @@ try {
     if (-not (Test-Path 'android\app\src\main\java\com\uokay\app\MainActivity.kt')) { throw 'Generated MainActivity is missing at the app namespace path.' }
     $styles = Get-Content 'android\app\src\main\res\values\styles.xml' -Raw
     if ($styles -notmatch 'windowSplashScreenAnimatedIcon' -or $styles -notmatch 'postSplashScreenTheme') { throw 'Generated splash theme is missing its Android 12 icon or post-splash theme; stopping before Gradle packaging.' }
+    $manifestText = Get-Content 'android\app\src\main\AndroidManifest.xml' -Raw
     $generatedAppGradle = Assert-QaPathWithinRoot -Path (Join-Path $stage 'apps\mobile\android\app\build.gradle') -Root $stage
-    @'
+    $generatedAppGradleText = Get-Content -LiteralPath $generatedAppGradle -Raw
+    Assert-QaGeneratedAndroidConfig -ManifestText $manifestText -GradleText $generatedAppGradleText -Package $resolvedConfig.android.package -AdMobAppId $admobAppId -BlockedPermissions @($resolvedConfig.android.blockedPermissions) | Out-Null
+    if ($preparedStageReused) {
+      Add-Content -LiteralPath (Join-Path $out 'release-note.txt') -Value "Prepared stage reused: $stage`nPrepared source commit: $preparedCommit`nExact checked-out commit: $commit`nNative prebuild reused after mobile/contracts/lock/config tree and manifest checks passed.`n"
+    } else {
+      Add-Content -LiteralPath (Join-Path $out 'release-note.txt') -Value "Native prebuild: generated fresh from exact source commit $commit.`n"
+    }
+    $generatedAppGradle = Assert-QaPathWithinRoot -Path (Join-Path $stage 'apps\mobile\android\app\build.gradle') -Root $stage
+    $generatedAppGradleText = Get-Content -LiteralPath $generatedAppGradle -Raw
+    $objectPathArgumentCount = [regex]::Matches($generatedAppGradleText, [regex]::Escape("arguments '-DCMAKE_OBJECT_PATH_MAX=225'")).Count
+    if ($objectPathArgumentCount -gt 1) { throw 'Generated Gradle config has duplicate CMAKE_OBJECT_PATH_MAX arguments.' }
+    if ($objectPathArgumentCount -eq 0) {
+      @'
 
 android {
   defaultConfig {
@@ -66,11 +147,26 @@ android {
   }
 }
 '@ | Add-Content -LiteralPath $generatedAppGradle -Encoding ascii
+    }
     Push-Location android
     try {
+      $codegenSamples = @(Get-QaStableMemorySamples)
+      if (-not (Test-QaMemorySamples -SamplesMiB $codegenSamples -MinimumFreeMemoryMiB $MinimumFreeMemoryMiB)) { throw "Stable memory guard failed before Gradle codegen; need $MinimumFreeMemoryMiB MiB, samples: $($codegenSamples -join ', ')." }
       & .\gradlew.bat --no-daemon generateCodegenArtifactsFromSchema
       if ($LASTEXITCODE -ne 0) { throw 'React Native codegen failed.' }
+      $completedArchitectures = [Collections.Generic.List[string]]::new()
+      $pausedArchitecture = $null
       foreach ($architecture in $Architectures) {
+        $abiSamples = @(Get-QaStableMemorySamples)
+        if (-not (Test-QaMemorySamples -SamplesMiB $abiSamples -MinimumFreeMemoryMiB $MinimumFreeMemoryMiB)) {
+          if ($architecture -eq 'x86_64' -and $completedArchitectures.Contains('arm64-v8a')) {
+            $pausedArchitecture = $architecture
+            Add-Content -LiteralPath (Join-Path $out 'release-note.txt') -Value "STATUS: PAUSED before $architecture; stable free memory was below $MinimumFreeMemoryMiB MiB (samples: $($abiSamples -join ', ') MiB). Verified ARM64 APK is preserved in this output folder.`n"
+            Write-Warning "Paused $architecture build for low memory. Verified ARM64 output remains at $out."
+            break
+          }
+          throw "Stable memory guard failed before $architecture; need $MinimumFreeMemoryMiB MiB, samples: $($abiSamples -join ', ')."
+        }
         if ($architecture -in @('arm64-v8a','x86_64')) {
           # Expo Modules Core's generated Ninja graph can keep rerunning CMake
           # on Windows even when generated source lists and inputs are stable.
@@ -119,15 +215,18 @@ android {
         $outputApk = Join-Path $out "uokay-android-qa-$architecture.apk"
         Copy-Item -LiteralPath $builtApk -Destination $outputApk -Force
         $report = Get-QaApkReport -Apk $outputApk -Signer $signer -Aapt $aapt -Architecture $architecture -ApiUrl $ApiUrl
-        & $signer verify --verbose --print-certs $outputApk | Set-Content -LiteralPath (Join-Path $out "signature-$architecture.txt")
+        $signatureOutput = & $signer verify --verbose --print-certs $outputApk | Out-String
+        if ($LASTEXITCODE -ne 0) { throw "Signature recording failed for $architecture." }
+        $signatureOutput | Set-Content -LiteralPath (Join-Path $out "signature-$architecture.txt")
         Add-Content -LiteralPath (Join-Path $out 'release-note.txt') -Value "Architecture: $architecture`nAPK: $outputApk`nSHA-256: $($report.SHA256)`nBytes: $($report.Bytes)`nSigner certificate SHA-256: $($report.CertificateSha256)`n"
+        $completedArchitectures.Add($architecture)
       }
+      if ($pausedArchitecture) { throw "Build paused before $pausedArchitecture. Verified artifacts are preserved at $out." }
     } finally { Pop-Location }
   } finally { Pop-Location }
 
   $apk = Join-Path $out 'uokay-android-qa-x86_64.apk'
-  if ($InstallAndSmoke -and $Architectures -notcontains 'x86_64') { throw 'Signed-out emulator smoke requires the x86_64 artifact.' }
-  if (-not (Test-Path -LiteralPath $apk)) { throw "Expected x86_64 QA APK is missing: $apk" }
+  if (($InstallAndSmoke -or $WipeOnlyUOkayAndroid10QA) -and -not (Test-Path -LiteralPath $apk)) { throw "Emulator install/smoke requires a verified x86_64 QA APK: $apk" }
   if ($WipeOnlyUOkayAndroid10QA -or $InstallAndSmoke) {
     $adb = Join-Path $sdk 'platform-tools\adb.exe'
     $emu = Join-Path $sdk 'emulator\emulator.exe'

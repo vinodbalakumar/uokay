@@ -8,9 +8,32 @@ Run from a clean checkout with Node/pnpm, Android SDK/build-tools, Java, and the
 pwsh -File scripts/qa/Invoke-AndroidQa.ps1 -ExpectedDevelopCommit <40-character-origin-develop-sha> -Architectures x86_64
 ```
 
-The script checks `origin/develop` against the supplied SHA, creates a detached short-path worktree, installs from `pnpm-lock.yaml`, generates Android native files, runs React Native codegen and Gradle release packaging, then verifies the APK signature, package/version, min/target SDK, and embedded approved HTTPS API URL. It preserves the worktree and logs under `C:\t\<six-character-commit>` so failures can be inspected without retrying or altering a checkout. It appends a generated app Gradle block with `CMAKE_OBJECT_PATH_MAX=225` so pnpm-generated native code fits Windows path limits; no tracked app source or dependency file changes.
+The script checks `origin/develop` against the supplied SHA, installs from `pnpm-lock.yaml`, generates or safely reuses Android native files, runs React Native codegen and Gradle release packaging, then verifies each selected APK's signature, package/version, min/target SDK, ABI, and embedded approved HTTPS API URL. Fresh worktrees and per-run logs are under `C:\t\<six-character-commit>\qa-output\<build-id>`. It appends a generated app Gradle block with `CMAKE_OBJECT_PATH_MAX=225` so pnpm-generated native code fits Windows path limits; no tracked app source or dependency file changes.
 
-Pass `-Architectures arm64-v8a,x86_64` to request both artifacts. Builds run in order and stop on the first failure; there is no automatic retry or ABI fallback. The generated native templates under `scripts/qa/android-native` address the verified Kotlin package and splash-resource mismatch.
+To reuse the prepared short stage, pass `-PreparedStage C:\t\952406`. The path must be a canonical direct six-hex child of `C:\t`; the worktree must have no tracked changes or unexpected untracked files, and no prior Gradle/CMake outputs. The workflow verifies `origin/develop`, checks that mobile, contracts, lockfile, workspace/package configuration, and native template inputs match the exact target commit, then uses a normal detached checkout. It reuses the generated native files only if the resolved Expo config and Android manifest still match the UOkay package, Google sample AdMob app ID, INTERNET permission, and removed AD_ID permission. Any mismatch fails closed without cleaning the stage. Existing `qa-output` files remain intact; each run gets a separate build-id folder.
+
+Before Gradle codegen and before each ABI, the script samples free RAM twice five seconds apart. The default minimum is 4000 MiB (`-MinimumFreeMemoryMiB` can be set to a stricter value but not below 3500 MiB). If memory is too low before ARM64, no Gradle task starts. If ARM64 has passed APK verification but memory is too low before x86_64, the workflow records `STATUS: PAUSED`, stops, and preserves the phone APK and its hash/signature note. Build-only runs may select ARM64 alone; install/smoke or wipe operations require x86_64.
+
+Pass `-Architectures @('arm64-v8a','x86_64')` to request both artifacts in one run. The shared install, prebuild, and codegen run once; ABI-specific CMake configuration and release assembly run sequentially. There is no automatic retry or ABI fallback. The generated native templates under `scripts/qa/android-native` address the verified Kotlin package and splash-resource mismatch.
+
+Prepared-stage phone-first invocation (run only after free RAM is stably above the guard):
+
+```powershell
+$freeMiB = [math]::Floor((Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1024)
+if ($freeMiB -lt 4000) { throw "Need at least 4000 MiB free; found $freeMiB MiB." }
+$env:JAVA_HOME = 'C:\Program Files\Java\jdk-21.0.12'
+$env:Path = "$env:JAVA_HOME\bin;$env:Path"
+$env:COREPACK_ENABLE_NETWORK = '0'
+$env:npm_config_offline = 'true'
+function pnpm { corepack pnpm @args }
+
+pwsh -File scripts/qa/Invoke-AndroidQa.ps1 `
+  -Repository 'C:\t\952406' `
+  -PreparedStage 'C:\t\952406' `
+  -ExpectedDevelopCommit e7ba20994fe07d1942eba0294fb39ba3487ad0f7 `
+  -ApiUrl 'https://vinodbalakumar.com' `
+  -Architectures @('arm64-v8a','x86_64')
+```
 
 ### Ninja regeneration recovery (ARM64 and x86_64)
 
