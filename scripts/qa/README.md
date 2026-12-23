@@ -16,7 +16,7 @@ Before Gradle codegen and before each ABI, the script samples free RAM twice fiv
 
 Pass `-Architectures @('arm64-v8a','x86_64')` to request both artifacts in one run. The shared install, prebuild, and codegen run once; ABI-specific CMake configuration and release assembly run sequentially. There is no automatic retry or ABI fallback. The generated native templates under `scripts/qa/android-native` address the verified Kotlin package and splash-resource mismatch.
 
-Prepared-stage phone-first invocation (run only after free RAM is stably above the guard):
+Prepared-stage phone-first invocation (run only after free RAM is stably above the guard). Capture the current remote SHA explicitly; the workflow checks that exact SHA against `origin/develop` again before checkout. At the time of this correction, the observed remote was `e7ba20994fe07d1942eba0294fb39ba3487ad0f7`; the prepared stage's app/mobile tree matches source `b4c2d663330e64c8c1e4161a67bdccf58ab5234c` (the remote change since then was docs-only). Re-read the remote SHA for each run rather than copying the historical value:
 
 ```powershell
 $freeMiB = [math]::Floor((Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1024)
@@ -26,11 +26,14 @@ $env:Path = "$env:JAVA_HOME\bin;$env:Path"
 $env:COREPACK_ENABLE_NETWORK = '0'
 $env:npm_config_offline = 'true'
 function pnpm { corepack pnpm @args }
+$remoteLine = (& git -C 'C:\t\952406' ls-remote origin refs/heads/develop | Out-String).Trim()
+if ($LASTEXITCODE -ne 0 -or $remoteLine -notmatch '^([0-9a-f]{40})\s+refs/heads/develop$') { throw 'Could not resolve exact origin/develop SHA.' }
+$expectedDevelop = $Matches[1]
 
 pwsh -File scripts/qa/Invoke-AndroidQa.ps1 `
   -Repository 'C:\t\952406' `
   -PreparedStage 'C:\t\952406' `
-  -ExpectedDevelopCommit e7ba20994fe07d1942eba0294fb39ba3487ad0f7 `
+  -ExpectedDevelopCommit $expectedDevelop `
   -ApiUrl 'https://vinodbalakumar.com' `
   -Architectures @('arm64-v8a','x86_64')
 ```
