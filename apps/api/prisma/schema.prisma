@@ -157,6 +157,23 @@ enum LedgerDirection {
   DEBIT
 }
 
+enum StorePurchaseProvider {
+  APPLE
+  GOOGLE
+}
+
+enum PurchasedCreditLotStatus {
+  ACTIVE
+  REFUNDED
+  MANUAL_REVIEW
+}
+
+enum PurchasedCreditMovementKind {
+  GRANT
+  SPEND
+  REFUND_REVERSAL
+}
+
 enum FriendRequestStatus {
   PENDING
   ACCEPTED
@@ -250,6 +267,8 @@ model User {
   sentRoomMessages             RoomMessage[]
   roomSpeakerRequests          RoomSpeakerRequest[]
   ledgerEntries                LedgerEntry[]
+  purchasedCreditLots          PurchasedCreditLot[]
+  purchasedCreditMovements     PurchasedCreditMovement[]
   spinClaims                   SpinClaim[]
   qaSpinOperations             QaSpinOperation[]
   spinAdGrants                 SpinAdGrant[]
@@ -865,6 +884,89 @@ model DemoCreditGrant {
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@map("demo_credit_grants")
+}
+
+/// Server-owned store products. No rows are seeded; purchases are unavailable
+/// until reviewed provider/store mappings are explicitly configured.
+model StoreSku {
+  id         String                @id @default(uuid()) @db.Uuid
+  provider   StorePurchaseProvider
+  productId  String                @map("product_id") @db.VarChar(160)
+  marketCode String                @map("market_code") @db.VarChar(2)
+  currency   String                @db.VarChar(3)
+  priceMinor Int                   @map("price_minor")
+  credits    Int
+  enabled    Boolean               @default(false)
+  createdAt  DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime              @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@unique([provider, productId, marketCode, currency], map: "store_skus_provider_product_market_currency_key")
+  @@index([enabled, provider], map: "store_skus_enabled_provider_idx")
+  @@map("store_skus")
+}
+
+/// Each verified transaction owns a separate purchased-credit lot. Demo
+/// credits and this ledger are never combined or silently cross-debited.
+model PurchasedCreditLot {
+  id                     String                    @id @default(uuid()) @db.Uuid
+  userId                 String                    @map("user_id") @db.Uuid
+  provider               StorePurchaseProvider
+  transactionId          String                    @map("transaction_id") @db.VarChar(200)
+  originalTransactionId  String?                   @map("original_transaction_id") @db.VarChar(200)
+  productId              String                    @map("product_id") @db.VarChar(160)
+  marketCode             String                    @map("market_code") @db.VarChar(2)
+  currency               String                    @db.VarChar(3)
+  priceMinor             Int                       @map("price_minor")
+  creditsGranted         Int                       @map("credits_granted")
+  creditsRemaining       Int                       @map("credits_remaining")
+  refundShortfallCredits Int                       @default(0) @map("refund_shortfall_credits")
+  status                 PurchasedCreditLotStatus @default(ACTIVE)
+  purchasedAt            DateTime                  @map("purchased_at") @db.Timestamptz(3)
+  refundedAt             DateTime?                 @map("refunded_at") @db.Timestamptz(3)
+  createdAt              DateTime                  @default(now()) @map("created_at") @db.Timestamptz(3)
+  user                   User                      @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  movements              PurchasedCreditMovement[]
+  refund                 PurchasedCreditRefund?
+
+  @@unique([provider, transactionId], map: "purchased_credit_lots_provider_transaction_key")
+  @@index([userId, status, purchasedAt], map: "purchased_credit_lots_owner_status_date_idx")
+  @@map("purchased_credit_lots")
+}
+
+/// Immutable audit rows for grant, future spend allocation, and refund
+/// reversals. A refund can only reverse credits that remain in its lot.
+model PurchasedCreditMovement {
+  id          String                       @id @default(uuid()) @db.Uuid
+  userId      String                       @map("user_id") @db.Uuid
+  lotId       String                       @map("lot_id") @db.Uuid
+  kind        PurchasedCreditMovementKind
+  credits     Int
+  referenceId String                       @map("reference_id") @db.VarChar(200)
+  createdAt   DateTime                     @default(now()) @map("created_at") @db.Timestamptz(3)
+  user        User                         @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  lot         PurchasedCreditLot           @relation(fields: [lotId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@unique([userId, kind, referenceId, lotId], map: "purchased_credit_movements_replay_key")
+  @@index([userId, createdAt], map: "purchased_credit_movements_owner_date_idx")
+  @@index([lotId, createdAt], map: "purchased_credit_movements_lot_date_idx")
+  @@map("purchased_credit_movements")
+}
+
+/// Verified full-refund/revocation result. One full refund is allowed per lot;
+/// shortfalls are recorded for manual review, never debited from another lot.
+model PurchasedCreditRefund {
+  id              String              @id @default(uuid()) @db.Uuid
+  lotId           String              @unique(map: "purchased_credit_refunds_lot_key") @map("lot_id") @db.Uuid
+  provider        StorePurchaseProvider
+  providerEventId String              @map("provider_event_id") @db.VarChar(200)
+  creditsReversed Int                 @map("credits_reversed")
+  creditsShortfall Int                @map("credits_shortfall")
+  refundedAt      DateTime            @map("refunded_at") @db.Timestamptz(3)
+  createdAt       DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  lot             PurchasedCreditLot  @relation(fields: [lotId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@unique([provider, providerEventId], map: "purchased_credit_refunds_provider_event_key")
+  @@map("purchased_credit_refunds")
 }
 
 model SpinRewardConfig {

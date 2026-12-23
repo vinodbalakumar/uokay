@@ -33,3 +33,16 @@ Audit date: 2026-12-23. This note describes source readiness only. No provider a
 - `docs/integrations/providers.md`: existing provider register and integration status.
 
 These controls support private simulations only. They do not establish payment readiness or authorize enabling either QA flag on a live service.
+
+## Isolated verified-purchase foundation
+
+The additive API source now includes a proposed server-side store ledger foundation. It is not a launch approval or refund policy:
+
+- `store_skus` is the server-owned provider/product/market/currency/price/credit mapping. The migration seeds no products; newly configured rows default disabled.
+- Authenticated purchase claims pass opaque signed evidence to a verifier interface. The registered application verifier always fails closed until an approved Apple/Google adapter is implemented. Client-supplied price or credit amount is never accepted.
+- Verified claims would create a separate purchased-credit lot and immutable grant movement. The demo UCoin ledger is untouched. A provider transaction ID is unique across accounts; same-owner retries replay, while cross-account/product reuse conflicts.
+- An internal purchased-credit allocator records spends against individual lots. It is not connected to current gift routes or exposed to clients.
+- Full refunds/revocations can be applied only from normalized evidence returned by the verifier interface. They reverse only the remaining balance in the matching lot. Credits already spent are recorded as a shortfall for manual review; the system does not debit demo or other purchase lots and does not create a negative balance. Partial refunds are not supported by this foundation.
+- The refund path is not exposed over HTTP. No webhook, provider credentials, store catalog rows, app UI, payment activation, migration deployment, or production refund operation is included. A production adapter, per-storefront SKU/pricing review, refund/revocation policy review, integration evidence, and explicit owner approval remain launch gates.
+
+Service tests use synthetic verifier fixtures only. Prisma validation and client generation are local checks; the additive migration has not been applied to any database.

@@ -51,6 +51,9 @@ import { FavouritesService } from "./favourites.service.js";
 import { QaOtpAdminController } from "./qa-otp-admin.controller.js";
 import { QaOtpAdminService } from "./qa-otp-admin.service.js";
 import { AdminPasswordService } from "./admin-password.service.js";
+import { StorePurchaseController } from "./store-purchase.controller.js";
+import { StorePurchaseService } from "./store-purchase.service.js";
+import { STORE_PURCHASE_VERIFIER, UnavailableStorePurchaseVerifier } from "./store-purchase-verifier.js";
 
 @Module({
   imports: [JwtModule.register({ secret: configuration.accessSecret })],
@@ -68,6 +71,7 @@ import { AdminPasswordService } from "./admin-password.service.js";
     RoomsController,
     WalletController,
     RoomGiftsController,
+    StorePurchaseController,
     CreatorsController,
     NotificationsController,
     PublicSupportController,
@@ -97,6 +101,8 @@ import { AdminPasswordService } from "./admin-password.service.js";
     RoomGamesService,
     RoomChatService,
     WalletService,
+    StorePurchaseService,
+    { provide: STORE_PURCHASE_VERIFIER, useClass: UnavailableStorePurchaseVerifier },
     CreatorService,
     AccountPrivacyService,
     NotificationsService,
