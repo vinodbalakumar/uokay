@@ -5,7 +5,7 @@ import { ActivityIndicator, FlatList, Pressable, StyleSheet, View, useWindowDime
 import { ProfileAvatar } from "./ProfileAvatar";
 import { LocalizedText as Text } from "./localization";
 import { UOkayLogo } from "./UOkayLogo";
-import { canStartProfileCall, connectColumnCount, prioritizeAvailableProfiles } from "./connect-profile-state";
+import { canStartProfileCall, connectColumnCount, connectProfileLocation, connectProfilePhotoSize, prioritizeAvailableProfiles } from "./connect-profile-state";
 import { colors, radius, shadows } from "./theme";
 
 export type ConnectScreenProps = {
@@ -52,11 +52,9 @@ const ProfileCard = memo(function ProfileCard({
   onCall: (mode: CallMode) => void;
   onFavourite?: () => void;
 }) {
-  const { width: screenWidth } = useWindowDimensions();
-  const portraitWidth = screenWidth >= 720
-    ? Math.max(180, (Math.min(screenWidth, 980) - 46) / 2)
-    : Math.max(180, Math.min(screenWidth, 680) - 32);
-  const portraitHeight = Math.round(portraitWidth / 1.14);
+  const { width: screenWidth, height: screenHeight } = useWindowDimensions();
+  const portrait = connectProfilePhotoSize(screenWidth, screenHeight);
+  const locationName = connectProfileLocation(profile.showLocation, profile.locationName);
   const isOnline = online(profile);
   const isBusy = busy(profile);
   const callEnabled = isOnline && profile.presence === "AVAILABLE";
@@ -72,14 +70,14 @@ const ProfileCard = memo(function ProfileCard({
       style={({ pressed }) => [styles.callButton, mode === "AUDIO" ? styles.audioButton : styles.videoButton, (!enabled || disabled) && styles.callDisabled, pressed && styles.pressed]}
     >
       <Ionicons name={mode === "AUDIO" ? "call-outline" : "videocam-outline"} size={18} color={enabled ? colors.white : colors.textMuted} />
-      <Text style={[styles.callLabel, enabled && styles.enabledCallLabel]}>{mode === "AUDIO" ? "Audio Call" : "Video Call"}</Text>
+      <Text style={[styles.callLabel, enabled && styles.enabledCallLabel]}>{mode === "AUDIO" ? "Audio" : "Video"}</Text>
     </Pressable>;
   };
 
   return <View style={styles.card}>
-    <View style={styles.photoFrame}>
+    <View style={[styles.photoFrame, { width: portrait.width, height: portrait.height }]}>
       <Pressable accessibilityRole="button" accessibilityLabel={`View ${profile.nickname}'s profile`} onPress={onOpen} style={StyleSheet.absoluteFill}>
-        <ProfileAvatar imageUri={profile.avatarUrl} fallbackImageUri={profile.defaultAvatar?.assetKey} displayName={profile.nickname} gender={profile.gender} variant="portrait" width={portraitWidth} height={portraitHeight} borderRadius={0} />
+        <ProfileAvatar imageUri={profile.avatarUrl} fallbackImageUri={profile.defaultAvatar?.assetKey} displayName={profile.nickname} gender={profile.gender} variant="portrait" width={portrait.width} height={portrait.height} borderRadius={0} />
       </Pressable>
       <Pressable
         accessibilityRole="button"
@@ -98,10 +96,10 @@ const ProfileCard = memo(function ProfileCard({
           <Text numberOfLines={1} style={styles.name}>{profile.nickname}</Text>
           {isOnline ? <View accessibilityRole="text" accessibilityLabel="Online" style={styles.onlineStatus}><View style={styles.onlineDot} /><Text style={styles.onlineText}>Online</Text></View> : null}
         </View>
-        {profile.locationName?.trim() ? <View style={styles.metaLine}><Ionicons name="location-outline" size={15} color={colors.textMuted} /><Text numberOfLines={1} style={styles.meta}>{profile.locationName.trim()}</Text></View> : null}
+        {locationName ? <View style={styles.metaLine}><Ionicons name="location-outline" size={15} color={colors.textMuted} /><Text numberOfLines={1} style={styles.meta}>{locationName}</Text></View> : null}
       </Pressable>
-      {profile.languages.length ? <View style={styles.metaLine}><Ionicons name="globe-outline" size={15} color={colors.textMuted} /><Text numberOfLines={2} style={styles.meta}>{profile.languages.join(" · ")}</Text></View> : null}
-      {profile.interests.length ? <View style={styles.interests}>{profile.interests.slice(0, 4).map(interest => <View key={interest} style={styles.interestChip}><Text numberOfLines={1} style={styles.interestText}>{interest}</Text></View>)}</View> : null}
+      {profile.languages.length ? <View style={styles.metaLine}><Ionicons name="globe-outline" size={15} color={colors.textMuted} /><Text numberOfLines={1} style={styles.meta}>{profile.languages.join(" · ")}</Text></View> : null}
+      {profile.interests.length ? <View style={styles.interests}>{profile.interests.slice(0, 2).map(interest => <View key={interest} style={styles.interestChip}><Text numberOfLines={1} style={styles.interestText}>{interest}</Text></View>)}</View> : null}
       {!isOnline ? <View style={[styles.availability, isBusy ? styles.busySurface : styles.offlineSurface]}>
         <View style={[styles.availabilityDot, { backgroundColor: isBusy ? colors.warning : colors.offlineStatus }]} />
         <Text style={[styles.availabilityText, isBusy && styles.busyText]}>{isBusy ? "Currently on a call" : "Offline"}</Text>
@@ -213,33 +211,33 @@ const styles = StyleSheet.create({
   feedTitle: { color: colors.textPrimary, fontSize: 20, fontWeight: "800" },
   feedSubtitle: { color: colors.textMuted, fontSize: 11, marginTop: 2 },
   refresh: { width: 40, height: 40, alignItems: "center", justifyContent: "center", borderRadius: 14, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white },
-  card: { flex: 1, minWidth: 0, overflow: "hidden", borderRadius: 22, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white, ...shadows.card },
-  photoFrame: { width: "100%", aspectRatio: 1.14, overflow: "hidden", backgroundColor: colors.pinkSurface },
-  favouriteButton: { position: "absolute", top: 12, right: 12, width: 42, height: 42, alignItems: "center", justifyContent: "center", borderRadius: 22, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white },
-  cardBody: { gap: 9, padding: 14 },
-  identity: { gap: 6 },
-  nameLine: { minHeight: 30, flexDirection: "row", alignItems: "center", gap: 9 },
-  name: { flexShrink: 1, color: colors.textPrimary, fontSize: 20, fontWeight: "800" },
+  card: { flex: 1, minWidth: 0, overflow: "hidden", flexDirection: "row", alignItems: "stretch", borderRadius: radius.card, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white, ...shadows.card },
+  photoFrame: { flexShrink: 0, overflow: "hidden", backgroundColor: colors.pinkSurface },
+  favouriteButton: { position: "absolute", top: 7, right: 7, width: 44, height: 44, alignItems: "center", justifyContent: "center", borderRadius: 22, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white },
+  cardBody: { flex: 1, minWidth: 0, justifyContent: "center", gap: 5, paddingHorizontal: 10, paddingVertical: 8 },
+  identity: { minWidth: 0, gap: 3 },
+  nameLine: { minHeight: 26, flexDirection: "row", alignItems: "center", gap: 6 },
+  name: { flexShrink: 1, color: colors.textPrimary, fontSize: 17, fontWeight: "800" },
   onlineStatus: { flexDirection: "row", alignItems: "center", gap: 5 },
   onlineDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: colors.success },
   onlineText: { color: colors.success, fontSize: 11, fontWeight: "700" },
-  metaLine: { flexDirection: "row", alignItems: "center", gap: 6 },
-  meta: { flex: 1, color: colors.textSecondary, fontSize: 12, lineHeight: 18 },
-  interests: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
-  interestChip: { maxWidth: "100%", paddingHorizontal: 9, paddingVertical: 5, borderRadius: radius.pill, backgroundColor: colors.pinkSurface },
-  interestText: { color: colors.textPrimary, fontSize: 10, fontWeight: "700" },
-  availability: { minHeight: 34, flexDirection: "row", alignItems: "center", gap: 7, paddingHorizontal: 10, borderRadius: 11 },
+  metaLine: { minWidth: 0, flexDirection: "row", alignItems: "center", gap: 5 },
+  meta: { flex: 1, color: colors.textSecondary, fontSize: 11, lineHeight: 15 },
+  interests: { minWidth: 0, flexDirection: "row", flexWrap: "nowrap", gap: 4, overflow: "hidden" },
+  interestChip: { maxWidth: "50%", minWidth: 0, paddingHorizontal: 7, paddingVertical: 3, borderRadius: radius.pill, backgroundColor: colors.pinkSurface },
+  interestText: { color: colors.textPrimary, fontSize: 9, fontWeight: "700" },
+  availability: { minHeight: 22, flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 7, borderRadius: 9 },
   busySurface: { backgroundColor: colors.busySurface },
   offlineSurface: { backgroundColor: colors.offlineSurface },
   availabilityDot: { width: 7, height: 7, borderRadius: 4 },
-  availabilityText: { color: colors.textSecondary, fontSize: 11, fontWeight: "700" },
+  availabilityText: { color: colors.textSecondary, fontSize: 10, fontWeight: "700" },
   busyText: { color: colors.textPrimary },
-  callRow: { flexDirection: "row", gap: 8, paddingTop: 2 },
-  callButton: { flex: 1, minHeight: 46, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 7, borderRadius: 14 },
+  callRow: { flexDirection: "row", gap: 6, paddingTop: 1 },
+  callButton: { flex: 1, minWidth: 0, minHeight: 44, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 5, borderRadius: 12 },
   audioButton: { backgroundColor: colors.primaryButton },
   videoButton: { backgroundColor: colors.secondary },
   callDisabled: { backgroundColor: colors.offlineSurface },
-  callLabel: { color: colors.textMuted, fontSize: 12, fontWeight: "800" },
+  callLabel: { color: colors.textMuted, fontSize: 11, fontWeight: "800" },
   enabledCallLabel: { color: colors.white },
   pressed: { opacity: 0.8 },
   column: { gap: 14 },

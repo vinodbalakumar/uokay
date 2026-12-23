@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { canStartProfileCall, connectColumnCount, prioritizeAvailableProfiles } from "../src/connect-profile-state.ts";
+import { canStartProfileCall, connectColumnCount, connectProfileLocation, connectProfilePhotoSize, prioritizeAvailableProfiles } from "../src/connect-profile-state.ts";
 
 const profile = (id, overrides = {}) => ({
   id,
@@ -51,5 +51,19 @@ describe("Connect profile call affordances", () => {
     assert.equal(connectColumnCount(844, 390), 1);
     assert.equal(connectColumnCount(768, 1024), 2);
     assert.equal(connectColumnCount(1024, 768), 2);
+  });
+
+  it("keeps profile portraits compact across phone and tablet card widths", () => {
+    assert.deepEqual(connectProfilePhotoSize(320, 740), { width: 95, height: 124 });
+    assert.deepEqual(connectProfilePhotoSize(390, 844), { width: 118, height: 153 });
+    assert.deepEqual(connectProfilePhotoSize(768, 1024), { width: 119, height: 155 });
+    assert.deepEqual(connectProfilePhotoSize(1024, 768), { width: 126, height: 164 });
+  });
+
+  it("shows a location only when the profile opted into sharing a non-empty value", () => {
+    assert.equal(connectProfileLocation(true, "  Seattle  "), "Seattle");
+    assert.equal(connectProfileLocation(false, "Seattle"), null);
+    assert.equal(connectProfileLocation(true, "  "), null);
+    assert.equal(connectProfileLocation(true, null), null);
   });
 });

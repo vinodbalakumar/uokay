@@ -17,3 +17,19 @@ export function prioritizeAvailableProfiles(profiles: readonly UserProfile[]): U
 export function connectColumnCount(width: number, height: number): 1 | 2 {
   return width >= 720 && width / Math.max(1, height) < 1.9 ? 2 : 1;
 }
+
+/** Compact portrait dimensions for horizontal Connect cards. */
+export function connectProfilePhotoSize(width: number, height: number): { width: number; height: number } {
+  const columns = connectColumnCount(width, height);
+  const cardWidth = columns === 2
+    ? (Math.min(width, 980) - 46) / 2
+    : Math.max(0, Math.min(width, 680) - 32);
+  const photoWidth = Math.max(92, Math.min(126, Math.round(cardWidth * 0.33)));
+  return { width: photoWidth, height: Math.max(124, Math.min(164, Math.round(photoWidth * 1.3))) };
+}
+
+/** Only display a city when the member opted into sharing it and supplied a value. */
+export function connectProfileLocation(showLocation: boolean, locationName: string | null | undefined): string | null {
+  const trimmed = locationName?.trim();
+  return showLocation && trimmed ? trimmed : null;
+}
