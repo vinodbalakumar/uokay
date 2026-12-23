@@ -108,8 +108,7 @@
       ],
       "adaptiveIcon": {
         "backgroundColor": "#F5D5E2",
-        "foregroundImage": "./assets/android-icon-foreground.png",
-        "backgroundImage": "./assets/android-icon-background.png",
+        "foregroundImage": "./assets/icon.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
       "blockedPermissions": ["com.google.android.gms.permission.AD_ID"],
