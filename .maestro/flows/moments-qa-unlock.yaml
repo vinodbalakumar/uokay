@@ -4,7 +4,9 @@ appId: com.uokay.app
 - tapOn:
     id: tab-friends
 - tapOn:
-    id: uokay-moments
+    id: uokay-moments-section
+- assertVisible:
+    id: moments-feed
 - assertVisible: "Live Vibes"
 - assertVisible:
     id: moment-preview
@@ -27,9 +29,9 @@ appId: com.uokay.app
 - assertNotVisible:
     id: moment-unlock
 - tapOn:
-    id: uokay-nearby
+    id: uokay-nearby-section
 - tapOn:
-    id: uokay-moments
+    id: uokay-moments-section
 - assertVisible:
     id: moment-full
 - assertNotVisible:

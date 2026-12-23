@@ -1,21 +1,31 @@
 import { Ionicons } from "@expo/vector-icons";
 import type { CallMode, UserProfile } from "@uokay/contracts";
-import React from "react";
+import React, { useState, type ReactNode } from "react";
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from "react-native";
 import { LocalizedText as Text } from "./localization";
 import { ProfileAvatar } from "./ProfileAvatar";
 import { UOkayLogo } from "./UOkayLogo";
 import { canStartProfileCall, connectProfileStatus } from "./connect-profile-state";
+import { toggleFilterValue, type RecommendedFilters } from "./discovery-filters";
 import type { NearbyDiscoveryResponse } from "./nearby-discovery";
 import { colors, radius, sizes, spacing } from "./theme";
 
 type Props = {
+  activeSection: "nearby" | "moments";
+  momentsAvailable: boolean;
+  momentsContent?: ReactNode;
+  legacyContent?: ReactNode;
+  availableLanguages: readonly string[];
+  availableTopics: readonly string[];
+  selectedFilters: RecommendedFilters;
+  onFiltersChange: (filters: RecommendedFilters) => void;
   response: NearbyDiscoveryResponse | null;
   loading: boolean;
   error: string;
   balance: number | null;
   balanceLoading: boolean;
   onRefresh: () => void;
+  onSelectSection: (section: "nearby" | "moments") => void;
   onLocationSettings: () => void;
   onWallet: () => void;
   onProfile: (profile: UserProfile) => void;
@@ -24,11 +34,13 @@ type Props = {
 
 export function NearbyFriendsScreen(props: Props) {
   const { width } = useWindowDimensions();
-  const cardWidth = width >= 720 ? Math.min(width - 52, 780) : width - 32;
+  const parentMaxWidth = width >= 840 ? 760 : 600;
+  const cardWidth = Math.min(width, parentMaxWidth) - 42;
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const matches = props.response?.matches ?? [];
   const fallback = props.response?.languageFallback ?? [];
 
-  return <View testID="nearby-friends-screen" style={styles.root}>
+  return <View testID="uokay-community-screen" style={styles.root}>
     <View style={[styles.content, { width: cardWidth }]}>
       <View style={styles.topbar}>
         <UOkayLogo width={92} height={44} />
@@ -46,22 +58,35 @@ export function NearbyFriendsScreen(props: Props) {
       <View style={styles.titleRow}>
         <View style={styles.titleCopy}>
           <Text style={styles.eyebrow}>UOKAY COMMUNITY</Text>
-          <Text style={styles.title}>Nearby Friends</Text>
-          <Text style={styles.subtitle}>People who chose to share an approximate city or state.</Text>
+          <Text style={styles.title}>{props.activeSection === "nearby" ? "Nearby Friends" : "Moments"}</Text>
+          {props.activeSection === "nearby" ? <Text style={styles.subtitle}>People who chose to share an approximate city or state.</Text> : null}
         </View>
         <Pressable testID="nearby-refresh" accessibilityRole="button" accessibilityLabel="Refresh nearby friends" disabled={props.loading} onPress={props.onRefresh} style={styles.refresh}>
           {props.loading ? <ActivityIndicator size="small" color={colors.primaryButton} /> : <Ionicons name="refresh-outline" size={20} color={colors.primaryButton} />}
         </Pressable>
       </View>
       <View accessibilityRole="tablist" accessibilityLabel="UOkay sections" style={styles.sectionSwitch}>
-        <Pressable testID="uokay-nearby-section" accessibilityRole="tab" accessibilityState={{ selected: true }} onPress={props.onRefresh} style={[styles.sectionTab, styles.sectionTabActive]}>
-          <Ionicons name="location-outline" size={16} color={colors.white} /><Text style={styles.sectionTabActiveText}>Nearby</Text>
+        <Pressable testID="uokay-nearby-section" accessibilityRole="tab" accessibilityState={{ selected: props.activeSection === "nearby" }} onPress={() => props.onSelectSection("nearby")} style={[styles.sectionTab, props.activeSection === "nearby" && styles.sectionTabActive]}>
+          <Ionicons name="location-outline" size={16} color={props.activeSection === "nearby" ? colors.white : colors.primaryButton} /><Text style={props.activeSection === "nearby" ? styles.sectionTabActiveText : styles.sectionTabText}>Nearby</Text>
         </Pressable>
-        <Pressable testID="uokay-moments-section" accessibilityRole="tab" accessibilityLabel="Moments, coming soon" accessibilityState={{ selected: false, disabled: true }} disabled style={styles.sectionTab}>
-          <Ionicons name="sparkles-outline" size={16} color={colors.textMuted} /><Text style={styles.sectionTabText}>Moments · soon</Text>
-        </Pressable>
+        {props.momentsAvailable ? <Pressable testID="uokay-moments-section" accessibilityRole="tab" accessibilityState={{ selected: props.activeSection === "moments" }} onPress={() => props.onSelectSection("moments")} style={[styles.sectionTab, props.activeSection === "moments" && styles.sectionTabActive]}>
+          <Ionicons name="sparkles-outline" size={16} color={props.activeSection === "moments" ? colors.white : colors.primaryButton} /><Text style={props.activeSection === "moments" ? styles.sectionTabActiveText : styles.sectionTabText}>Moments</Text>
+        </Pressable> : null}
       </View>
 
+      {props.activeSection === "moments" ? <View testID="uokay-moments-content" style={styles.momentsContainer}>{props.momentsContent}</View> : <ScrollView testID="nearby-friends-screen" style={styles.nearbyScroll} contentContainerStyle={styles.nearbyScrollContent} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+      <View style={styles.filterArea}>
+        <Pressable testID="nearby-filters-toggle" accessibilityRole="button" accessibilityState={{ expanded: filtersOpen }} onPress={() => setFiltersOpen(open => !open)} style={styles.filterToggle}>
+          <Ionicons name="options-outline" size={17} color={colors.primaryButton} /><Text style={styles.filterToggleText}>Filters</Text>
+          {Object.values(props.selectedFilters).reduce((count, values) => count + (values?.length ?? 0), 0) > 0 ? <Text style={styles.filterCount}>{Object.values(props.selectedFilters).reduce((count, values) => count + (values?.length ?? 0), 0)}</Text> : null}
+          <Ionicons name={filtersOpen ? "chevron-up" : "chevron-down"} size={15} color={colors.textMuted} />
+        </Pressable>
+        {filtersOpen ? <View testID="nearby-filters-panel" style={styles.filterPanel}>
+          {props.availableLanguages.length > 0 ? <FilterRow label="Languages" values={props.availableLanguages} selected={props.selectedFilters.languages ?? []} onToggle={value => props.onFiltersChange({ ...props.selectedFilters, languages: toggleFilterValue(props.selectedFilters.languages ?? [], value) })} /> : null}
+          {props.availableTopics.length > 0 ? <FilterRow label="Interests" values={props.availableTopics} selected={props.selectedFilters.topics ?? []} onToggle={value => props.onFiltersChange({ ...props.selectedFilters, topics: toggleFilterValue(props.selectedFilters.topics ?? [], value) })} /> : null}
+          {!props.availableLanguages.length && !props.availableTopics.length ? <Text style={styles.filterEmpty}>Add languages or interests in Profile Settings to filter nearby people.</Text> : null}
+        </View> : null}
+      </View>
       {props.error ? <View testID="nearby-error-state" accessibilityRole="alert" style={styles.notice}>
         <Ionicons name="cloud-offline-outline" size={20} color={colors.error} />
         <View style={styles.noticeCopy}><Text style={styles.noticeTitle}>Nearby friends unavailable</Text><Text style={styles.noticeBody}>{props.error}</Text></View>
@@ -116,11 +141,20 @@ export function NearbyFriendsScreen(props: Props) {
       </View> : null}
 
       {props.response?.status === "READY" && matches.length === 0 ? <View testID="nearby-empty-ready" style={styles.emptyState}><Text style={styles.emptyTitle}>Nearby friends will appear here</Text><Text style={styles.emptyBody}>Pull to refresh to check again.</Text></View> : null}
+      {props.legacyContent}
+      </ScrollView>}
     </View>
   </View>;
 }
 
 function scopeText(scope: "CITY" | "STATE") { return scope === "CITY" ? "Same city" : "Same state"; }
+
+function FilterRow({ label, values, selected, onToggle }: { label: string; values: readonly string[]; selected: readonly string[]; onToggle: (value: string) => void }) {
+  return <View style={styles.filterRow}><Text style={styles.filterLabel}>{label}</Text><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterValues}>{values.map(value => {
+    const active = selected.includes(value);
+    return <Pressable key={value} testID={`nearby-filter-${label.toLowerCase()}-${value}`} accessibilityRole="button" accessibilityState={{ selected: active }} onPress={() => onToggle(value)} style={[styles.filterChip, active && styles.filterChipActive]}><Text numberOfLines={1} style={[styles.filterChipText, active && styles.filterChipTextActive]}>{value}</Text></Pressable>;
+  })}</ScrollView></View>;
+}
 
 function LocationNotice({ testID, icon, title, body, onOpenSettings }: { testID: string; icon: keyof typeof Ionicons.glyphMap; title: string; body: string; onOpenSettings: () => void }) {
   return <View testID={testID} style={styles.locationNotice}>
@@ -162,7 +196,7 @@ function ModeButton({ testID, mode, enabled, onPress }: { testID: string; mode: 
 
 const styles = StyleSheet.create({
   root: { width: "100%", alignItems: "center" },
-  content: { maxWidth: 840, gap: spacing.medium, paddingBottom: spacing.large },
+  content: { flex: 1, minHeight: 0, maxWidth: 840, gap: spacing.medium, paddingBottom: spacing.small },
   topbar: { minHeight: 50, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: spacing.small },
   topbarActions: { flexDirection: "row", alignItems: "center", gap: spacing.xsmall },
   balancePill: { minHeight: sizes.touchTarget, maxWidth: 200, flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 9, borderRadius: radius.pill, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white },
@@ -180,6 +214,22 @@ const styles = StyleSheet.create({
   sectionTabActive: { borderColor: colors.primaryButton, backgroundColor: colors.primaryButton },
   sectionTabText: { color: colors.textMuted, fontSize: 12, fontWeight: "700" },
   sectionTabActiveText: { color: colors.white, fontSize: 12, fontWeight: "800" },
+  nearbyScroll: { flex: 1, minHeight: 0 },
+  nearbyScrollContent: { gap: spacing.medium, paddingBottom: spacing.large },
+  momentsContainer: { flex: 1, minHeight: 0, width: "100%" },
+  filterArea: { gap: spacing.xsmall },
+  filterToggle: { minHeight: sizes.touchTarget, flexDirection: "row", alignItems: "center", gap: spacing.xsmall, alignSelf: "flex-start", paddingHorizontal: spacing.small, borderRadius: radius.pill, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white },
+  filterToggleText: { color: colors.textPrimary, fontSize: 12, fontWeight: "700" },
+  filterCount: { minWidth: 20, height: 20, textAlign: "center", textAlignVertical: "center", overflow: "hidden", borderRadius: radius.pill, color: colors.white, backgroundColor: colors.primaryButton, fontSize: 10, fontWeight: "800" },
+  filterPanel: { gap: spacing.small, padding: spacing.small, borderRadius: 15, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white },
+  filterRow: { gap: spacing.xsmall },
+  filterLabel: { color: colors.textSecondary, fontSize: 10, fontWeight: "800", letterSpacing: 0.4 },
+  filterValues: { gap: spacing.xsmall },
+  filterChip: { minHeight: sizes.touchTarget, justifyContent: "center", maxWidth: 170, paddingHorizontal: spacing.small, borderRadius: radius.pill, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white },
+  filterChipActive: { borderColor: colors.pinkBorder, backgroundColor: colors.pinkSurface },
+  filterChipText: { color: colors.textSecondary, fontSize: 11, fontWeight: "600" },
+  filterChipTextActive: { color: colors.primaryButton, fontWeight: "800" },
+  filterEmpty: { color: colors.textMuted, fontSize: 11, lineHeight: 16 },
   loading: { minHeight: 92, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 10, borderRadius: radius.card, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white },
   notice: { minHeight: 68, flexDirection: "row", alignItems: "center", gap: spacing.small, padding: spacing.medium, borderRadius: 16, borderWidth: 1, borderColor: colors.errorBorder, backgroundColor: colors.errorSurface },
   noticeCopy: { flex: 1, minWidth: 0, gap: 2 },

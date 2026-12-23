@@ -5,6 +5,7 @@ import { buildNearbyDiscoveryPath, NEARBY_DISCOVERY_PATH } from "../src/nearby-d
 
 const screen = readFileSync(new URL("../src/NearbyFriendsScreen.tsx", import.meta.url), "utf8");
 const service = readFileSync(new URL("../src/services/api.ts", import.meta.url), "utf8");
+const appFlow = readFileSync(new URL("../../../.maestro/flows/uokay-nearby.yaml", import.meta.url), "utf8");
 
 test("nearby requests use the authenticated versioned route and bounded discovery filters", () => {
   assert.equal(NEARBY_DISCOVERY_PATH, "/api/v1/discovery/nearby");
@@ -22,16 +23,41 @@ test("Nearby screen displays coarse scope only and keeps language fallback separ
   assert.doesNotMatch(screen, /profile\.locationCity|profile\.locationState|distanceIn|distanceKm/);
 });
 
-test("Nearby and future Moments sections use compact native tabs; Moments stays disabled until real feed is ready", () => {
+test("Nearby and QA gated Moments use compact native sections and keep the existing friends content", () => {
   assert.match(screen, /testID="uokay-nearby-section"/);
   assert.match(screen, /testID="uokay-moments-section"/);
-  assert.match(screen, /accessibilityState=\{\{ selected: false, disabled: true \}\} disabled/);
+  assert.match(screen, /momentsAvailable \? <Pressable/);
+  assert.match(screen, /testID="nearby-friends-screen"/);
   assert.match(screen, /sectionTab: \{ flex: 1, minHeight: sizes\.touchTarget/);
   assert.match(screen, /modeButton: \{ width: sizes\.touchTarget, minHeight: sizes\.touchTarget/);
+});
+
+test("UOkay tab offers only the synthetic QA gated Moments endpoint and removes blocked creators", () => {
+  const app = readFileSync(new URL("../App.tsx", import.meta.url), "utf8");
+  const moments = readFileSync(new URL("../src/MomentsScreen.tsx", import.meta.url), "utf8");
+  assert.match(app, /screen !== "friends" \|\| !session \|\| !momentsQaEnabled/);
+  assert.match(app, /canShowMoments\(session, controller\.signal\)/);
+  assert.match(app, /<MomentsScreen/);
+  assert.match(app, /onUnavailable=\{\(\) => \{ setMomentsAvailable\(false\); setUokaySection\("nearby"\); \}\}/);
+  assert.match(app, /setMomentBlockedCreatorIds\(current => new Set\(current\)\.add\(creatorId\)\)/);
+  assert.match(app, /profiles=\{momentPermittedProfiles\}/);
+  assert.match(moments, /export const momentsQaEnabled = momentsEnabled/);
+  assert.match(moments, /testID="moments-feed"/);
 });
 
 test("location states point to profile settings without requesting location from the screen", () => {
   assert.match(screen, /onLocationSettings: \(\) => void/);
   assert.match(screen, /testID="nearby-open-location-settings"/);
   assert.doesNotMatch(screen, /requestForegroundPermissionsAsync|requestPermissionsAsync|Location\.get/);
+});
+
+test("Maestro covers the actual signed-in UOkay navigation and both QA Moments selectors match native IDs", () => {
+  assert.match(appFlow, /id: tab-friends/);
+  assert.match(appFlow, /id: uokay-community-screen/);
+  assert.match(appFlow, /id: nearby-friends-screen/);
+  for (const file of ["moments-qa-safety.yaml", "moments-qa-unlock.yaml"]) {
+    const flow = readFileSync(new URL(`../../../.maestro/flows/${file}`, import.meta.url), "utf8");
+    assert.match(flow, /id: uokay-moments-section/);
+    assert.match(flow, /id: moments-feed/);
+  }
 });

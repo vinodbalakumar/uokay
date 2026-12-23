@@ -42,6 +42,10 @@ import { formatPresenceSchedule, presenceColor, presenceLabel } from "./src/pres
 import { CelebrityConnectScreen } from "./src/CelebrityConnectScreen";
 import { CreatorSpotlightScreen } from "./src/CreatorSpotlightScreen";
 import { ConnectScreen } from "./src/ConnectScreen";
+import { NearbyFriendsScreen } from "./src/NearbyFriendsScreen";
+import type { NearbyDiscoveryResponse } from "./src/nearby-discovery";
+import { getNearbyDiscovery } from "./src/services/api";
+import { MomentsScreen, canShowMoments, momentsQaEnabled } from "./src/MomentsScreen";
 import { favouritesStore, useFavouritesStore } from "./src/favourites-store";
 import { CallFeedbackScreen } from "./src/CallFeedbackScreen";
 import { LiveMediaRoom } from "./src/LiveMediaRoom.native";
@@ -483,6 +487,19 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
   const [conversations, setConversations] = useState<ConversationSummary[]>([]);
   const [socialLoading, setSocialLoading] = useState(false);
   const [socialError, setSocialError] = useState("");
+  const [nearbyDiscovery, setNearbyDiscovery] = useState<NearbyDiscoveryResponse | null>(null);
+  const [nearbyDiscoveryLoading, setNearbyDiscoveryLoading] = useState(false);
+  const [nearbyDiscoveryError, setNearbyDiscoveryError] = useState("");
+  const nearbyDiscoveryRequestRef = useRef(0);
+  const [nearbyFilters, setNearbyFilters] = useState<RecommendedFilters>({});
+  const [uokaySection, setUokaySection] = useState<"nearby" | "moments">("nearby");
+  const [momentsAvailable, setMomentsAvailable] = useState(false);
+  const [momentBlockedCreatorIds, setMomentBlockedCreatorIds] = useState<Set<string>>(() => new Set());
+  useEffect(() => {
+    nearbyDiscoveryRequestRef.current += 1;
+    setNearbyDiscovery(null); setNearbyDiscoveryError(""); setNearbyDiscoveryLoading(false);
+    setNearbyFilters({}); setUokaySection("nearby"); setMomentsAvailable(false); setMomentBlockedCreatorIds(new Set());
+  }, [session?.user.id]);
   const [notifications, setNotifications] = useState<NotificationView[]>([]);
   const [notificationsLoading, setNotificationsLoading] = useState(false);
   const [notificationsUpdating, setNotificationsUpdating] = useState(false);
@@ -993,6 +1010,33 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
     finally { setSocialLoading(false); }
   }, [session, notify]);
 
+  const refreshNearbyDiscovery = useCallback(async (filters: RecommendedFilters = nearbyFilters) => {
+    if (!session) { setNearbyDiscovery(null); return; }
+    const requestId = ++nearbyDiscoveryRequestRef.current;
+    setNearbyDiscoveryLoading(true); setNearbyDiscoveryError("");
+    try {
+      const result = await getNearbyDiscovery(session, filters, CONNECT_PAGE_SIZE);
+      if (nearbyDiscoveryRequestRef.current === requestId) setNearbyDiscovery(result);
+    }
+    catch (e) { if (nearbyDiscoveryRequestRef.current === requestId) setNearbyDiscoveryError(errorText(e)); }
+    finally { if (nearbyDiscoveryRequestRef.current === requestId) setNearbyDiscoveryLoading(false); }
+  }, [session, nearbyFilters]);
+
+  useEffect(() => {
+    if (screen !== "friends" || !session || !momentsQaEnabled) {
+      setMomentsAvailable(false);
+      setUokaySection("nearby");
+      return;
+    }
+    const controller = new AbortController();
+    setMomentsAvailable(false);
+    setUokaySection("nearby");
+    void canShowMoments(session, controller.signal).then(available => {
+      if (!controller.signal.aborted) setMomentsAvailable(available);
+    });
+    return () => controller.abort();
+  }, [screen, session]);
+
   const refreshNotifications = useCallback(async () => {
     if (!session) return;
     setNotificationsLoading(true); setNotificationsError("");
@@ -1062,11 +1106,11 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
       void refreshSocial();
       if (session) { setHostLoading(true); setHostStatusUnavailable(false); void getCreatorApplication(session).then((application) => { setHostApplication(application); setHostStatusUnavailable(false); }).catch(() => { setHostApplication(null); setHostStatusUnavailable(true); }).finally(() => setHostLoading(false)); }
     }
-    if (screen === "friends") void refreshSocial();
+    if (screen === "friends") { void refreshSocial(); void refreshNearbyDiscovery(); void loadDemoBalance(); }
     if (screen === "rooms" || screen === "room-category") void refreshRooms();
     if (screen === "notifications") void refreshNotifications();
     if (screen === "blocked") void refreshBlockedAccounts();
-  }, [screen, loadProfiles, appliedDiscoveryFilters, refreshSocial, refreshRooms, refreshNotifications, refreshBlockedAccounts, loadDemoBalance, loadSpinStatus, loadSpinHistory, session]);
+  }, [screen, loadProfiles, appliedDiscoveryFilters, refreshSocial, refreshNearbyDiscovery, refreshRooms, refreshNotifications, refreshBlockedAccounts, loadDemoBalance, loadSpinStatus, loadSpinHistory, session]);
   useEffect(() => {
     if (!session || !appIsForeground || (screen !== "home" && screen !== "discover")) return;
     void loadProfiles(appliedDiscoveryFilters, true);
@@ -1808,8 +1852,9 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
 
   const acceptedIds = new Set((friendsOverview?.friends ?? []).map(friend => friend.id));
   const acceptedConversations = conversations.filter(thread => acceptedIds.has(thread.participant.id));
-  const friendsPage = <ScrollView contentContainerStyle={[s.page, centered]} keyboardShouldPersistTaps="handled">
-    <View style={s.rowBetween}><View style={{ flex: 1 }}><Text style={s.eyebrow}>YOUR PEOPLE</Text><Text style={s.title}>Friends</Text></View><Pressable accessibilityRole="button" accessibilityLabel="Refresh friends and chats" onPress={() => void refreshSocial()} style={s.iconButton}><Ionicons name="refresh-outline" size={20} color={colors.primaryButton} /></Pressable></View>
+  const momentPermittedProfiles = profiles.filter(profile => !momentBlockedCreatorIds.has(profile.id) && !blockedAccounts.some(blocked => blocked.id === profile.id));
+  const friendsAndChatsContent = <View testID="friends-and-chats-section" style={{ width: "100%", gap: 14, paddingTop: 16, borderTopWidth: 1, borderColor: colors.border }}>
+    <View style={s.rowBetween}><View style={{ flex: 1 }}><Text style={s.eyebrow}>YOUR PEOPLE</Text><Text style={s.sectionTitle}>Friends & chats</Text></View><Pressable accessibilityRole="button" accessibilityLabel="Refresh friends and chats" onPress={() => void refreshSocial()} style={s.iconButton}><Ionicons name="refresh-outline" size={20} color={colors.primaryButton} /></Pressable></View>
     <Text style={s.body}>Text chats are available after both people accept a friend request.</Text>
     <Card><View style={s.rowBetween}><View style={{ flex: 1 }}><Text style={s.eyebrow}>MEET TOGETHER</Text><Text style={s.sectionTitle}>Friend-making rooms</Text><Text style={s.small}>Browse local group conversations and join as a listener. Audio and video are not connected in this build.</Text></View><Ionicons name="people-circle-outline" size={28} color={colors.primaryButton} /></View><Button label="Browse group rooms" icon="chatbubbles-outline" variant="outline" onPress={() => setScreen("rooms")} /></Card>
     {socialError ? <Notice text={socialError} error /> : null}
@@ -1827,7 +1872,44 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
       {acceptedConversations.length === 0 ? <Text style={s.small}>Your text conversations will appear here.</Text> : null}
       {acceptedConversations.map(thread => <Pressable key={thread.id} accessibilityRole="button" accessibilityLabel={`Open chat with ${thread.participant.nickname}`} onPress={() => void openConversationWith(thread.participant, thread)} style={s.profileCard}><Avatar profile={thread.participant} size={48} /><View style={{ flex: 1, gap: 4 }}><Text style={s.profileName}>{thread.participant.nickname}</Text><Text numberOfLines={1} style={s.small}>{thread.lastMessage?.body ?? "No messages yet"}</Text></View><Ionicons name="chevron-forward" size={19} color={colors.textMuted} /></Pressable>)}
     </> : null}
-  </ScrollView>;
+    </View>;
+  const friendsPage = <View style={[s.page, centered, { flex: 1, minHeight: 0 }]}>
+    <NearbyFriendsScreen
+      activeSection={uokaySection}
+      momentsAvailable={momentsAvailable}
+      momentsContent={session && uokaySection === "moments" ? <MomentsScreen
+        key={`${session.user.id}:${blockedAccounts.map(account => account.id).sort().join(",")}:${[...momentBlockedCreatorIds].sort().join(",")}`}
+        session={session}
+        profiles={momentPermittedProfiles}
+        onCall={(profile, mode) => void callProfile(profile, mode)}
+        onBlocked={creatorId => {
+          setMomentBlockedCreatorIds(current => new Set(current).add(creatorId));
+          setProfiles(current => current.filter(profile => profile.id !== creatorId));
+          setOfflineProfiles(current => current.filter(profile => profile.id !== creatorId));
+          setNearbyDiscovery(current => current ? { ...current, matches: current.matches.filter(match => match.profile.id !== creatorId), languageFallback: current.languageFallback.filter(profile => profile.id !== creatorId) } : current);
+          void refreshBlockedAccounts();
+          void refreshNearbyDiscovery();
+        }}
+        onUnavailable={() => { setMomentsAvailable(false); setUokaySection("nearby"); }}
+      /> : null}
+      legacyContent={friendsAndChatsContent}
+      availableLanguages={session?.user.languages ?? []}
+      availableTopics={session?.user.interests ?? []}
+      selectedFilters={nearbyFilters}
+      onFiltersChange={filters => { setNearbyFilters(filters); void refreshNearbyDiscovery(filters); }}
+      response={nearbyDiscovery}
+      loading={nearbyDiscoveryLoading}
+      error={nearbyDiscoveryError}
+      balance={demoBalance}
+      balanceLoading={balanceLoading}
+      onRefresh={() => void refreshNearbyDiscovery()}
+      onSelectSection={setUokaySection}
+      onLocationSettings={() => openProfileRoute("location")}
+      onWallet={openWallet}
+      onProfile={profile => { setPerson(profile); setScreen("person"); }}
+      onCall={(profile, mode) => void callProfile(profile, mode)}
+    />
+  </View>;
 
   const liveGroupRooms = liveRooms.filter(room => room.status === "LIVE");
   const chooseRoomLanguage = (language: string) => {

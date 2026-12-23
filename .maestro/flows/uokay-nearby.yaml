@@ -1,0 +1,20 @@
+appId: com.uokay.app
+---
+# Existing signed-in QA session; exercises the user-facing middle UOkay tab.
+- launchApp:
+    appId: com.uokay.app
+    clearState: false
+- tapOn:
+    id: tab-friends
+- assertVisible:
+    id: uokay-community-screen
+- assertVisible:
+    id: uokay-nearby-section
+- assertVisible:
+    id: nearby-friends-screen
+- assertVisible:
+    id: nearby-filters-toggle
+- scrollUntilVisible:
+    element:
+      id: friends-and-chats-section
+    direction: DOWN

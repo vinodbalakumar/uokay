@@ -1,16 +1,7 @@
-import type { UserProfile } from "@uokay/contracts";
+import type { NearbyDiscoveryResponse, NearbyMatchScope, NearbyDiscoveryStatus } from "@uokay/contracts";
 
 export type NearbyDiscoveryFilters = { languages?: readonly string[]; topics?: readonly string[] };
-
-export type NearbyMatchScope = "CITY" | "STATE";
-export type NearbyDiscoveryStatus = "READY" | "LOCATION_SHARING_DISABLED" | "GPS_LOCATION_UNAVAILABLE" | "NO_MATCHES";
-
-/** Mirrors the authenticated API payload while the shared contract change is integrated. */
-export type NearbyDiscoveryResponse = {
-  status: NearbyDiscoveryStatus;
-  matches: Array<{ profile: UserProfile; matchScope: NearbyMatchScope }>;
-  languageFallback: UserProfile[];
-};
+export type { NearbyDiscoveryResponse, NearbyMatchScope, NearbyDiscoveryStatus };
 
 export const NEARBY_DISCOVERY_PATH = "/api/v1/discovery/nearby";
 

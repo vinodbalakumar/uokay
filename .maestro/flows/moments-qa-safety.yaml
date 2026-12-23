@@ -4,7 +4,9 @@ appId: com.uokay.app
 - tapOn:
     id: tab-friends
 - tapOn:
-    id: uokay-moments
+    id: uokay-moments-section
+- assertVisible:
+    id: moments-feed
 - tapOn:
     id: moment-options
     index: 0
