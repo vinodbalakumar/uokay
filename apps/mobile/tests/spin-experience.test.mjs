@@ -95,3 +95,12 @@ test("spin actions do not expand to fill the scrollable viewport", () => {
   assert.doesNotMatch(screen, /primaryAction:\s*\{[^}]*\bflex:\s*1/);
   assert.match(screen, /page:\s*\{\s*flexGrow:\s*1/);
 });
+
+test("regular spin ready count and test ad progress remain distinct", () => {
+  assert.match(screen, /readySpins = \(status\?\.eligible \? 1 : 0\) \+ adSpins/);
+  assert.match(screen, /SPINS"\} READY/);
+  assert.match(screen, /Test ads completed: \{qaCompleted\}\/10/);
+  assert.match(screen, /accessibilityRole="progressbar"/);
+  assert.match(screen, /qaCompleted = 10 - qaRemaining/);
+  assert.doesNotMatch(screen, /Win UCoins every day/);
+});

@@ -68,7 +68,10 @@ export function SpinWinScreen({ status, receipt, stage, loading, submitting, err
   const onWatchAd = externalWatchAd ?? (qaAdsBuild && session && testRemaining !== null ? () => void watchNativeAd() : undefined);
   const adPlaying = externalPlaying || nativePlaying;
   const adMessage = nativeMessage || externalMessage;
-  const adRemaining = Math.min(status?.rewardedAd?.viewsRemaining ?? 0, testRemaining ?? 10, qaStatus?.sampleViewsRemaining ?? 10);
+  const qaRemaining = Math.max(0, Math.min(10, testRemaining ?? 10, qaStatus?.sampleViewsRemaining ?? 10));
+  const qaCompleted = 10 - qaRemaining;
+  const adRemaining = Math.min(status?.rewardedAd?.viewsRemaining ?? 0, qaRemaining);
+  const readySpins = (status?.eligible ? 1 : 0) + adSpins;
   const adsEnabled = Boolean(status?.rewardedAd?.available && onWatchAd);
   const canSpin = Boolean(status?.eligible || adSpins > 0);
   const source = status?.eligible ? "DAILY_FREE" : "REWARDED_AD";
@@ -89,12 +92,13 @@ export function SpinWinScreen({ status, receipt, stage, loading, submitting, err
     <View style={styles.hero}>
       <View style={styles.eyebrow}><Ionicons name="sparkles" color="#A96C22" size={15} /><Text style={styles.eyebrowText}>DAILY REWARDS</Text></View>
       <Text accessibilityRole="header" style={styles.title}>Spin &amp; Win</Text>
-      <Text style={styles.subtitle}>A little luck. A little delight. Win UCoins every day.</Text>
+      <Text style={styles.subtitle}>A little luck. A little delight. Try for UCoins every day.</Text>
     </View>
     {status && error ? <ErrorNotice message={error} onRetry={onRetry} /> : null}
     {loading && !status ? <View style={styles.stateCard}><ActivityIndicator color={colors.primaryButton} /><Text style={styles.stateTitle}>Checking your spin…</Text></View> : null}
     {!loading && !status && error ? <View style={styles.stateCard}><Text style={styles.stateTitle}>Spin rewards couldn’t load</Text><Text style={styles.subtitle}>{error}</Text><Pressable accessibilityRole="button" onPress={onRetry} style={styles.secondaryAction}><Text style={styles.secondaryActionText}>Try again</Text></Pressable></View> : null}
     {status ? <>
+      <View style={styles.readyPill} accessible accessibilityLabel={readySpins + " regular spins ready"}><Ionicons name="sparkles" color={colors.primaryButton} size={15}/><Text style={styles.readyText}>{readySpins} {readySpins === 1 ? "SPIN" : "SPINS"} READY</Text></View>
       <View style={styles.summary}>
         <View style={styles.summaryColumn}><Text style={styles.summaryLabel}>FREE SPIN</Text><Text style={styles.summaryValue}>{status.eligible ? "1 available" : cooldown ?? "Unavailable"}</Text></View>
         <View style={styles.summaryDivider} />
@@ -110,13 +114,13 @@ export function SpinWinScreen({ status, receipt, stage, loading, submitting, err
       </Pressable>
       <View style={styles.adCard}>
         <View style={styles.adIcon}><Ionicons name="play-circle" size={30} color="#2775E6" /></View>
-        <View style={styles.adCopy}><Text style={styles.cardTitle}>Watch Test Ad &amp; Spin</Text><Text style={styles.cardDetail}>{adsEnabled ? `${adRemaining} of ${status.rewardedAd?.dailyLimit ?? 10} QA test ads remaining` : "Rewarded ads are unavailable · 10 verified views / 24h when enabled"}</Text></View>
+        <View style={styles.adCopy}><Text style={styles.cardTitle}>Watch Test Ad &amp; Spin</Text><Text style={styles.cardDetail}>{adsEnabled ? `${adRemaining} of ${status.rewardedAd?.dailyLimit ?? 10} QA test ads remaining` : "Rewarded ads are unavailable · 10 verified views / 24h when enabled"}</Text>{adsEnabled && testRemaining !== null ? <><Text style={styles.adProgressText}>Test ads completed: {qaCompleted}/10</Text><View accessible accessibilityRole="progressbar" accessibilityLabel="Completed test ads" accessibilityValue={{ min: 0, max: 10, now: qaCompleted }} style={styles.adProgressTrack}><View style={[styles.adProgressFill, { width: (qaCompleted * 10 + "%") as `${number}%` }]} /></View></> : null}</View>
         <Pressable accessibilityRole="button" accessibilityState={{ disabled: !adsEnabled || busy || adRemaining <= 0 }} disabled={!adsEnabled || busy || adRemaining <= 0} onPress={onWatchAd} style={[styles.adButton, (!adsEnabled || busy || adRemaining <= 0) && styles.disabledAction]}>
           {adPlaying ? <ActivityIndicator color="#FFFFFF" /> : <Text style={styles.adButtonText}>{adsEnabled ? "Watch" : "Unavailable"}</Text>}
         </Pressable>
       </View>
       {adMessage ? <Text accessibilityLiveRegion="polite" style={styles.hint}>{adMessage}</Text> : null}
-      {onAddCoins ? <Pressable accessibilityRole="button" onPress={onAddCoins} style={styles.rulesCard}><Ionicons name="add-circle-outline" color={colors.primaryButton} size={23}/><View style={styles.adCopy}><Text style={styles.cardTitle}>Add UCoins</Text><Text style={styles.cardDetail}>View demo UCoin options (no actual payment).</Text></View><Ionicons name="chevron-forward" color={colors.primaryButton} size={20}/></Pressable> : null}
+      {onAddCoins ? <Pressable accessibilityRole="button" disabled={busy} onPress={onAddCoins} style={styles.rulesCard}><Ionicons name="add-circle-outline" color={colors.primaryButton} size={23}/><View style={styles.adCopy}><Text style={styles.cardTitle}>Add UCoins</Text><Text style={styles.cardDetail}>View demo UCoin options (no actual payment).</Text></View><Ionicons name="chevron-forward" color={colors.primaryButton} size={20}/></Pressable> : null}
       {qaStatus?<Pressable accessibilityRole="button" disabled={busy} onPress={()=>setQaStep("spin")} style={styles.rulesCard}><Ionicons name="sparkles-outline" color={colors.primaryButton} size={23}/><View style={styles.adCopy}><Text style={styles.cardTitle}>Test Spin � {qaStatus.availableTestSpins} available</Text><Text style={styles.cardDetail}>Separate QA simulation. No UCoins or prizes.</Text></View><Ionicons name="chevron-forward" color={colors.primaryButton} size={20}/></Pressable>:null}
       {qaStatus?<Pressable accessibilityRole="button" disabled={busy} onPress={()=>setQaStep("cart")} style={styles.buyCard}><Ionicons name="cart-outline" size={24} color="#A96C22"/><View style={styles.adCopy}><Text style={styles.cardTitle}>Buy Spins � TEST</Text><Text style={styles.cardDetail}>QA cart and UPI-style simulated checkout, no charge.</Text></View><Ionicons name="chevron-forward" size={18} color={colors.textMuted}/></Pressable>:<View style={styles.buyCard}><Ionicons name="wallet-outline" size={24} color="#A96C22"/><View style={styles.adCopy}><Text style={styles.cardTitle}>Buy Spins</Text><Text style={styles.cardDetail}>Spin packages are unavailable</Text></View><Ionicons name="lock-closed-outline" size={18} color={colors.textMuted}/></View>}
       <Pressable accessibilityRole="button" onPress={onRules} style={styles.rulesCard}><Ionicons name="information-circle-outline" color={colors.primaryButton} size={23}/><View style={styles.adCopy}><Text style={styles.cardTitle}>Prizes &amp; Rules</Text><Text style={styles.cardDetail}>See reward chances, free spin timing and ad eligibility.</Text></View><Ionicons name="chevron-forward" color={colors.primaryButton} size={20}/></Pressable>
@@ -193,6 +197,8 @@ const styles = StyleSheet.create({
   summaryLabel: { color: colors.textSecondary, fontSize: 10, letterSpacing: 0.8, fontWeight: "800" },
   summaryValue: { color: "#28172E", fontSize: 16, fontWeight: "900", fontVariant: ["tabular-nums"] },
   wheelStage: { alignItems: "center", justifyContent: "center", gap: 4, paddingVertical: 2 },
+  readyPill: { alignSelf: "center", flexDirection: "row", alignItems: "center", gap: 6, paddingVertical: 6, paddingHorizontal: 14, borderRadius: 18, backgroundColor: colors.pinkSurface, borderWidth: 1, borderColor: "#F3C8DC" },
+  readyText: { color: colors.primaryButton, fontSize: 12, fontWeight: "900", letterSpacing: 0.7 },
   hint: { color: colors.textSecondary, fontSize: 11, lineHeight: 15, textAlign: "center" },
   primaryAction: { minHeight: 56, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 9, paddingHorizontal: 14, borderRadius: 27, backgroundColor: "#DE167A", elevation: 4, shadowColor: "#C50C6A", shadowOpacity: .22, shadowRadius: 10, shadowOffset: { width: 0, height: 5 } },
   primaryActionText: { color: "#FFFFFF", fontSize: 18, fontWeight: "900", textAlign: "center", letterSpacing: 0.5 },
@@ -202,6 +208,9 @@ const styles = StyleSheet.create({
   adCopy: { flex: 1, minWidth: 0, gap: 4 },
   cardTitle: { color: "#10121F", fontSize: 15, fontWeight: "900" },
   cardDetail: { color: "#625F76", fontSize: 12, lineHeight: 16 },
+  adProgressText: { color: "#315CA6", fontSize: 11, fontWeight: "800" },
+  adProgressTrack: { height: 5, borderRadius: 4, backgroundColor: "#D7E5FF", overflow: "hidden", width: "100%" },
+  adProgressFill: { height: "100%", borderRadius: 4, backgroundColor: "#4776FF" },
   adButton: { backgroundColor: "#4776FF", borderRadius: 13, paddingHorizontal: 10, paddingVertical: 10, minHeight: 44, alignItems: "center", justifyContent: "center" },
   adButtonText: { color: "#FFFFFF", fontSize: 12, fontWeight: "800" },
   buyCard: { flexDirection: "row", alignItems: "center", minHeight: 58, gap: 12, paddingHorizontal: 14, paddingVertical: 10, borderRadius: 17, borderColor: "#EEDDBF", borderWidth: 1, backgroundColor: "#FFF9ED" },
