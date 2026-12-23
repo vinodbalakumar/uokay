@@ -1,6 +1,7 @@
 import { describe, expect, it } from "@jest/globals";
 import { ForbiddenException } from "@nestjs/common";
 import { CreatorService } from "./creator.service.js";
+import { configuration } from "./config.js";
 
 describe("CreatorService.discover", () => {
   it("returns approved adult active profiles with authoritative presence and excludes blocked users", async () => {
@@ -143,6 +144,59 @@ describe("CreatorService.discover", () => {
     await new CreatorService(prisma as never).discover("viewer", 500);
 
     expect(queries[0]).toMatchObject({ take: 50, where: { status: "APPROVED", userId: { notIn: ["viewer"] } } });
+  });
+});
+
+describe("temporary QA creator profile", () => {
+  it("returns a clearly temporary, expiring host view only for the configured QA account", async () => {
+    const previous = { userId: configuration.qaTemporaryCreatorUserId, startsAt: configuration.qaTemporaryCreatorStartsAt, expiresAt: configuration.qaTemporaryCreatorExpiresAt };
+    const startsAt = new Date(Date.now() - 60_000).toISOString();
+    const expiresAt = new Date(Date.now() + 60_000).toISOString();
+    configuration.qaTemporaryCreatorUserId = "qa-user-1681";
+    configuration.qaTemporaryCreatorStartsAt = startsAt;
+    configuration.qaTemporaryCreatorExpiresAt = expiresAt;
+    try {
+      const prisma = {
+        creatorApplication: { findUnique: async () => null },
+        user: { findUnique: async () => ({ id: "qa-user-1681", nickname: "QA profile", status: "ACTIVE", qaTestAccount: true, dateOfBirth: new Date("1990-01-01T00:00:00.000Z") }) },
+      };
+      const application = await new CreatorService(prisma as never).getApplication("qa-user-1681");
+      expect(application).toMatchObject({ displayName: "QA profile", status: "APPROVED", qaTemporary: true, qaAccessExpiresAt: expiresAt });
+      expect(await new CreatorService(prisma as never).getApplication("same-name-non-qa")).toBeNull();
+    } finally {
+      configuration.qaTemporaryCreatorUserId = previous.userId;
+      configuration.qaTemporaryCreatorStartsAt = previous.startsAt;
+      configuration.qaTemporaryCreatorExpiresAt = previous.expiresAt;
+    }
+  });
+
+  it("discovers only the configured QA account from its real saved profile and never fabricates a live room", async () => {
+    const previous = { userId: configuration.qaTemporaryCreatorUserId, startsAt: configuration.qaTemporaryCreatorStartsAt, expiresAt: configuration.qaTemporaryCreatorExpiresAt };
+    const startsAt = new Date(Date.now() - 60_000).toISOString();
+    const expiresAt = new Date(Date.now() + 60_000).toISOString();
+    configuration.qaTemporaryCreatorUserId = "qa-user-1681";
+    configuration.qaTemporaryCreatorStartsAt = startsAt;
+    configuration.qaTemporaryCreatorExpiresAt = expiresAt;
+    try {
+      const account = {
+        id: "qa-user-1681", nickname: "Saved QA name", dateOfBirth: new Date("1990-01-01T00:00:00.000Z"),
+        status: "ACTIVE", qaTestAccount: true, avatarUrl: null, bio: "Saved profile bio", languages: ["Telugu"], interests: [],
+        lastSeenAt: new Date(), callAvailability: "AUDIO", gender: "FEMALE", audioCallsEnabled: true, videoCallsEnabled: false,
+        defaultAvatarId: null, defaultAvatar: null, initiatedCalls: [], receivedCalls: [], creatorFollowsReceived: [], hostedRooms: [],
+      };
+      const prisma = {
+        userBlock: { findMany: async () => [] },
+        creatorApplication: { findMany: async () => [] },
+        user: { findUnique: async () => account },
+      };
+      const profiles = await new CreatorService(prisma as never).discover("viewer", 20);
+      expect(profiles).toMatchObject([{ id: "qa-user-1681", nickname: "Saved QA name", displayName: "Saved QA name", bio: "Saved profile bio", qaTemporary: true, liveRoom: null }]);
+      expect(await new CreatorService({ ...prisma, user: { findUnique: async () => ({ ...account, id: "other-user", qaTestAccount: false }) } } as never).discover("viewer", 20)).toEqual([]);
+    } finally {
+      configuration.qaTemporaryCreatorUserId = previous.userId;
+      configuration.qaTemporaryCreatorStartsAt = previous.startsAt;
+      configuration.qaTemporaryCreatorExpiresAt = previous.expiresAt;
+    }
   });
 });
 

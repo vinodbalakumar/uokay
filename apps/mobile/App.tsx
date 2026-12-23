@@ -38,6 +38,7 @@ import { ProfileAvatar } from "./src/ProfileAvatar";
 import { PresenceSettingsSheet } from "./src/PresenceSettingsSheet";
 import { formatPresenceSchedule, presenceColor, presenceLabel } from "./src/presence";
 import { CelebrityConnectScreen } from "./src/CelebrityConnectScreen";
+import { CreatorSpotlightScreen } from "./src/CreatorSpotlightScreen";
 import { ConnectScreen } from "./src/ConnectScreen";
 import { favouritesStore, useFavouritesStore } from "./src/favourites-store";
 import { CallFeedbackScreen } from "./src/CallFeedbackScreen";
@@ -66,7 +67,7 @@ import { refreshForegroundApproximateLocation } from "./src/device-location";
 
 void SplashScreen.preventAutoHideAsync().catch(() => undefined);
 
-type Screen = "welcome" | "about" | "auth" | "verify" | "onboarding" | "home" | "discover" | "creator-connect" | "friends" | "rooms" | "room-category" | "room" | "games" | "history" | "spin" | "spin-history" | "spin-rules" | "profile" | "edit-profile" | "photo" | "gender-settings" | "discovery-settings" | "language-settings" | "location-settings" | "interest-settings" | "call-settings" | "avatar-selection" | "wallet" | "host" | "privacy" | "person" | "call" | "chat" | "report" | "settings" | "notifications" | "blocked" | "release-notes";
+type Screen = "welcome" | "about" | "auth" | "verify" | "onboarding" | "home" | "discover" | "creator-connect" | "spotlight" | "friends" | "rooms" | "room-category" | "room" | "games" | "history" | "spin" | "spin-history" | "spin-rules" | "profile" | "edit-profile" | "photo" | "gender-settings" | "discovery-settings" | "language-settings" | "location-settings" | "interest-settings" | "call-settings" | "avatar-selection" | "wallet" | "host" | "privacy" | "person" | "call" | "chat" | "report" | "settings" | "notifications" | "blocked" | "release-notes";
 type Tab = Extract<Screen, "home" | "discover" | "friends" | "rooms" | "history">;
 type PendingAuth = { countryCode: string; phoneNumber: string };
 const API_BOOTSTRAP_TIMEOUT_MS = 3_500;
@@ -663,12 +664,13 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
   useEffect(() => {
     if (Platform.OS !== "android") return;
     const profileChildScreens: readonly string[] = PROFILE_CHILD_ROUTES;
-    if (!profileChildScreens.includes(screen) && screen !== "profile" && screen !== "about" && screen !== "auth" && screen !== "spin" && screen !== "room-category" && screen !== "creator-connect" && screen !== "release-notes") return;
+    if (!profileChildScreens.includes(screen) && screen !== "profile" && screen !== "about" && screen !== "auth" && screen !== "spin" && screen !== "room-category" && screen !== "creator-connect" && screen !== "spotlight" && screen !== "release-notes") return;
     const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
       if (screen === "profile") goBackFromProfile();
       else if (screen === "spin") setScreen("home");
       else if (screen === "room-category") setScreen("home");
       else if (screen === "creator-connect") setScreen("home");
+      else if (screen === "spotlight") setScreen("home");
       else if (screen === "avatar-selection") setScreen("photo");
       else if (screen === "photo") setScreen(photoReturnScreen);
       else if (screen === "edit-profile") editProfileBackRef.current();
@@ -1610,12 +1612,13 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
     : homeAvailableCount > 0 ? "People available now" : homeProfiles.length > 0 ? "Discover people" : "Discover people who share your interests";
   const spinBannerSubtitle = spinLoading && !spinStatus ? "Checking reward availability…" : spinError && !spinStatus ? "Rewards temporarily unavailable" : spinStatus?.eligible ? "Your free spin is ready" : spinStatus?.nextSpinAt ? `Next spin in ${spinCountdown(spinStatus.nextSpinAt, spinNow)}` : spinStatus ? "No spin available right now" : "Open rewards and check availability";
   const spinBannerActionLabel = spinStatus?.eligible ? "Spin Now" : "View";
-  const roomCategories: { id: RoomCategory; title: string; tint: string; artwork?: number; icon: keyof typeof Ionicons.glyphMap }[] = [
+  const roomCategories: { id: RoomCategory | "SPOTLIGHT"; title: string; tint: string; artwork?: number; icon: keyof typeof Ionicons.glyphMap }[] = [
     { id: "CONNECT_ROOMS", title: "Connect Rooms", tint: roomCategorySurfaces.connect, artwork: require("./assets/rooms/connect-rooms.jpg"), icon: "people" },
     { id: "MAKING_FRIENDS", title: "Making Friends", tint: roomCategorySurfaces.friends, artwork: require("./assets/rooms/making-friends.jpg"), icon: "heart" },
     { id: "CELEBRITY_LIVE", title: "Celebrity Connect", tint: roomCategorySurfaces.celebrity, artwork: require("./assets/rooms/celebrity-connect.jpg"), icon: "trophy" },
     { id: "RADIO", title: "Live Audio", tint: colors.blueSurface, artwork: require("./assets/rooms/live-radio.jpg"), icon: "radio" },
     { id: "FLIRT_LOUNGE_18_PLUS", title: "Flirt Room · 18+", tint: colors.pinkSurface, icon: "heart" },
+    { id: "SPOTLIGHT", title: "Spotlight", tint: colors.lavenderSurface, icon: "sparkles" },
   ];
   const returnableCall = call && ["QUEUED", "RINGING", "ACTIVE"].includes(call.status);
   const home = <ScrollView contentContainerStyle={[s.homePage, centered]} showsVerticalScrollIndicator={false}>
@@ -1670,6 +1673,7 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
         if (category.id === "MAKING_FRIENDS") { setScreen("discover"); return; }
         if (category.id === "RADIO" || category.id === "FLIRT_LOUNGE_18_PLUS") { setSelectedRoomCategory(category.id); setRoomCreateOpen(false); setScreen("rooms"); return; }
         if (category.id === "CELEBRITY_LIVE") { setScreen("creator-connect"); return; }
+        if (category.id === "SPOTLIGHT") { setScreen("spotlight"); return; }
         setLiveRooms([]); setRoomsError(""); setSelectedRoomCategory(category.id); setScreen("room-category");
       }} style={homeRoomStyles.card}>{category.artwork ? <Image source={category.artwork} resizeMode="cover" style={homeRoomStyles.artwork} /> : <View style={[homeRoomStyles.artwork, homeRoomStyles.artworkFallback, { backgroundColor: category.tint }]}><Ionicons name={category.icon} size={37} color={colors.primaryButton} /></View>}<View style={[homeRoomStyles.titlePanel, { backgroundColor: category.tint }]}><Text numberOfLines={2} style={homeRoomStyles.title}>{category.title}</Text></View></Pressable>)}
     </ScrollView>
@@ -2095,7 +2099,7 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
 
   const blockedAccountsPage = <ScrollView contentContainerStyle={[s.page, centered]}><Pressable accessibilityRole="button" accessibilityLabel="Back to Settings" onPress={() => setScreen("settings")} style={s.back}><Ionicons name="chevron-back" size={24} color={colors.textPrimary} /></Pressable><Text style={s.eyebrow}>PRIVACY & SAFETY</Text><Text style={s.title}>Blocked accounts</Text>{message ? <Notice text={message} error={error} /> : null}<BlockedAccounts accounts={blockedAccounts} loading={blockedAccountsLoading} error={blockedAccountsError} unblockingId={blockedAccountsUpdatingId} onRefresh={() => void refreshBlockedAccounts()} onUnblock={(account) => void unblockAccount(account)} /></ScrollView>;
 
-  const page = ({ welcome, about, auth, verify, onboarding, home, discover, "creator-connect": session ? <CelebrityConnectScreen session={session} onBack={() => setScreen("home")} onJoinRoom={(roomId, mediaMode) => void openCreatorRoom(roomId, mediaMode)} onCall={(creator: CreatorDiscoveryProfile, mode) => void callProfile(creator, mode)} /> : welcome, friends: friendsPage, rooms: roomsPage, "room-category": roomCategoryPage, room: roomPage, games: <ConversationGames onBack={() => setScreen("home")} />, chat: chatScreen, history: historyPage, spin: spinPage, "spin-history": spinHistoryPage, "spin-rules": spinRulesPage, profile, "edit-profile": profileEdit, photo: profilePhoto, "gender-settings": profileSettingsPage, "discovery-settings": profileSettingsPage, "language-settings": profileSettingsPage, "location-settings": profileSettingsPage, "interest-settings": profileSettingsPage, "call-settings": profileSettingsPage, "avatar-selection": avatarSelectionPage, wallet: walletPage, host: hostPage, privacy: privacyPage, person: personPage, call: callPage, report: reportPage, settings, "release-notes": <ReleaseNotesScreen onBack={() => setScreen("settings")} />, notifications: notificationsPage, blocked: blockedAccountsPage } as const)[screen];
+  const page = ({ welcome, about, auth, verify, onboarding, home, discover, "creator-connect": session ? <CelebrityConnectScreen session={session} onBack={() => setScreen("home")} onJoinRoom={(roomId, mediaMode) => void openCreatorRoom(roomId, mediaMode)} onCall={(creator: CreatorDiscoveryProfile, mode) => void callProfile(creator, mode)} /> : welcome, spotlight: session ? <CreatorSpotlightScreen session={session} onBack={() => setScreen("home")} onRequestIntro={(creator, mode) => callProfile(creator, mode)} onReport={startReport} onBlock={block} /> : welcome, friends: friendsPage, rooms: roomsPage, "room-category": roomCategoryPage, room: roomPage, games: <ConversationGames onBack={() => setScreen("home")} />, chat: chatScreen, history: historyPage, spin: spinPage, "spin-history": spinHistoryPage, "spin-rules": spinRulesPage, profile, "edit-profile": profileEdit, photo: profilePhoto, "gender-settings": profileSettingsPage, "discovery-settings": profileSettingsPage, "language-settings": profileSettingsPage, "location-settings": profileSettingsPage, "interest-settings": profileSettingsPage, "call-settings": profileSettingsPage, "avatar-selection": avatarSelectionPage, wallet: walletPage, host: hostPage, privacy: privacyPage, person: personPage, call: callPage, report: reportPage, settings, "release-notes": <ReleaseNotesScreen onBack={() => setScreen("settings")} />, notifications: notificationsPage, blocked: blockedAccountsPage } as const)[screen];
   const activeTabKey: Tab = screen === "creator-connect" || screen === "profile" ? "friends" : screen as Tab;
   const showTabBar = tabs.some(tab => tab.key === screen) || screen === "creator-connect" || screen === "profile";
   const tabBar = session && showTabBar ? <View style={[s.tabs, wide && s.rail]}>{wide ? <View style={{ paddingHorizontal: 12, paddingBottom: 22 }}><Brand /></View> : null}{tabs.map(tab => <Pressable key={tab.key} accessibilityRole="tab" accessibilityState={{ selected: activeTabKey === tab.key }} onPress={() => { setScreen(tab.key); setMessage(""); }} style={[s.tab, wide && s.tabWide, activeTabKey === tab.key && s.tabActive]}><Ionicons name={tab.icon} size={21} color={activeTabKey === tab.key ? colors.primaryButton : colors.textMuted} /><Text style={[s.tabLabel, activeTabKey === tab.key && s.tabLabelActive]}>{tab.label}</Text></Pressable>)}</View> : null;

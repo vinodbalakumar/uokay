@@ -21,7 +21,7 @@ function room(speakerCount = 1) {
 }
 
 describe("RoomsService", () => {
-  const originalRtc = { rtcProvider: configuration.rtcProvider, livekitUrl: configuration.livekitUrl, livekitApiKey: configuration.livekitApiKey, livekitApiSecret: configuration.livekitApiSecret, livekitPublicMediaReady: configuration.livekitPublicMediaReady };
+  const originalRtc = { rtcProvider: configuration.rtcProvider, livekitUrl: configuration.livekitUrl, livekitApiKey: configuration.livekitApiKey, livekitApiSecret: configuration.livekitApiSecret, livekitPublicMediaReady: configuration.livekitPublicMediaReady, qaTemporaryCreatorUserId: configuration.qaTemporaryCreatorUserId, qaTemporaryCreatorStartsAt: configuration.qaTemporaryCreatorStartsAt, qaTemporaryCreatorExpiresAt: configuration.qaTemporaryCreatorExpiresAt };
   afterEach(() => { Object.assign(configuration, originalRtc); jest.restoreAllMocks(); });
 
   it("filters live rooms by persisted language without changing block visibility rules", async () => {
@@ -141,6 +141,23 @@ describe("RoomsService", () => {
 
     await expect(service.create(hostId, { title: "Creator broadcast", language: "Hindi", category: "CELEBRITY_LIVE" }))
       .rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it("accepts an exact, adult QA account for temporary host eligibility but still fails closed when media is unavailable", async () => {
+    const previousEnv = configuration.nodeEnv;
+    configuration.nodeEnv = "development";
+    configuration.qaTemporaryCreatorUserId = hostId;
+    configuration.qaTemporaryCreatorStartsAt = new Date(Date.now() - 60_000).toISOString();
+    configuration.qaTemporaryCreatorExpiresAt = new Date(Date.now() + 60_000).toISOString();
+    try {
+      const prisma = {
+        user: { findFirst: async () => ({ id: hostId }), findUnique: async () => ({ id: hostId, status: "ACTIVE", qaTestAccount: true, dateOfBirth: new Date("1990-01-01T00:00:00.000Z") }) },
+        creatorApplication: { findUnique: async () => null },
+      };
+      const service = new RoomsService(prisma as unknown as PrismaService);
+      await expect(service.create(hostId, { title: "QA Radio", language: "English", category: "RADIO" }))
+        .rejects.toMatchObject({ response: { code: "ROOM_MEDIA_UNAVAILABLE" } });
+    } finally { configuration.nodeEnv = previousEnv; }
   });
 
   it("requires explicit Flirt Room consent and an adult account before creating a room", async () => {

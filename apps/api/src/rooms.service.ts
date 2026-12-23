@@ -5,6 +5,7 @@ import { AccessToken, RoomServiceClient, TrackSource } from "livekit-server-sdk"
 import { configuration } from "./config.js";
 import { PrismaService } from "./prisma.service.js";
 import { calculateAge, toUserProfile } from "./users.js";
+import { isActiveTemporaryQaCreatorAccess } from "./qa-temporary-creator-access.js";
 
 const includeRoom = {
   host: { include: { initiatedCalls: { where: { status: { in: ["QUEUED", "RINGING", "ACTIVE"] } }, select: { id: true } }, receivedCalls: { where: { status: { in: ["QUEUED", "RINGING", "ACTIVE"] } }, select: { id: true } } } },
@@ -382,10 +383,15 @@ export class RoomsService {
   }
 
   private async isApprovedCreator(userId: string): Promise<boolean> {
-    const application = await this.prisma.creatorApplication.findUnique({ where: { userId }, select: { status: true, user: { select: { status: true, dateOfBirth: true } } } });
-    const birthDate = application?.user.dateOfBirth;
-    if (application?.status !== "APPROVED" || application.user.status !== "ACTIVE" || !birthDate) return false;
-    return calculateAge(birthDate) >= 18;
+    const application = await this.prisma.creatorApplication.findUnique({ where: { userId }, select: { status: true, user: { select: { status: true, dateOfBirth: true, qaTestAccount: true } } } });
+    if (application?.status === "APPROVED" && application.user.status === "ACTIVE" && application.user.dateOfBirth && calculateAge(application.user.dateOfBirth) >= 18) return true;
+    const account = application?.user ?? await this.prisma.user.findUnique({ where: { id: userId }, select: { status: true, dateOfBirth: true, qaTestAccount: true } });
+    return Boolean(account && account.status === "ACTIVE" && account.dateOfBirth && calculateAge(account.dateOfBirth) >= 18 && isActiveTemporaryQaCreatorAccess({
+      assignment: { userId: configuration.qaTemporaryCreatorUserId, startsAt: configuration.qaTemporaryCreatorStartsAt, expiresAt: configuration.qaTemporaryCreatorExpiresAt },
+      userId,
+      qaTestAccount: account.qaTestAccount,
+      nodeEnv: configuration.nodeEnv,
+    }));
   }
 
   private liveKitRoomService(): RoomServiceClient | null {

@@ -217,6 +217,9 @@ export interface CreatorApplicationView {
   status: CreatorApplicationStatus;
   createdAt: string;
   updatedAt: string;
+  /** Present only for a time-bounded development QA assignment; no persisted approval is implied. */
+  qaTemporary?: true;
+  qaAccessExpiresAt?: string;
 }
 
 export interface CreatorFollowResult {
@@ -230,6 +233,8 @@ export interface CreatorDiscoveryProfile extends UserProfile {
   isFollowing: boolean;
   /** The creator's actual, open Celebrity Connect room, if one exists. */
   liveRoom: CreatorLiveRoom | null;
+  /** True only while the API's exact-account QA assignment is active. */
+  qaTemporary?: true;
 }
 
 export interface CreatorLiveRoom {

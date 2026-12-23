@@ -3,6 +3,8 @@ import type { CreatorApplicationView, CreatorDiscoveryProfile, CreatorFollowResu
 import { PrismaService } from "./prisma.service.js";
 import { RoomsService, type CreatorLiveMediaSnapshot } from "./rooms.service.js";
 import { toUserProfile } from "./users.js";
+import { configuration } from "./config.js";
+import { isActiveTemporaryQaCreatorAccess } from "./qa-temporary-creator-access.js";
 
 const ENGAGED_CALL_STATUSES = ["QUEUED", "RINGING", "ACTIVE"] as const;
 const CREATOR_PRESENCE_PRIORITY = { AVAILABLE: 0, BUSY: 1, DO_NOT_DISTURB: 2, AWAY: 3, OFFLINE: 4, UNKNOWN: 5 } as const;
@@ -20,6 +22,17 @@ export class CreatorService {
 
   async getApplication(userId: string): Promise<CreatorApplicationView | null> {
     const application = await this.prisma.creatorApplication.findUnique({ where: { userId } });
+    const qaAccount = await this.temporaryQaAccount(userId);
+    if (qaAccount) return {
+      id: `qa-temporary:${userId}`,
+      displayName: application?.displayName ?? qaAccount.nickname,
+      introduction: application?.introduction ?? "Temporary development QA creator access.",
+      status: "APPROVED",
+      createdAt: configuration.qaTemporaryCreatorStartsAt!,
+      updatedAt: new Date().toISOString(),
+      qaTemporary: true,
+      qaAccessExpiresAt: configuration.qaTemporaryCreatorExpiresAt!,
+    };
     return application ? toApplicationView(application) : null;
   }
 
@@ -64,13 +77,14 @@ export class CreatorService {
     const creatorRooms = applications.flatMap(({ user }) => (user.hostedRooms ?? []).map((room) => ({ roomId: room.id, hostUserId: user.id })));
     let mediaSnapshots = new Map<string, CreatorLiveMediaSnapshot>();
     try { if (this.rooms) mediaSnapshots = await this.rooms.getCreatorLiveMediaSnapshots(creatorRooms); } catch { /* Hide live state when LiveKit cannot verify it. */ }
-    return applications.map(({ displayName, user }) => {
+    const profiles = applications.map(({ displayName, user }) => {
       const room = user.hostedRooms?.[0];
       const media = room ? mediaSnapshots.get(room.id) : null;
       return {
         ...toUserProfile(user),
         displayName,
         isFollowing: (user.creatorFollowsReceived?.length ?? 0) > 0,
+        ...(this.hasActiveQaAssignment(user) ? { qaTemporary: true as const } : {}),
         liveRoom: room && media ? {
           id: room.id,
           title: room.title,
@@ -80,12 +94,38 @@ export class CreatorService {
           mediaMode: media.mediaMode,
         } : null,
       };
-    }).sort((left, right) => CREATOR_PRESENCE_PRIORITY[left.presence] - CREATOR_PRESENCE_PRIORITY[right.presence]).slice(0, requestedLimit);
+    });
+    const temporaryUserId = configuration.qaTemporaryCreatorUserId;
+    if (temporaryUserId && !excludedUserIds.has(temporaryUserId) && !profiles.some((profile) => profile.id === temporaryUserId)) {
+      const account = await this.prisma.user.findUnique({
+        where: { id: temporaryUserId },
+        include: {
+          initiatedCalls: { where: { status: { in: [...ENGAGED_CALL_STATUSES] } }, select: { id: true } },
+          receivedCalls: { where: { status: { in: [...ENGAGED_CALL_STATUSES] } }, select: { id: true } },
+          defaultAvatar: { select: { id: true, avatarCode: true, genderCategory: true, assetKey: true, displayName: true } },
+          creatorFollowsReceived: { where: { followerId: userId }, select: { followerId: true } },
+          hostedRooms: { where: { status: "LIVE", category: "CELEBRITY_LIVE" }, orderBy: { createdAt: "desc" }, take: 1 },
+        },
+      });
+      if (account && this.hasActiveQaAssignment(account)) {
+        const room = account.hostedRooms?.[0];
+        let media = room ? mediaSnapshots.get(room.id) : null;
+        if (room && !media && this.rooms) media = await this.rooms.getCreatorLiveMediaSnapshot(room.id, account.id).catch(() => null);
+        profiles.push({
+          ...toUserProfile(account),
+          displayName: account.nickname,
+          isFollowing: (account.creatorFollowsReceived?.length ?? 0) > 0,
+          liveRoom: room && media ? { id: room.id, title: room.title, language: room.language, createdAt: room.createdAt.toISOString(), viewerCount: media.viewerCount, mediaMode: media.mediaMode } : null,
+          qaTemporary: true,
+        });
+      }
+    }
+    return profiles.sort((left, right) => CREATOR_PRESENCE_PRIORITY[left.presence] - CREATOR_PRESENCE_PRIORITY[right.presence]).slice(0, requestedLimit);
   }
 
   async startLive(userId: string, input: StartCreatorLiveRoom) {
     const application = await this.prisma.creatorApplication.findUnique({ where: { userId }, select: { status: true } });
-    if (application?.status !== "APPROVED") throw new ForbiddenException({ code: "CREATOR_APPROVAL_REQUIRED", message: "Only an approved creator can start a live broadcast." });
+    if (application?.status !== "APPROVED" && !(await this.temporaryQaAccount(userId))) throw new ForbiddenException({ code: "CREATOR_APPROVAL_REQUIRED", message: "Only an approved creator can start a live broadcast." });
     const existing = await this.prisma.liveRoom.findFirst({ where: { hostUserId: userId, category: "CELEBRITY_LIVE", status: "LIVE" }, select: { id: true, createdAt: true, mediaMode: true } });
     if (existing) {
       const snapshot = await this.rooms?.getCreatorLiveMediaSnapshot(existing.id, userId).catch(() => null);
@@ -107,8 +147,9 @@ export class CreatorService {
         select: { userId: true },
       }),
     ]);
+    const temporaryAccount = application ? null : await this.temporaryQaAccount(creatorId);
     if (blocked) throw new ForbiddenException({ code: "CREATOR_FOLLOW_BLOCKED", message: "This creator is unavailable." });
-    if (!application) throw new NotFoundException({ code: "CREATOR_NOT_FOUND", message: "This creator profile is unavailable." });
+    if (!application && !temporaryAccount) throw new NotFoundException({ code: "CREATOR_NOT_FOUND", message: "This creator profile is unavailable." });
     await this.prisma.creatorFollow.upsert({
       where: { followerId_creatorId: { followerId: userId, creatorId } },
       create: { followerId: userId, creatorId },
@@ -125,6 +166,7 @@ export class CreatorService {
   async submitApplication(userId: string, displayName: string, introduction: string): Promise<CreatorApplicationView> {
     const cleanName = displayName.trim();
     const cleanIntroduction = introduction.trim();
+    if (await this.temporaryQaAccount(userId)) throw new ConflictException({ code: "CREATOR_QA_ACCESS_TEMPORARY", message: "Temporary QA creator access cannot be converted into a persisted creator application." });
     if (cleanName.length < 2 || cleanIntroduction.length < 20) {
       throw new BadRequestException({ code: "CREATOR_APPLICATION_INCOMPLETE", message: "Add a display name and an introduction of at least 20 characters." });
     }
@@ -150,6 +192,21 @@ export class CreatorService {
     if (application.status !== "PENDING") throw new ConflictException({ code: "CREATOR_APPLICATION_NOT_PENDING", message: "Only a pending application can be withdrawn." });
     const updated = await this.prisma.creatorApplication.update({ where: { userId }, data: { status: "WITHDRAWN" } });
     return toApplicationView(updated);
+  }
+
+  private async temporaryQaAccount(userId: string) {
+    if (configuration.qaTemporaryCreatorUserId !== userId) return null;
+    const account = await this.prisma.user.findUnique({ where: { id: userId }, select: { id: true, nickname: true, status: true, dateOfBirth: true, qaTestAccount: true } });
+    return account && this.hasActiveQaAssignment(account) ? account : null;
+  }
+
+  private hasActiveQaAssignment(account: { id: string; status: string; dateOfBirth: Date | null; qaTestAccount: boolean }): boolean {
+    return account.status === "ACTIVE" && account.dateOfBirth !== null && account.dateOfBirth <= adultBirthdateCutoff() && isActiveTemporaryQaCreatorAccess({
+      assignment: { userId: configuration.qaTemporaryCreatorUserId, startsAt: configuration.qaTemporaryCreatorStartsAt, expiresAt: configuration.qaTemporaryCreatorExpiresAt },
+      userId: account.id,
+      qaTestAccount: account.qaTestAccount,
+      nodeEnv: configuration.nodeEnv,
+    });
   }
 }
 
