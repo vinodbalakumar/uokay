@@ -283,6 +283,8 @@ model User {
   qaSpinOperations             QaSpinOperation[]
   spinAdGrants                 SpinAdGrant[]
   demoCreditGrant              DemoCreditGrant?
+  callGiftsSent                CallGift[] @relation("CallGiftSender")
+  callGiftsReceived            CallGift[] @relation("CallGiftRecipient")
   giftsSent                    VirtualGift[]                 @relation("GiftSender")
   giftsReceived                VirtualGift[]                 @relation("GiftRecipient")
   sentFriendRequests           FriendRequest[]               @relation("FriendRequestSender")
@@ -564,6 +566,7 @@ model CallSession {
   receiverWaitingLeaseId   String?        @db.Uuid
   initiator      User           @relation("CallInitiator", fields: [initiatorId], references: [id], onDelete: Cascade)
   receiver       User?          @relation("CallReceiver", fields: [receiverId], references: [id], onDelete: SetNull)
+  gifts          CallGift[]
   feedback       CallFeedback[]
 
   @@index([initiatorId, createdAt])
@@ -1147,6 +1150,25 @@ model SpinClaim {
   @@map("spin_claims")
 }
 
+model CallGift {
+  id             String @id @db.Uuid
+  callId         String @map("call_id") @db.Uuid
+  senderId       String @map("sender_id") @db.Uuid
+  recipientId    String @map("recipient_id") @db.Uuid
+  idempotencyKey String @map("idempotency_key") @db.VarChar(80)
+  giftCode       String @map("gift_code") @db.VarChar(32)
+  senderPoints   Int @map("sender_points")
+  recipientPoints Int @map("recipient_points")
+  receiptMode    String @map("receipt_mode") @db.VarChar(40)
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  call           CallSession @relation(fields: [callId], references: [id], onDelete: Cascade)
+  sender         User @relation("CallGiftSender", fields: [senderId], references: [id], onDelete: Cascade)
+  recipient      User @relation("CallGiftRecipient", fields: [recipientId], references: [id], onDelete: Cascade)
+  @@unique([senderId, idempotencyKey], map: "call_gifts_sender_replay_key")
+  @@index([callId, createdAt], map: "call_gifts_call_date_idx")
+  @@index([recipientId, createdAt], map: "call_gifts_recipient_date_idx")
+  @@map("call_gifts")
+}
 model VirtualGift {
   id             String   @id @default(uuid()) @db.Uuid
   roomId         String   @db.Uuid

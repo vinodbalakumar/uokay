@@ -907,3 +907,17 @@ export function uniqueSpinSponsoredBanners(value: unknown, now: number): SpinSpo
   const banners = rows as SpinSponsoredBanner[];
   return new Set(banners.map(x => x.placement)).size === banners.length ? banners : [];
 }
+
+/** Server-owned in-call gift availability. Receipt unit is explicitly noncash until policy approval. */
+export interface CallGiftAvailability {
+  available:boolean;
+  items:VirtualGiftCatalogItem[];
+  senderUnit:"DEMO_UCOINS";
+  receiptUnit:"DEMO_UCOINS";
+  redeemable:false;
+  payoutAvailable:false;
+}
+export interface CallGiftReceipt {
+  id:string; callId:string; senderId:string; recipientId:string; giftCode:string;
+  senderPoints:number; recipientPoints:number; unit:"DEMO_UCOINS"; redeemable:false; createdAt:string;
+}
