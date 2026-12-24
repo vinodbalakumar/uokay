@@ -1,0 +1,73 @@
+# UOkay parallel work tracking
+
+**Last verified checkpoint:** 2026-12-23 20:08 MST (America/Phoenix)
+
+**Integrated source checked:** `origin/develop` at `304a9d5` (runtime change `0a2d2dd`; later documentation only)
+
+**Installed/tested runtime candidate on both platforms:** `2cf14d7`. The newer Nearby fix is **not yet in either tested native app**.
+
+This is the living, cross-team execution checklist. The [master feature register](MASTER_FEATURE_REGISTER.md) remains the product/requirements inventory; this file tracks who is doing what, exact evidence, integration, and the next gate. A source merge, an installed build, and a real platform verification are different milestones.
+
+## Work split and integration rules
+
+| Work area | Assigned machine / branch | Responsibility |
+| --- | --- | --- |
+| Integration, backend, Android QA | Windows / `develop` integration (isolated feature branches for edits) | Android builds, phone/emulator QA, backend/API/database integration, secure LiveKit QA, private advertiser analytics and integration of reviewed changes. |
+| iOS, shared mobile UI | Mac / separate feature branch | iOS simulator build/QA and assigned mobile UI/source fixes, including Random selector and shared touch target/QA safety. Keep unrelated edits out; test and push feature branch for Windows-side integration into `develop`. |
+| Cross-platform release | Windows integration + Mac QA | Use a single reviewed source revision per subsequent paired build; run independent native tests in parallel, correlate evidence, then update this file. Never merge unreviewed code to `main`. |
+
+The owner authorized parallel work on both machines and Mac source work on its own feature branch. No real payments, payouts, production deployment, public RTC route, or additional device permissions are authorized by this division of work. External payment-provider approvals are intentionally deferred; focus on the app and private QA. Do not run expensive duplicate native builds while tests are active or resource safeguards are unmet.
+
+## Windows / Android and backend execution checklist
+
+| Task | Status | Evidence / result | Next action or blocker |
+| --- | --- | --- | --- |
+| Android latest build and launch | **Verified on Android QA emulator; handset artifact built** | Runtime `2cf14d7`: ARM64 and x86_64 QA APKs built; QA signature/hash checks passed; installed x86_64 hash matches artifact, app launched on Android 10. A signed QA APK is not a Play Store production release. | Physical Android handset, tablet and additional supported OS versions remain required for release evidence. |
+| Permission primer and signed-in Home | **Verified** | Actual Android QA: all three Choose buttons and Continue/Not now visible, enabled and 48dp. Owner-approved Not now opened existing signed-in Home; relaunch kept login and primer did not repeat. | Recheck on paired next runtime candidate and at narrow width / large text. |
+| Safe navigation, profile and Recents/Favourites | **Verified limited paths** | No-launch QA: signed-in Home, Recents/Favourites, Profile and Location navigation, Random selector visible with both Audio and Video choices; Audio disabled in the QA account's settings. No actual call initiated. | Complete full signed-in flows and measure performance; do not infer missing functionality from an intentionally disabled account preference. |
+| Nearby blank layout / header overlap | **Source fix merged; native retest pending** | Rendered Android screen reproduced blank independently of permissions; source fix `0a2d2dd` bounds outer and nested layout, constrains width and keeps header controls distinct; 7 focused tests pass, TSX transpilation has no errors. [Regression evidence](qa/nearby-layout-regression-2026-12-23.md), docs commit `304a9d5`. | Rebuild both native platforms from updated reviewed source, run no-launch Nearby flow; open/close Filters, verify distinct wallet/refresh, scroll to legacy friends area; phone/tablet and large text verification. |
+| Random selector and touch targets | **Defects observed; Mac feature work underway** | Android Cancel target clipped to about 26dp; native switches measured about 27dp. This is below the 48dp minimum target. | Mac feature branch owns shared source fixes; Windows integrates reviewed changes and verifies next Android build. |
+| Owner-supplied Spin video / rewards | **Verified one completed QA view on Android** | Actual permitted 165-second private clip playback completed. View counter 3→4 of 10 and test spins 1→2. No real payment, actual spin claim, or cash reward was made. | Verify interruption/no-reward behavior, full 10-view cap, server replay safety, and equivalent iOS playback; test only private QA content. |
+| Memory/smoothness | **Measurements collected; not pass** | Approximate app PSS: permission primer 154 MiB, signed-in Home 182 MiB, Spin 208 MiB. Startup lag observed. These are emulator measurements, not physical-phone or leak-test results. | Repeat controlled warm/cold navigation and memory delta checks using [performance and UX harness](mobile-performance-ux-qa.md), runtime fixes as necessary; record device/OS and sample conditions. |
+| Native permission safety | **Android restored; QA launch rule changed** | Maestro default launch unexpectedly granted four permissions, against intended no-grant test scope. The QA owner interrupted and restored only those four to false; readback confirmed false. Independent no-launch tests were used. | Keep app already running via explicit adb launch; omit `launchApp` in safe test flows and compare grants before/after. No actual sensor/call access allowed in these tests. |
+| Self-hosted LiveKit secure call QA | **In progress / media blocker** | Trusted TLS certificate previously issued, DNS-01 challenge removed, local HTTPS hostname/chain probe passed. Prior isolated pinned LiveKit test reached setup but combined TLS synthetic media client exited 2; prior free RAM below 2.6 GiB gate. [RTC runbook](qa/rtc-qa-certificate-and-local-livekit-readiness-2026-12-23.md), docs `84281c4`. Android AVD temporarily stopped preserving data for resource-safe retry. No public route exists; actual app-to-app audio/video not verified. | Identify actual test failure with diagnostics, retry isolated loopback only when RAM safe. Then prepare exact same-LAN transport and scoped routing approval; test two-way audio/video using authorized QA fixtures. No route/public exposure, camera/mic grant, production provider switch or recording without explicit authorization. |
+| Backend/private advertiser analytics | **Active source work; not deployed or verified** | Private QA campaign/report foundation started; no billable views, cash, customer records or real ads charged. | Validate authorization, idempotency, report math and privacy with synthetic records; commit/review/integrate in `develop`; no real-money or real customer activation. |
+| Push notification provider delivery | **Source foundation; real delivery pending** | Backend outbox/adapters and native token registration source merged earlier. Firebase/FCM credentials not configured/verified; Apple APNs credentials also pending. | Verify token lifecycle + permission/consent, configure actual provider credentials when authorized, test device delivery. Do not mark delivery verified from source tests. |
+
+## Mac / iOS feature-branch execution checklist
+
+| Task | Status | Evidence / result | Next action or blocker |
+| --- | --- | --- | --- |
+| Latest iOS simulator build and launch | **Verified on iPhone simulator** | Runtime `2cf14d7`, iOS 17.5 iPhone 12 simulator: build succeeded, strict code-sign check passed, installed bundle hash matched, app launched and previous signed-in account preserved. This is a simulator artifact, not an IPA or physical iPhone/TestFlight build. | Physical iPhone signing/distribution, iPad and additional iOS versions remain separate checks. |
+| Permission primer and signed-in Home | **Verified on simulator** | All three Choose and footer Continue/Not now controls visible with 48pt geometry. Owner-approved Not now test passed, app advanced to existing signed-in Home. | Repeat safe navigation from already-launched app; continue only under permission handling gate below. |
+| Profile / Location | **Partial; scroll retest pending** | Profile opens; first assertion could not find Location control because the screenshot shows it is below the viewport. This is not yet established as a missing control. | Use safe scrollUntilVisible from current app and verify Location display without requesting sensors. |
+| Random selector, shared UI touch and QA safety | **Assigned to feature branch; in progress** | Android found clipped Cancel (~26dp) and switches (~27dp); owner assigned Mac separate feature branch shared UI repair and QA safety. | Fix source with tests, push isolated reviewed branch; integrate Windows `develop`; verify 48pt/dp controls on both platforms, at large text and narrow sizes. No duplicate builds. |
+| Nearby layout and gated Moments | **Merged shared source; native retest pending** | New fix `0a2d2dd` (docs `304a9d5`) is not included in installed `2cf14d7`. | Pull integrated revision after source fixes; verify Nearby filters, header, scroll and existing content; honor gated Moments eligibility. |
+| Spin, full navigation and performance | **Pending safe device checks** | iOS signed-in Home verified. Median warm Home simulator host RSS approximately 185 MiB; not equivalent to an iPhone's app memory. Real iOS private-video completed view not verified. | Continue safe no-launch Home/Profile/Spin/Recents QA; compare device-safe responsiveness and memory, confirm authenticated completion/interruption/cap tests. |
+| Simulator permission safety | **Awaiting exact app-only reset approval** | Maestro's implicit permission grants were interrupted. Current simulator TCC settings show pre-existing grants from earlier automatic QA launch; the same service set was present in an earlier run and the current timestamp was overwritten. Exact pre-run values cannot independently be reconstructed. No new grant authorized, no intentional sensor access, recording or calls initiated. | Do not modify unknown settings or continue unsafe automatic launch. Request owner confirmation for reset of only this UOkay simulator app's permissions; preserve login, app data, other apps, host and unrelated accounts. After authorization verify actual denied/unset state, use no-launch flows and compare permission state. |
+| Two-way call / actual push delivery | **Blocked by shared dependencies** | No real audio/video app-to-app call or push receipt verified on iOS. | Coordinate Windows secure LiveKit same-LAN test and approved notification configuration; verify real test on this platform only after prerequisites. |
+
+## Cross-cutting decisions and gates
+
+- **Payments/payouts:** Owner deferred external provider approval work. Test mode only. [India monetization decisions](integrations/india-monetization-model.md) and [purchase readiness](integrations/payment-purchase-readiness.md); Diamonds-only earnings requirements were corrected in docs commit `82f905e`. No real purchase, cash-out or approval is implied.
+- **Native permissions:** Device permission changes require the explicitly approved scope. Test tools may silently grant permissions; avoid default Maestro launch, make a read-only baseline, use explicit adb/simctl launch, verify unchanged after every run. Never enable recording or activate actual sensors merely to make a test pass.
+- **Calls:** A successful request/accept signal, certificate issuance, verified HTTPS, or isolated synthetic RTP does not equal working app-to-app audio/video. Secure endpoint, participant membership, actual two-way media, hangup and safety checks each need evidence.
+- **Release:** Real external push delivery, payments/payouts, physical-device QA/load, public call hosting, store signing/review, and production rollout are separate gates. No promotion to production or `main` from this work plan.
+
+## Update protocol (continuous)
+
+1. Each platform owner updates this file after every material verified milestone, failed check needing action, source merge or new build. Record local timestamp, platform/OS, exact source revision, short outcome, evidence link, and the next gate. Avoid private identifiers, local secret/key paths, actual customer details, test tokens or provider credentials.
+2. Record **status accurately**: `Not started`, `In progress`, `Blocked`, `Source merged`, `Build signed/installed`, `Device verified`, or `Failed` (include reason). Source tests and device tests have separate evidence; never turn an unfinished or blocked task green.
+3. Work in isolated short-lived branches. Mac pushes the tested feature branch; Windows integration reviews and fast-forwards/merges only the intended changes into `develop`. Do not modify `main`, force push, wipe accounts/devices, or mix active workspaces. Refresh from remote `develop` before editing this tracker and resolve only actual conflicts.
+4. Commit updates to this one file (plus specific referenced evidence docs if necessary); merge/push docs-only to `develop` and verify remote HEAD. Preserve this canonical path. On each paired native build, record runtime revision and distinguish docs-only changes. Update the master register's related status when evidence warrants it; do not recreate separate conflicting trackers.
+5. Keep active QA runs independent. Fix reproducible defects on source branches while the other platform runs safe tests. Rebuild both platforms from a reviewed candidate only when resource gates allow; no unnecessary duplicate builds. Report actual blockers rather than repeating ETA promises.
+
+## Change log (material milestones)
+
+| Phoenix date / time | Revision / evidence | Change |
+| --- | --- | --- |
+| 2026-12-23 19:11–19:37 MST | `2cf14d7` | Android ARM64/x86_64 and iOS simulator builds completed; signed QA artifacts and installed source verified. |
+| 2026-12-23 evening | QA emulator/simulator observations | Both primer controls visible; explicit Not now passed to signed-in Home. Permission side effects in Maestro discovered and Android rollback verified. Safe flows required; iOS reset approval pending. |
+| 2026-12-23 evening | `84281c4` | Certificate and isolated TLS/media attempt documented; media not verified. |
+| 2026-12-23 evening | `0a2d2dd`, `304a9d5` | Nearby collapsed layout fix merged, 7 focused tests passed; both native retests pending. |
+| 2026-12-23 20:08 MST | This tracker | Owner's Windows/Android integration and Mac separate mobile feature-branch work split recorded; ongoing QA blockers and next checks indexed. |

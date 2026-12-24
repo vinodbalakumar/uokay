@@ -5,6 +5,8 @@
 **Source baseline checked:** `origin/develop` at `123df54`; nearby API source candidate `73de512`
 **Purpose:** one current index of requested product scope, merged source, platform build evidence, device verification, backend state, and remaining gates. This register does not replace detailed requirements, architecture, QA, privacy, or release documents linked below.
 
+**Current execution checklist:** [UOkay parallel work tracking](UOKAY_PARALLEL_WORK_TRACKING.md) records Windows/Android integration and Mac feature-branch QA status, verified milestones, blockers, and next actions.
+
 ## Reading and maintaining this register
 
 - **Requirement** records the current product intent, not implementation evidence.
