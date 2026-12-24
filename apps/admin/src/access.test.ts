@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { canViewAdminSection, type AdminSectionId } from "./access";
 
-const allSections: AdminSectionId[] = ["overview", "users", "creators", "reports", "calls", "rooms", "finance", "audit", "contact", "deletions", "settings", "release-notes"];
+const allSections: AdminSectionId[] = ["overview", "users", "creators", "reports", "calls", "rooms", "finance", "audit", "contact", "deletions", "settings", "release-notes", "advertiser-analytics"];
 
 describe("admin section visibility", () => {
   it("shows all sections to administrators", () => {
@@ -32,6 +32,13 @@ describe("admin section visibility", () => {
     expect(canViewAdminSection("MODERATOR", "release-notes")).toBe(false);
     expect(canViewAdminSection("SUPPORT", "release-notes")).toBe(false);
     expect(canViewAdminSection(undefined, "release-notes")).toBe(false);
+  });
+
+  it("restricts advertiser aggregate reports and QA setup to administrators", () => {
+    expect(canViewAdminSection("ADMIN", "advertiser-analytics")).toBe(true);
+    expect(canViewAdminSection("MODERATOR", "advertiser-analytics")).toBe(false);
+    expect(canViewAdminSection("SUPPORT", "advertiser-analytics")).toBe(false);
+    expect(canViewAdminSection(undefined, "advertiser-analytics")).toBe(false);
   });
 
   it("makes personal settings available to every signed-in admin role", () => {

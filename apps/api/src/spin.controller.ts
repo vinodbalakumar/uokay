@@ -82,7 +82,7 @@ export class SpinController {
   async qaVideoStream(@CurrentUser() user: UserClaims, @Req() request: Request, @Res() response: Response): Promise<void> {
     const range = typeof request.headers.range === "string" ? request.headers.range : request.headers.range ? "invalid" : undefined;
     const ifRange = typeof request.headers["if-range"] === "string" ? request.headers["if-range"] : undefined;
-    const asset = await this.qaVideo.readRange(user.sub, range, ifRange);
+    const asset = await this.qaVideo.readRange(user.sub, range, ifRange, request.query.attemptId);
     response.setHeader("Cache-Control", "private, no-store, no-cache, max-age=0, must-revalidate");
     response.setHeader("Accept-Ranges", "bytes");
     response.setHeader("Content-Type", QA_SPIN_VIDEO_CONTENT_TYPE);

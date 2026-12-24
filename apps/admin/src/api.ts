@@ -262,3 +262,8 @@ export async function updateAdminUserAccess(id: string, status: AdminUserAccessS
   if (result.id !== id || result.status !== status || result.revokedSessions < 0 || !Number.isInteger(result.revokedSessions)) throw new AdminApiError("The API returned an unexpected member access result.", 502);
   return { id: result.id, status, updatedAt: result.updatedAt, revokedSessions: result.revokedSessions };
 }
+
+
+export async function registerInternalQaAdFixture(token: string): Promise<void> {
+  await request("/admin/advertiser-analytics/register-internal-qa", token, { method: "POST", body: "{}" });
+}

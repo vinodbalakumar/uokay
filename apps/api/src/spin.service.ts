@@ -5,6 +5,7 @@ import { randomInt, randomUUID } from "node:crypto";
 import { configuration } from "./config.js";
 import { eligibleQaDemoAccount, qaDemoEnabled } from "./qa-demo-eligibility.js";
 import { PrismaService } from "./prisma.service.js";
+import { recordQaAdAttempt } from "./qa-ad-analytics.js";
 import { AD_ATTEMPT_MS, AD_VIEW_LIMIT, AD_WINDOW_MS, ADMOB_TEST_UNITS, hasQaAdPlayback, sameAdUnit, type AdMobVerifiedReceipt, type RewardedAdPlatform } from "./spin-admob-ssv.js";
 
 const SPIN_CONFIG_ID = "default";
@@ -96,6 +97,7 @@ export class SpinService {
       if (pending) throw new ConflictException({ code: "QA_VIDEO_PENDING", message: "A video is already in progress." });
       const expiresAt = new Date(now.getTime() + AD_ATTEMPT_MS);
       const attempt = await tx.spinAdGrant.create({ data: { userId, idempotencyKey: `qa-video:${randomUUID()}`, adUnit: null, grantedAt: now, expiresAt } });
+      await recordQaAdAttempt(tx, attempt.id);
       return { id: attempt.id, expiresAt: expiresAt.toISOString() };
     });
   }

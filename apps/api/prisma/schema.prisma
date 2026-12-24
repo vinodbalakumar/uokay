@@ -1118,6 +1118,8 @@ model SpinAdGrant {
   providerEventId  String?   @unique(map: "spin_ad_grants_provider_event_id_key") @map("provider_event_id") @db.VarChar(128)
   user             User      @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)
 
+  qaAdPlayback     QaAdPlayback?
+
   @@unique([userId, idempotencyKey], map: "spin_ad_grants_user_id_idempotency_key_key")
   @@index([userId, grantedAt], map: "spin_ad_grants_user_id_granted_at_idx")
   @@index([userId, consumedAt, grantedAt], map: "spin_ad_grants_user_id_consumed_at_granted_at_idx")
@@ -1203,4 +1205,52 @@ model QaSpinOperation {
   @@unique([userId, kind, idempotencyKey], map: "qa_spin_operations_replay_key")
   @@index([userId, createdAt], map: "qa_spin_operations_owner_date_idx")
   @@map("qa_spin_operations")
+}
+
+
+// Advertiser analytics is private QA only; no production media, client portal,
+// or billing is enabled. Playback ownership is inherited from SpinAdGrant.
+model QaAdvertiser {
+  id          String         @id @default(uuid()) @db.Uuid
+  code        String         @unique @db.VarChar(80)
+  displayName String         @map("display_name") @db.VarChar(120)
+  createdAt   DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  campaigns   QaAdCampaign[]
+  @@map("qa_advertisers")
+}
+
+model QaAdCampaign {
+  id           String        @id @default(uuid()) @db.Uuid
+  advertiserId String        @map("advertiser_id") @db.Uuid
+  code         String        @unique @db.VarChar(80)
+  displayName  String        @map("display_name") @db.VarChar(120)
+  createdAt    DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  advertiser   QaAdvertiser  @relation(fields: [advertiserId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  creatives    QaAdCreative[]
+  @@map("qa_ad_campaigns")
+}
+
+model QaAdCreative {
+  id                   String         @id @default(uuid()) @db.Uuid
+  campaignId           String         @map("campaign_id") @db.Uuid
+  code                 String         @unique @db.VarChar(80)
+  displayName          String         @map("display_name") @db.VarChar(120)
+  assetSha256          String         @unique @map("asset_sha256") @db.Char(64)
+  assetBytes           Int            @map("asset_bytes")
+  qaElapsedThresholdMs Int            @map("qa_elapsed_threshold_ms")
+  createdAt            DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  campaign             QaAdCampaign   @relation(fields: [campaignId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  playbacks            QaAdPlayback[]
+  @@map("qa_ad_creatives")
+}
+
+model QaAdPlayback {
+  attemptId        String       @id @map("attempt_id") @db.Uuid
+  creativeId       String       @map("creative_id") @db.Uuid
+  startedAt        DateTime     @default(now()) @map("started_at") @db.Timestamptz(3)
+  mediaRequestedAt DateTime?    @map("media_requested_at") @db.Timestamptz(3)
+  attempt          SpinAdGrant  @relation(fields: [attemptId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  creative         QaAdCreative @relation(fields: [creativeId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  @@index([creativeId, startedAt], map: "qa_ad_playbacks_creative_started_idx")
+  @@map("qa_ad_playbacks")
 }

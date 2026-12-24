@@ -43,6 +43,7 @@ import { SpinController } from "./spin.controller.js";
 import { SpinService } from "./spin.service.js";
 import { SpinQaVideoService } from "./spin-qa-video.service.js";
 import { SpinAdminController } from "./spin-admin.controller.js";
+import { QaAdAnalyticsController } from "./qa-ad-analytics.controller.js";
 import { MatrimonyController } from "./matrimony.controller.js";
 import { MatrimonyService } from "./matrimony.service.js";
 import { MatrimonyAdminController } from "./matrimony-admin.controller.js";
@@ -87,6 +88,7 @@ import { CallRecordingConsentService } from "./call-recording-consent.service.js
     OnboardingController,
     SpinController,
     SpinAdminController,
+    QaAdAnalyticsController,
     MatrimonyController,
     MatrimonyAdminController,
     AdminAuthController,

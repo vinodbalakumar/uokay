@@ -5,6 +5,7 @@ import { Injectable, NotFoundException } from "@nestjs/common";
 import { QA_SPIN_VIDEO_BYTES, QA_SPIN_VIDEO_CONTENT_TYPE, QA_SPIN_VIDEO_SHA256, type QaSpinVideoMetadata } from "@uokay/contracts";
 import { eligibleQaDemoAccount, qaDemoEnabled } from "./qa-demo-eligibility.js";
 import { PrismaService } from "./prisma.service.js";
+import { recordQaAdMediaRequest } from "./qa-ad-analytics.js";
 
 export type QaSpinVideoByteRange = { start: number; end: number };
 const privateVideoUnavailable = () => new NotFoundException({ code: "QA_VIDEO_UNAVAILABLE", message: "This video is unavailable." });
@@ -33,12 +34,13 @@ export class SpinQaVideoService {
     return { sha256: QA_SPIN_VIDEO_SHA256, bytes: QA_SPIN_VIDEO_BYTES, contentType: QA_SPIN_VIDEO_CONTENT_TYPE };
   }
 
-  async readRange(userId: string, rangeHeader?: string, ifRange?: string) {
+  async readRange(userId: string, rangeHeader?: string, ifRange?: string, attemptId?: unknown) {
     const bytes = await this.verifiedBytes(userId);
     const etag = `"${QA_SPIN_VIDEO_SHA256}"`;
     const range = ifRange && ifRange !== etag ? undefined : rangeHeader;
     const selected = parseQaSpinVideoRange(range);
     if (!selected) return null;
+    await recordQaAdMediaRequest(this.prisma, userId, attemptId);
     return { bytes: bytes.subarray(selected.start, selected.end + 1), range: selected, etag, isPartial: Boolean(range) };
   }
 

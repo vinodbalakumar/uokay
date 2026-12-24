@@ -62,7 +62,7 @@ export function SpinWinScreen({ status, receipt, stage, loading, submitting, err
     try {
       const source = await getQaSpinVideoSource(session);
       const attempt = await startQaVideoAttempt(session);
-      if (active.current) { setVideoAttempt(attempt.id); setVideoSource(source); setVideoError(""); }
+      if (active.current) { setVideoAttempt(attempt.id); setVideoSource({ ...source, uri: `${source.uri}?attemptId=${encodeURIComponent(attempt.id)}` }); setVideoError(""); }
       else await cancelQaVideo(session, attempt.id).catch(() => undefined);
     } catch (cause) {
       if (active.current) setNativeMessage(cause instanceof Error ? cause.message : "Video unavailable.");
