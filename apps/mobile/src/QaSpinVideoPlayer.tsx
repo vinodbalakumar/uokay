@@ -53,7 +53,10 @@ export function QaSpinVideoPlayer({ source, saving, completionFailed, error, onC
       <Text style={styles.detail}>Watch the whole video to receive a spin. Leaving early will not count.</Text>
       <VideoView player={player} style={styles.video} nativeControls={false} allowsPictureInPicture={false} contentFit="contain" />
       {error ? <Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text> : null}
-      {saving ? <View style={styles.saving}><ActivityIndicator color={colors.primaryButton} /><Text style={styles.detail}>Finishing…</Text></View> : <Pressable accessibilityRole="button" onPress={() => onCancel("closed")} style={styles.cancel}><Text style={styles.cancelText}>Close video</Text></Pressable>}
+      {saving ? <View style={styles.saving}><ActivityIndicator color={colors.primaryButton} /><Text style={styles.detail}>Finishing…</Text></View> : <>
+        {completionFailed ? <Pressable accessibilityRole="button" onPress={onRetryCompletion} style={styles.cancel}><Text style={styles.cancelText}>Retry completion</Text></Pressable> : null}
+        <Pressable accessibilityRole="button" onPress={() => onCancel("closed")} style={styles.cancel}><Text style={styles.cancelText}>Close video</Text></Pressable>
+      </>}
     </View>
   </Modal>;
 }

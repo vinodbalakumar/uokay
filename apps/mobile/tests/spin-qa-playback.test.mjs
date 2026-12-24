@@ -32,11 +32,12 @@ test("Watch Video uses the authenticated private API stream and validates server
   assert.match(api, /If-Range/);
   assert.match(api, /QA_SPIN_VIDEO_SHA256/);
   assert.match(api, /QA_SPIN_VIDEO_BYTES/);
-  assert.match(screen, /getQaSpinVideoSource\(target\)/);
+  assert.match(screen, /getQaSpinVideoSource\(target, attempt\.id, controller\.signal\)/);
   assert.match(screen, /startQaVideoAttempt/);
   assert.doesNotMatch(screen, /ImagePicker|launchImageLibraryAsync|mediaTypes/);
   assert.match(videoRoute, /@Get\("qa\/video\/metadata"\)\s+@UseGuards\(UserAuthGuard\)/);
   assert.match(videoRoute, /@Get\("qa\/video"\)\s+@UseGuards\(UserAuthGuard\)/);
+  assert.match(videoRoute, /@Get\("qa\/video\/download"\)\s+@UseGuards\(UserAuthGuard\)/);
   assert.match(videoRoute, /@Post\("qa\/video\/start"\)\s+@UseGuards\(UserAuthGuard\)/);
   assert.match(videoRoute, /@Post\("qa\/video\/complete"\)\s+@UseGuards\(UserAuthGuard\)/);
   assert.match(videoRoute, /@Post\("qa\/video\/cancel"\)\s+@UseGuards\(UserAuthGuard\)/);
@@ -61,6 +62,7 @@ test("only natural full playback completion can request a test spin", () => {
   assert.doesNotMatch(playback, /claimSpinReward\(/);
   assert.doesNotMatch(playback, /SecureStore|completedVideos|qaVideoPlaybackRemaining/);
   assert.match(screen, /onRetryCompletion/);
+  assert.match(videoPlayer, /onPress=\{onRetryCompletion\}/);
   assert.match(screen, /key=\{videoAttempt\}/);
   assert.match(read("../../api/src/spin.service.ts"), /QA_SPIN_SIMULATION_ENABLED/);
   assert.match(read("../../api/src/spin.service.ts"), /qaCounts\(tx,userId\)\)\.ads >= 10/);
@@ -130,4 +132,23 @@ test("authoritative state counts actual ready actions only; no fabricated quota 
   const second=qaSpinReadyCounts({testOnly:true,availableTestSpins:2,sampleViewsRemaining:8},false,0,true);
   assert.equal(second.qaCompleted,2); assert.equal(second.totalReady,2);
   assert.equal(qaSpinReadyCounts({testOnly:true,availableTestSpins:2,sampleViewsRemaining:8},false,0,false).totalReady,0);
+});
+
+
+test("iOS never hands AVPlayer bearer-protected network media; Android retains current-token range path", () => {
+  assert.match(api,/if \(Platform\.OS !== "ios"\)/);
+  assert.match(api,/headers: \{ Authorization: `Bearer \$\{currentToken\(\)\}`, "If-Range"/);
+  assert.match(api,/API_ROUTES\.spinQaVideoDownload\}\$\{attemptQuery\}/);
+  assert.match(api,/redirect: "error", credentials: "omit"/);
+  assert.match(api,/prepareVerifiedPrivateMedia\(response, metadata, createPrivateQaVideoFile, signal\)/);
+  assert.match(api,/source: \{ uri: prepared\.uri, headers: \{\} \}/);
+  assert.match(api,/memorySession\?\.user\.id !== session\.user\.id/);
+  assert.match(screen,/preparing\.current\?\.abort\(\)/);
+  assert.match(screen,/attempt\.release\?\.\(\)/);
+  assert.match(videoService,/assertOpenDownloadGrant\(userId, attemptId\)/);
+  const cache = read("../src/private-qa-video-cache.ts");
+  assert.match(cache,/new Directory\(Paths\.cache, "uokay-private-qa-video"\)/);
+  assert.match(cache,/file\.digest\("SHA-256"\)/);
+  assert.match(cache,/file\.delete\(\)/);
+  assert.doesNotMatch(cache,/console\.|Paths\.document|downloadFileAsync/);
 });

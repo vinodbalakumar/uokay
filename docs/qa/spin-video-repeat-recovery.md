@@ -28,3 +28,5 @@ The ready pill now includes only actionable server-reported regular plus earned 
 ## Source verification
 
 Focused API Jest: 6 suites, 28 passed and one existing private-file case skipped (no clip access). Sequential first/second, start replay, cancellation, abandoned-attempt replacement, early completion rejection, account scope, cap restoration and existing provider/advertiser analytics checks exercised. Full mobile Node suite 254/254 pass; pure state tests confirm repeated watch and completion retry without duplicate transition, actionable server counts, unknown quota, and purchase removal. No native build/device or live DB changes.
+
+The later actual iOS 401 reproduction and refresh-aware sandbox download correction are documented in [iOS private video auth recovery](spin-ios-video-auth-recovery.md). This requires a fresh backend and native build; no device pass is claimed.

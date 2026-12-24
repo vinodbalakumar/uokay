@@ -1,6 +1,6 @@
 import { Ionicons } from "@expo/vector-icons";
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { AccessibilityInfo, ActivityIndicator, Animated, Modal, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from "react-native";
+import { AccessibilityInfo, ActivityIndicator, Animated, AppState, Modal, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from "react-native";
 import type { AuthSession, QaSpinStatus, SpinClaimReceipt, SpinClaimSource, SpinStatus } from "@uokay/contracts";
 import { SPIN_ANIMATION_MS, SpinRewardWheel } from "./SpinRewardWheel";
 import { SpinGiftCoins } from "./SpinDecorations";
@@ -9,7 +9,7 @@ import { SpinTopBar } from "./SpinTopBar";
 import { getSpinLayoutMetrics } from "./spin-layout";
 import { colors, sizes } from "./theme";
 import { QaSpinExperience } from "./QaSpinExperience";
-import { getQaSpinStatus, getQaSpinVideoSource } from "./services/api";
+import { getQaSpinStatus, getQaSpinVideoSource, type QaSpinVideoSource } from "./services/api";
 import { cancelQaVideo, completeQaVideo, qaAdsBuild, startQaVideoAttempt } from "./spin-qa-ad";
 import { QaSpinVideoPlayer } from "./QaSpinVideoPlayer";
 import { nextQaVideoPhase, qaSpinReadyCounts, type QaVideoEvent, type QaVideoPhase } from "./spin-qa-state";
@@ -34,7 +34,7 @@ export function SpinWinScreen({ status, receipt, stage, loading, submitting, err
   const isRevealing = Boolean(receipt && stage === "wheel");
   const adSpins = status?.rewardedAd?.spinsAvailable ?? 0;
   const [nativeMessage, setNativeMessage] = useState("");
-  const [videoSource, setVideoSource] = useState<Awaited<ReturnType<typeof getQaSpinVideoSource>> | null>(null);
+  const [videoSource, setVideoSource] = useState<QaSpinVideoSource | null>(null);
   const [videoAttempt, setVideoAttempt] = useState<string | null>(null);
   const [videoError, setVideoError] = useState("");
   const [qaStatus, setQaStatus] = useState<QaSpinStatus | null>(null);
@@ -42,7 +42,8 @@ export function SpinWinScreen({ status, receipt, stage, loading, submitting, err
   const [qaSpinOpen, setQaSpinOpen] = useState(false);
   const [videoPhase, setVideoPhase] = useState<QaVideoPhase>("idle");
   const phaseRef = useRef<QaVideoPhase>("idle");
-  const attemptRef = useRef<{ id: string; session: AuthSession } | null>(null);
+  const attemptRef = useRef<{ id: string; session: AuthSession; release?: () => void } | null>(null);
+  const preparing = useRef<AbortController | null>(null);
   const active = useRef(true);
   const account = useRef(session?.user.id);
   const qaRead = useRef(0);
@@ -79,42 +80,68 @@ export function SpinWinScreen({ status, receipt, stage, loading, submitting, err
     return () => {
       if (refreshTimer !== undefined) clearInterval(refreshTimer);
       ++qaRead.current;
+      preparing.current?.abort(); preparing.current = null;
       const previous = attemptRef.current;
       if (previous?.session.user.id === session?.user.id && previous) {
         attemptRef.current = null;
+        previous.release?.();
         // The server also recovers abandoned attempts at the next explicit start.
         void cancelQaVideo(previous.session, previous.id).catch(() => undefined);
       }
     };
   }, [session?.user.id]);
   async function watchVideo() {
-    if (!session || !qaAdsBuild || !qaStatus || qaStatus.sampleViewsRemaining <= 0 || qaSpinOpen || !move("start")) return;
+    if (!session || !qaAdsBuild || !qaStatus || qaStatus.sampleViewsRemaining <= 0 || qaSpinOpen ||
+        AppState.currentState !== "active" || !move("start")) return;
     const target = session;
+    const controller = new AbortController();
+    preparing.current = controller;
+    const timeout = setTimeout(() => controller.abort(), 90_000);
+    const appState = AppState.addEventListener("change", state => { if (state !== "active") controller.abort(); });
+    let attemptId: string | undefined;
     setNativeMessage(""); setVideoError("");
     try {
-      const source = await getQaSpinVideoSource(target);
-      if (!current(target)) return;
       const attempt = await startQaVideoAttempt(target);
-      if (!current(target) || !move("started")) { await cancelQaVideo(target, attempt.id).catch(() => undefined); return; }
+      attemptId = attempt.id;
+      if (!current(target) || controller.signal.aborted) throw new Error("Video download was cancelled.");
       attemptRef.current = { id: attempt.id, session: target };
+      // A media attempt is issued before fetching; iOS downloads through the
+      // authenticated API and gets a verified temporary local asset, not a
+      // bearer-protected network URI inside AVPlayer.
+      const playback = await getQaSpinVideoSource(target, attempt.id, controller.signal);
+      if (!current(target) || controller.signal.aborted || attemptRef.current?.id !== attempt.id || !move("started")) {
+        playback.release();
+        throw new Error("Video download was cancelled.");
+      }
+      attemptRef.current.release = playback.release;
       setVideoAttempt(attempt.id);
-      setVideoSource({ ...source, uri: `${source.uri}?attemptId=${encodeURIComponent(attempt.id)}` });
+      setVideoSource(playback.source);
     } catch (cause) {
+      if (attemptId) {
+        if (attemptRef.current?.id === attemptId) { attemptRef.current.release?.(); attemptRef.current = null; }
+        void cancelQaVideo(target, attemptId).catch(() => undefined);
+      }
       if (current(target)) {
         move("startFailed");
         setNativeMessage(cause instanceof Error ? cause.message : "Video unavailable. Try again.");
         void refreshQa(target);
       }
+    } finally {
+      clearTimeout(timeout);
+      appState.remove();
+      if (preparing.current === controller) preparing.current = null;
     }
   }
   async function finishVideo(retry = false) {
     const attempt = attemptRef.current;
     if (!attempt || !current(attempt.session) || !move(retry ? "retryCompletion" : "ended")) return;
     setVideoError("");
+    if (!retry) attempt.release?.(); // native playback ended; no local media needed to retry receipt
     try {
       const next = await completeQaVideo(attempt.session, attempt.id);
       if (current(attempt.session) && attemptRef.current?.id === attempt.id) {
         applyQa(next);
+        attempt.release?.();
         attemptRef.current = null; setVideoSource(null); setVideoAttempt(null);
         move("settled");
         // Do not present another native modal while iOS dismisses the video.
@@ -132,6 +159,7 @@ export function SpinWinScreen({ status, receipt, stage, loading, submitting, err
   async function cancelVideo(reason: "closed" | "error" | "background" = "closed") {
     const attempt = attemptRef.current;
     if (!attempt || !current(attempt.session) || !move("cancel")) return;
+    attempt.release?.();
     attemptRef.current = null; setVideoSource(null); setVideoAttempt(null); setVideoError("");
     try { await cancelQaVideo(attempt.session, attempt.id); } catch { /* next explicit start supersedes any abandoned attempt */ }
     if (current(attempt.session)) {

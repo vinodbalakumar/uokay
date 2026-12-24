@@ -76,6 +76,18 @@ export class SpinController {
     return data({ cancelled: true });
   }
 
+  @Get("qa/video/download")
+  @UseGuards(UserAuthGuard)
+  @Header("Cache-Control", "private, no-store, no-cache, max-age=0, must-revalidate")
+  async qaVideoDownload(@CurrentUser() user: UserClaims, @Req() request: Request, @Res() response: Response): Promise<void> {
+    const bytes = await this.qaVideo.download(user.sub, request.query.attemptId);
+    response.setHeader("Cache-Control", "private, no-store, no-cache, max-age=0, must-revalidate");
+    response.setHeader("Content-Type", QA_SPIN_VIDEO_CONTENT_TYPE);
+    response.setHeader("X-Content-Type-Options", "nosniff");
+    response.setHeader("ETag", `"${QA_SPIN_VIDEO_SHA256}"`);
+    response.status(200).setHeader("Content-Length", String(bytes.byteLength)).end(bytes);
+  }
+
   @Get("qa/video")
   @UseGuards(UserAuthGuard)
   @Header("Cache-Control", "private, no-store, no-cache, max-age=0, must-revalidate")

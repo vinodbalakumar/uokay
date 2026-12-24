@@ -848,6 +848,7 @@ export const API_ROUTES = {
   spinQaAd: `${API_BASE_PATH}/spin/qa/ad-complete`,
   spinQaClaim: `${API_BASE_PATH}/spin/qa/claim`,
   spinQaVideo: `${API_BASE_PATH}/spin/qa/video`,
+  spinQaVideoDownload: `${API_BASE_PATH}/spin/qa/video/download`,
   spinQaVideoMetadata: `${API_BASE_PATH}/spin/qa/video/metadata`,
   spinQaVideoStart: `${API_BASE_PATH}/spin/qa/video/start`,
   spinQaVideoComplete: `${API_BASE_PATH}/spin/qa/video/complete`,

@@ -8,12 +8,15 @@ const approvedUser = { phoneE164: "+16786971680", qaTestAccount: true, status: "
 
 describe("private QA Spin video", () => {
   const findUser = jest.fn(async () => approvedUser);
-  const service = new SpinQaVideoService({ user: { findUnique: findUser } } as unknown as PrismaService);
+  const findGrant = jest.fn(async (_query: unknown): Promise<{id:string}|null> => null);
+  const service = new SpinQaVideoService({ user: { findUnique: findUser }, spinAdGrant: { findFirst: findGrant } } as unknown as PrismaService);
 
   beforeEach(() => {
     process.env.NODE_ENV = "development";
     process.env.QA_SPIN_SIMULATION_ENABLED = "true";
     findUser.mockClear();
+    findGrant.mockClear();
+    findGrant.mockResolvedValue(null);
     findUser.mockResolvedValue(approvedUser);
   });
   afterEach(() => {
@@ -37,6 +40,29 @@ describe("private QA Spin video", () => {
     delete process.env.SPIN_QA_VIDEO_PATH;
     await expect(service.metadata("user-id")).rejects.toMatchObject({ status: 404 });
     process.env.SPIN_QA_VIDEO_PATH = original;
+  });
+
+  it("denies missing, malformed, expired or cross-owner full-download attempts before reading media", async () => {
+    const attemptId = "11111111-1111-4111-8111-111111111111";
+    await expect(service.download("user-id", undefined)).rejects.toMatchObject({ status: 404 });
+    await expect(service.download("user-id", "../../private")).rejects.toMatchObject({ status: 404 });
+    expect(findGrant).not.toHaveBeenCalled();
+    await expect(service.download("user-id", attemptId)).rejects.toMatchObject({ status: 404 });
+    expect(findGrant).toHaveBeenCalledWith({ where: { id: attemptId, userId: "user-id", idempotencyKey: { startsWith: "qa-video:" },
+      adUnit: null, verifiedAt: null, providerEventId: null, expiresAt: { gt: expect.any(Date) } }, select: { id: true } });
+    expect(findUser).not.toHaveBeenCalled();
+  });
+
+  it("keeps QA allowlist enforcement and disabled gate on the attempt-bound download", async () => {
+    const attemptId = "11111111-1111-4111-8111-111111111111";
+    process.env.QA_SPIN_SIMULATION_ENABLED = "false";
+    await expect(service.download("user-id", attemptId)).rejects.toMatchObject({ status: 404 });
+    expect(findGrant).not.toHaveBeenCalled();
+    process.env.QA_SPIN_SIMULATION_ENABLED = "true";
+    findGrant.mockResolvedValue({ id: attemptId });
+    findUser.mockResolvedValue({ ...approvedUser, qaTestAccount: false });
+    await expect(service.download("user-id", attemptId)).rejects.toMatchObject({ status: 404 });
+    expect(findUser).toHaveBeenCalledTimes(1);
   });
 
   it("parses single byte ranges and rejects malformed, multipart, and out-of-file ranges", () => {

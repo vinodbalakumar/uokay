@@ -72,6 +72,9 @@ import { fetchWithSessionRefresh } from "../session-http";
 import { afterSessionSwitchProtocol, SessionSwitchCapabilityUnavailableError, SessionSwitchUnsupportedError, type SessionSwitchCapabilities } from "../session-switch-compat";
 import { currentInstallationId } from "../installation-identity-platform";
 import { installationSessionDecision } from "../session-install-binding";
+import { fetch as expoFetch } from "expo/fetch";
+import { prepareVerifiedPrivateMedia } from "../private-qa-video-download";
+import { createPrivateQaVideoFile } from "../private-qa-video-cache";
 
 const configuredApiPort = Number.parseInt(process.env.EXPO_PUBLIC_API_PORT ?? "8080", 10);
 const API_ORIGINS = resolveApiOrigins({
@@ -580,34 +583,92 @@ export function claimSpinReward(session: AuthSession, idempotencyKey: string) {
   }, accessToken(session));
 }
 
+function qaOwnerToken(session: AuthSession, generation = sessionGeneration.capture()) {
+  if (!sessionGeneration.isCurrent(generation) || memorySession?.user.id !== session.user.id)
+    throw new ApiRequestError({ statusCode: 401, code: "UNAUTHENTICATED", message: "Please sign in again." });
+  return memorySession.accessToken;
+}
 export function getQaSpinStatus(session: AuthSession) {
-  return request<QaSpinStatus>(API_ROUTES.spinQa, { headers: { "Cache-Control": "no-store" } }, accessToken(session));
+  return request<QaSpinStatus>(API_ROUTES.spinQa, { headers: { "Cache-Control": "no-store" } }, qaOwnerToken(session));
 }
 export type QaSpinVideoSource = { uri: string; headers: Record<string, string> };
-export async function getQaSpinVideoSource(session: AuthSession): Promise<QaSpinVideoSource> {
-  const token = accessToken(session);
+export type QaSpinVideoPlayback = { source: QaSpinVideoSource; release: () => void };
+
+export async function getQaSpinVideoSource(session: AuthSession, attemptId: string, signal?: AbortSignal): Promise<QaSpinVideoPlayback> {
+  const generation = sessionGeneration.capture();
+  const currentToken = () => {
+    if (signal?.aborted) throw new ApiRequestError({ statusCode: 0, code: "QA_VIDEO_CANCELLED", message: "Video download was cancelled." });
+    return qaOwnerToken(session, generation);
+  };
+  const refreshOwner = async () => {
+    currentToken();
+    // Refresh uses its existing single-flight implementation. Do not abort a
+    // shared session refresh merely because this private download was closed.
+    const renewed = await refreshSavedSession();
+    currentToken();
+    return renewed?.user.id === session.user.id ? renewed : null;
+  };
   let origin: string | undefined;
-  const metadata = await request<QaSpinVideoMetadata>(API_ROUTES.spinQaVideoMetadata, { headers: { "Cache-Control": "no-store" } }, token, selected => { origin = selected; });
-  if (metadata.sha256 !== QA_SPIN_VIDEO_SHA256 || metadata.bytes !== QA_SPIN_VIDEO_BYTES || metadata.contentType !== QA_SPIN_VIDEO_CONTENT_TYPE) {
+  const metaResponse = await fetchWithSessionRefresh(
+    requestToken => { currentToken(); return fetchResponse(API_ROUTES.spinQaVideoMetadata, { headers: { "Cache-Control": "no-store" }, signal }, requestToken, selected => { origin = selected; }); },
+    currentToken(), refreshOwner,
+  );
+  currentToken();
+  if (!metaResponse.ok) throw new ApiRequestError({ statusCode: metaResponse.status, code: "QA_VIDEO_UNAVAILABLE", message: "The private video is unavailable. Try again." });
+  const payload = await metaResponse.json().catch(() => null) as { data?: QaSpinVideoMetadata } | null;
+  const metadata = payload?.data;
+  if (metadata?.sha256 !== QA_SPIN_VIDEO_SHA256 || metadata.bytes !== QA_SPIN_VIDEO_BYTES || metadata.contentType !== QA_SPIN_VIDEO_CONTENT_TYPE) {
     throw new ApiRequestError({ statusCode: 502, code: "QA_VIDEO_MISMATCH", message: "The private video did not match the approved file." });
   }
   if (!origin) throw new ApiRequestError({ statusCode: 0, code: "API_NOT_CONFIGURED", message: "The UOkay API address is not configured for this build." });
-  return {
-    uri: `${origin}${API_ROUTES.spinQaVideo}`,
-    headers: { Authorization: `Bearer ${token}`, "If-Range": `"${metadata.sha256}"` },
-  };
+  const attemptQuery = `?attemptId=${encodeURIComponent(attemptId)}`;
+  if (Platform.OS !== "ios") {
+    // Preserve the existing Android range player; use the current same-account
+    // bearer AFTER metadata refresh, never the stale token captured at entry.
+    return { source: {
+      uri: `${origin}${API_ROUTES.spinQaVideo}${attemptQuery}`,
+      headers: { Authorization: `Bearer ${currentToken()}`, "If-Range": `"${metadata.sha256}"` },
+    }, release: () => undefined };
+  }
+
+  // AVPlayer cannot perform the app's refresh-aware bearer exchange. Download
+  // the one approved file using authenticated HTTPS, no redirects, and the
+  // exact server-issued attempt. The player receives only a local sandbox URI.
+  if (!origin.startsWith("https://")) throw new ApiRequestError({ statusCode: 0, code: "QA_VIDEO_SECURE_ORIGIN_REQUIRED", message: "Private video requires a secure connection." });
+  const url = `${origin}${API_ROUTES.spinQaVideoDownload}${attemptQuery}`;
+  try {
+    const response = await fetchWithSessionRefresh(
+      async requestToken => {
+        currentToken();
+        const result = await expoFetch(url, {
+          method: "GET", redirect: "error", credentials: "omit", signal,
+          headers: { Authorization: `Bearer ${requestToken}`, Accept: QA_SPIN_VIDEO_CONTENT_TYPE, "Cache-Control": "no-store", Pragma: "no-cache" },
+        });
+        if (result.status === 401) await result.body?.cancel().catch(() => undefined);
+        return result;
+      },
+      currentToken(), refreshOwner,
+    );
+    currentToken();
+    const prepared = await prepareVerifiedPrivateMedia(response, metadata, createPrivateQaVideoFile, signal);
+    try { currentToken(); }
+    catch (error) { prepared.release(); throw error; }
+    return { source: { uri: prepared.uri, headers: {} }, release: prepared.release };
+  } catch {
+    throw new ApiRequestError({ statusCode: 0, code: "QA_VIDEO_DOWNLOAD_FAILED", message: "Could not safely download the private video. Tap Watch Video to retry." });
+  }
 }
 export function completeQaSpinAd(session: AuthSession, attemptId: string) {
   return request<QaSpinStatus>(API_ROUTES.spinQaAd, {method:"POST",body:JSON.stringify({attemptId})},accessToken(session));
 }
 export function startQaSpinVideo(session: AuthSession, idempotencyKey: string) {
-  return request<QaSpinVideoAttempt>(API_ROUTES.spinQaVideoStart, { method: "POST", body: JSON.stringify({ idempotencyKey }) }, accessToken(session));
+  return request<QaSpinVideoAttempt>(API_ROUTES.spinQaVideoStart, { method: "POST", body: JSON.stringify({ idempotencyKey }) }, qaOwnerToken(session));
 }
 export function completeQaSpinVideo(session: AuthSession, attemptId: string) {
-  return request<QaSpinStatus>(API_ROUTES.spinQaVideoComplete, { method: "POST", body: JSON.stringify({ attemptId }) }, accessToken(session));
+  return request<QaSpinStatus>(API_ROUTES.spinQaVideoComplete, { method: "POST", body: JSON.stringify({ attemptId }) }, qaOwnerToken(session));
 }
 export function cancelQaSpinVideo(session: AuthSession, attemptId: string) {
-  return request<{ cancelled: boolean }>(API_ROUTES.spinQaVideoCancel, { method: "POST", body: JSON.stringify({ attemptId }) }, accessToken(session));
+  return request<{ cancelled: boolean }>(API_ROUTES.spinQaVideoCancel, { method: "POST", body: JSON.stringify({ attemptId }) }, qaOwnerToken(session));
 }
 export function claimQaTestSpin(session: AuthSession, idempotencyKey: string) {
   return request<QaSpinStatus>(API_ROUTES.spinQaClaim, {method:"POST",body:JSON.stringify({idempotencyKey})},accessToken(session));

@@ -44,6 +44,29 @@ export class SpinQaVideoService {
     return { bytes: bytes.subarray(selected.start, selected.end + 1), range: selected, etag, isPartial: Boolean(range) };
   }
 
+  // Full-file fallback for iOS AVPlayer, which cannot reliably carry the
+  // refresh-aware bearer across native media requests. No media is served here
+  // without an active, authenticated, owner-bound QA playback grant.
+  async download(userId: string, attemptId: unknown): Promise<Buffer> {
+    if (!qaDemoEnabled("QA_SPIN_SIMULATION_ENABLED") || typeof attemptId !== "string" ||
+        !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(attemptId)) throw privateVideoUnavailable();
+    await this.assertOpenDownloadGrant(userId, attemptId);
+    const bytes = await this.verifiedBytes(userId);
+    // Recheck expiry/ownership after reading the approved file.
+    await this.assertOpenDownloadGrant(userId, attemptId);
+    await recordQaAdMediaRequest(this.prisma, userId, attemptId);
+    return bytes;
+  }
+
+  private async assertOpenDownloadGrant(userId: string, attemptId: string) {
+    const grant = await this.prisma.spinAdGrant.findFirst({
+      where: { id: attemptId, userId, idempotencyKey: { startsWith: "qa-video:" }, adUnit: null,
+        verifiedAt: null, providerEventId: null, expiresAt: { gt: new Date() } },
+      select: { id: true },
+    });
+    if (!grant) throw privateVideoUnavailable();
+  }
+
   private async verifiedBytes(userId: string): Promise<Buffer> {
     if (!qaDemoEnabled("QA_SPIN_SIMULATION_ENABLED")) throw privateVideoUnavailable();
     const user = await this.prisma.user.findUnique({
