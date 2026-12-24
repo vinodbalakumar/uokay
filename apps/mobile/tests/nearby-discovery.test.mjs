@@ -45,12 +45,10 @@ test("Nearby layout fills the bounded tab and leaves a scrollable body below dis
   for (const style of ["topbar", "titleRow", "sectionSwitch"]) {
     assert.match(screen, new RegExp(`${style}: \\{ flexShrink: 0,`));
   }
-  for (const style of ["walletAction", "refresh"]) {
-    assert.match(screen, new RegExp(`${style}: \\{ flexShrink: 0, width: sizes\\.touchTarget, height: sizes\\.touchTarget`));
-  }
-  assert.match(screen, /topbarActions: \{ flexShrink: 1, minWidth: 0/);
-  assert.match(screen, /balancePill: \{ flexShrink: 1, minWidth: 0/);
-  assert.match(screen, /numberOfLines=\{1\} style=\{styles\.balanceUnit\}/);
+  assert.match(screen, /refresh: \{ flexShrink: 0, width: sizes\.touchTarget, height: sizes\.touchTarget/);
+  assert.match(screen, /<UCoinHeaderBadge testID="nearby-open-wallet"/);
+  const badge = readFileSync(new URL("../src/UCoinHeaderBadge.tsx", import.meta.url), "utf8");
+  assert.match(badge, /target: \{ minHeight: sizes\.touchTarget, maxWidth: "100%", flexShrink: 1/);
   assert.match(appFlow, /id: nearby-open-wallet/);
   assert.match(appFlow, /id: nearby-refresh/);
   assert.match(appFlow, /id: nearby-filters-panel/);

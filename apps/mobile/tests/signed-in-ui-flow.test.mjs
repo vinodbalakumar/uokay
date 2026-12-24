@@ -3,6 +3,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import test from "node:test";
 
 const app = readFileSync(new URL("../App.tsx", import.meta.url), "utf8");
+const homeBanner = readFileSync(new URL("../src/HomeSpinBanner.tsx", import.meta.url), "utf8");
 const settings = readFileSync(new URL("../src/ProfileSettingsScreens.tsx", import.meta.url), "utf8");
 const spin = readFileSync(new URL("../src/SpinWinScreen.tsx", import.meta.url), "utf8");
 const flow = readFileSync(new URL("../../../.maestro/flows/signed-in-home-profile-spin.yaml", import.meta.url), "utf8");
@@ -11,7 +12,7 @@ const primer = readFileSync(new URL("../src/PermissionPrimer.tsx", import.meta.u
 
 test("native signed-in UI flow selectors are exposed by the actual screens", () => {
   for (const selector of ["home-screen", "home-profile-navigation", "home-spin-navigation", "profile-screen", "profile-location-settings", "profile-back-navigation"]) {
-    assert.ok(app.includes(`testID="${selector}"`) || app.includes(`testID={\`${selector}`), `App.tsx must expose ${selector}`);
+    assert.ok(app.includes(`testID="${selector}"`) || homeBanner.includes(`testID="${selector}"`) || app.includes(`testID={\`${selector}`), `App.tsx must expose ${selector}`);
     assert.ok(flow.includes(`id: ${selector}`), `Maestro flow must exercise ${selector}`);
   }
   for (const selector of ["profile-location-settings-screen", "profile-location-controls", "profile-location-detect", "profile-location-sharing", "profile-location-manual-entry", "profile-settings-back-navigation"]) {

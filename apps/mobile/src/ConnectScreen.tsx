@@ -5,6 +5,7 @@ import { ActivityIndicator, FlatList, Pressable, StyleSheet, View, useWindowDime
 import { ProfileAvatar } from "./ProfileAvatar";
 import { LocalizedText as Text } from "./localization";
 import { UOkayLogo } from "./UOkayLogo";
+import { UCoinHeaderBadge } from "./UCoinHeaderBadge";
 import { canStartProfileCall, connectColumnCount, connectProfileLocation, connectProfilePhotoSize, connectProfileStatus, prioritizeAvailableProfiles } from "./connect-profile-state";
 import { colors, radius, shadows, sizes } from "./theme";
 
@@ -18,6 +19,9 @@ export type ConnectScreenProps = {
   noticeError: boolean;
   balance: number | null;
   balanceLoading: boolean;
+  balanceError: string;
+  compactCoinHeader: boolean;
+  onRetryBalance: () => void;
   spinStatus: SpinStatus | null;
   matchingMode: CallMode | null;
   callBusy: boolean;
@@ -116,16 +120,7 @@ export function ConnectScreen(props: ConnectScreenProps) {
   const header = <View style={styles.header}>
     <View style={styles.topbar}>
       <UOkayLogo width={90} height={42} />
-      <View style={styles.topbarActions}>
-        <View accessibilityLabel={`Demo UCoin balance: ${props.balance === null ? "not available" : props.balance.toLocaleString()}`} accessibilityRole="text" style={styles.balancePill}>
-          <Ionicons name="ellipse" size={17} color={colors.coins} />
-          <Text style={styles.balanceText}>{props.balanceLoading ? "…" : props.balance === null ? "—" : props.balance.toLocaleString()}</Text>
-          <Text style={styles.balanceUnit}>Demo UCoins</Text>
-        </View>
-        <Pressable accessibilityRole="button" accessibilityLabel="Open UCoin options" onPress={props.onOpenWallet} style={styles.addCoins}>
-          <Ionicons name="add" size={21} color={colors.white} />
-        </Pressable>
-      </View>
+      <UCoinHeaderBadge testID="connect-open-wallet" balance={props.balance} balanceLoading={props.balanceLoading} balanceError={props.balanceError} compact={props.compactCoinHeader} onOpenWallet={props.onOpenWallet} onRetryBalance={props.onRetryBalance} />
     </View>
     <View style={styles.heading}><Text style={styles.title}>Connect</Text><Text style={styles.subtitle}>Find someone to talk with</Text></View>
     <Pressable testID="connect-spin-banner" accessibilityRole="button" accessibilityLabel={`Open Spin and Win. ${props.spinStatus?.eligible ? "A free spin is available." : "Daily rewards are waiting."}`} onPress={props.onOpenSpin} style={styles.spinBanner}>
@@ -183,11 +178,6 @@ const styles = StyleSheet.create({
   listContent: { flexGrow: 1, width: "100%", maxWidth: 980, alignSelf: "center", paddingHorizontal: 16, paddingTop: 4, paddingBottom: 128, gap: 14 },
   header: { gap: 11, paddingBottom: 1 },
   topbar: { minHeight: 48, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10 },
-  topbarActions: { flexDirection: "row", alignItems: "center", gap: 7 },
-  balancePill: { minHeight: 38, flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 9, borderRadius: radius.pill, backgroundColor: colors.pinkSurface, borderWidth: 1, borderColor: colors.border },
-  balanceText: { maxWidth: 72, color: colors.textPrimary, fontSize: 13, fontWeight: "800" },
-  balanceUnit: { color: colors.textSecondary, fontSize: 10, fontWeight: "700" },
-  addCoins: { width: sizes.touchTarget, height: sizes.touchTarget, alignItems: "center", justifyContent: "center", borderRadius: radius.pill, backgroundColor: colors.primary },
   heading: { gap: 1 },
   title: { color: colors.textPrimary, fontSize: 26, lineHeight: 32, fontWeight: "900" },
   subtitle: { color: colors.textSecondary, fontSize: 13 },

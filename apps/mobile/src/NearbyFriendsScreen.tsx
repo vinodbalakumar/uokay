@@ -5,6 +5,7 @@ import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from "reac
 import { LocalizedText as Text } from "./localization";
 import { ProfileAvatar } from "./ProfileAvatar";
 import { UOkayLogo } from "./UOkayLogo";
+import { UCoinHeaderBadge } from "./UCoinHeaderBadge";
 import { canStartProfileCall, connectProfileStatus } from "./connect-profile-state";
 import { toggleFilterValue, type RecommendedFilters } from "./discovery-filters";
 import type { NearbyDiscoveryResponse } from "./nearby-discovery";
@@ -24,6 +25,9 @@ type Props = {
   error: string;
   balance: number | null;
   balanceLoading: boolean;
+  balanceError: string;
+  compactCoinHeader: boolean;
+  onRetryBalance: () => void;
   onRefresh: () => void;
   onSelectSection: (section: "nearby" | "moments") => void;
   onLocationSettings: () => void;
@@ -41,16 +45,7 @@ export function NearbyFriendsScreen(props: Props) {
     <View style={styles.content}>
       <View style={styles.topbar}>
         <UOkayLogo width={92} height={44} />
-        <View style={styles.topbarActions}>
-          <View accessibilityLabel={`Demo UCoin balance: ${props.balance === null ? "not available" : props.balance.toLocaleString()}`} accessibilityRole="text" style={styles.balancePill}>
-            <Ionicons name="ellipse" size={16} color={colors.coins} />
-            <Text numberOfLines={1} style={styles.balanceText}>{props.balanceLoading ? "Loading" : props.balance === null ? "Unavailable" : props.balance.toLocaleString()}</Text>
-            <Text numberOfLines={1} style={styles.balanceUnit}>Demo UCoins</Text>
-          </View>
-          <Pressable testID="nearby-open-wallet" accessibilityRole="button" accessibilityLabel="Open UCoin options" onPress={props.onWallet} style={styles.walletAction}>
-            <Ionicons name="add" size={20} color={colors.white} />
-          </Pressable>
-        </View>
+        <UCoinHeaderBadge testID="nearby-open-wallet" balance={props.balance} balanceLoading={props.balanceLoading} balanceError={props.balanceError} compact={props.compactCoinHeader} onOpenWallet={props.onWallet} onRetryBalance={props.onRetryBalance} />
       </View>
       <View style={styles.titleRow}>
         <View style={styles.titleCopy}>
@@ -196,11 +191,6 @@ const styles = StyleSheet.create({
   root: { flex: 1, minHeight: 0, width: "100%", alignItems: "center" },
   content: { flex: 1, minHeight: 0, width: "100%", maxWidth: 840, gap: spacing.medium, paddingBottom: spacing.small },
   topbar: { flexShrink: 0, minHeight: 50, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: spacing.small },
-  topbarActions: { flexShrink: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: spacing.xsmall },
-  balancePill: { flexShrink: 1, minWidth: 0, minHeight: sizes.touchTarget, maxWidth: 200, flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 9, borderRadius: radius.pill, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white },
-  balanceText: { maxWidth: 60, color: colors.textPrimary, fontSize: 12, fontWeight: "800", flexShrink: 1 },
-  balanceUnit: { flexShrink: 1, color: colors.textSecondary, fontSize: 9, fontWeight: "700" },
-  walletAction: { flexShrink: 0, width: sizes.touchTarget, height: sizes.touchTarget, alignItems: "center", justifyContent: "center", borderRadius: radius.pill, backgroundColor: colors.primaryButton },
   titleRow: { flexShrink: 0, flexDirection: "row", alignItems: "center", gap: spacing.small },
   titleCopy: { flex: 1, minWidth: 0, gap: 3 },
   eyebrow: { color: colors.primaryButton, fontSize: 10, fontWeight: "800", letterSpacing: 1.1 },

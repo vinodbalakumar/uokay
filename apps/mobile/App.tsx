@@ -1,6 +1,8 @@
 import { refreshLocalInstallation } from "./src/installation-identity-platform";
 import { getRandomCallModeChoices } from "./src/random-call-modes";
 import { RandomCallTypeSheet } from "./src/RandomCallTypeSheet";
+import { UCoinHeaderBadge } from "./src/UCoinHeaderBadge";
+import { HomeSpinBanner } from "./src/HomeSpinBanner";
 import { Ionicons } from "@expo/vector-icons";
 import type { AuthSession, AuthenticatedUserProfile, BlockedAccountView, CallHistoryItem, CallMode, CallSession, ChatMessage, ConversationSummary, CreatorApplicationView, CreatorDiscoveryProfile, CreatorLiveStartResult, FriendRequestView, FriendsOverview, LiveRoomDetail, LiveRoomSummary, NotificationView, ProfileUpdate, RandomConnectPricing, RoomCategory, SafetyReport, SpinClaimHistoryItem, SpinClaimReceipt, SpinClaimSource, SpinStatus, UserProfile } from "@uokay/contracts";
 import { StatusBar } from "expo-status-bar";
@@ -11,7 +13,6 @@ import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Alert, Animated, AppState, BackHandler, FlatList, Image, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Vibration, View, useWindowDimensions } from "react-native";
 import { requestRecordingPermissionsAsync, setAudioModeAsync, useAudioPlayer } from "expo-audio";
-import Svg, { Circle, Defs, Ellipse, LinearGradient, Path, Stop } from "react-native-svg";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { getDeviceRegionCode } from "./src/CountryCodePicker";
 import { LegalDocumentSheet, type LegalDocument } from "./src/LegalDocumentSheet";
@@ -126,75 +127,6 @@ function Brand() {
   return <View style={s.brand}><UOkayLogo width={62} height={44} /></View>;
 }
 
-function UCoinIcon({ size = 16 }: { size?: number }) {
-  return <View accessibilityElementsHidden style={{ width: size, height: size, alignItems: "center", justifyContent: "center" }}><Ionicons name="ellipse" size={size} color={colors.coins} /><Text style={{ position: "absolute", color: colors.coinText, fontSize: Math.max(7, size * 0.48), lineHeight: size, fontWeight: "900" }}>U</Text></View>;
-}
-
-function MiniSpinWheel() {
-  const colorsForWheel = [colors.primary, colors.accent, colors.coins, colors.secondary, colors.blueSurface, colors.primaryButton, colors.coins, colors.pinkSurface];
-  const size = 58, center = 29, radius = 22;
-  const sectors = colorsForWheel.map((fill, index) => {
-    const start = -90 + index * 45, end = start + 45;
-    const point = (angle: number) => ({ x: center + radius * Math.cos(angle * Math.PI / 180), y: center + radius * Math.sin(angle * Math.PI / 180) });
-    const first = point(start), last = point(end);
-    return <Path key={index} d={`M ${center} ${center} L ${first.x} ${first.y} A ${radius} ${radius} 0 0 1 ${last.x} ${last.y} Z`} fill={fill} stroke={colors.white} strokeWidth={1.8} />;
-  });
-  return <View accessibilityRole="image" accessibilityLabel="Spin and Win prize wheel with eight colorful sections" style={s.spinBannerWheel}>
-    <Svg width={size} height={size} viewBox={`0 0 ${size} ${size}`}>
-      <Defs>
-        <LinearGradient id="spin-rim" x1="0" y1="0" x2="1" y2="1"><Stop offset="0" stopColor={colors.primary} /><Stop offset="0.55" stopColor={colors.primaryButton} /><Stop offset="1" stopColor={colors.coins} /></LinearGradient>
-        <LinearGradient id="spin-pointer" x1="0" y1="0" x2="0" y2="1"><Stop offset="0" stopColor={colors.primary} /><Stop offset="1" stopColor={colors.primaryButton} /></LinearGradient>
-      </Defs>
-      <Ellipse cx={center} cy={center + 1} rx={26} ry={26} fill={colors.primaryButton} opacity={0.14} />
-      <Circle cx={center} cy={center} r={26} fill={colors.white} />
-      {sectors}
-      <Circle cx={center} cy={center} r={23} fill="none" stroke={colors.white} strokeWidth={1.5} />
-      <Circle cx={center} cy={center} r={25} fill="none" stroke="url(#spin-rim)" strokeWidth={3.5} />
-      <Circle cx={center} cy={center} r={5.7} fill={colors.coins} stroke={colors.white} strokeWidth={2} />
-      <Circle cx={center - 1.4} cy={center - 1.7} r={1.6} fill={colors.white} opacity={0.85} />
-      <Path d={`M ${center} 1 Q ${center - 1} 1 ${center - 2} 3 L ${center - 6} 11 Q ${center - 6.5} 14 ${center} 12.5 Q ${center + 6.5} 14 ${center + 6} 11 L ${center + 2} 3 Q ${center + 1} 1 ${center} 1 Z`} fill="url(#spin-pointer)" stroke={colors.white} strokeWidth={1.2} strokeLinejoin="round" />
-    </Svg>
-  </View>;
-}
-
-function MiniRewardArt({ compact = false }: { compact?: boolean }) {
-  const width = compact ? 48 : 74;
-  const height = compact ? 46 : 64;
-  return <View accessibilityElementsHidden style={[homeSpinStyles.rewardArt, compact && homeSpinStyles.compactRewardArt]}>
-    <Svg width={width} height={height} viewBox="0 0 74 64">
-      <Defs>
-        <LinearGradient id="gift-front" x1="0" y1="0" x2="0.9" y2="1"><Stop offset="0" stopColor={colors.primary} /><Stop offset="1" stopColor={colors.primaryButton} /></LinearGradient>
-        <LinearGradient id="gift-side" x1="0" y1="0" x2="1" y2="1"><Stop offset="0" stopColor={colors.primaryButton} /><Stop offset="1" stopColor={colors.primaryPressed} /></LinearGradient>
-        <LinearGradient id="gift-gold" x1="0" y1="0" x2="0.8" y2="1"><Stop offset="0" stopColor={colors.warning} /><Stop offset="0.5" stopColor={colors.coins} /><Stop offset="1" stopColor={colors.coinText} /></LinearGradient>
-      </Defs>
-      <Path d="M7 53 L13 50 L15 54 L9 57Z M62 49 L68 46 L70 50 L64 53Z" fill={colors.coins} />
-      <Path d="M13 13 L14.5 17 L18.5 18.5 L14.5 20 L13 24 L11.5 20 L7.5 18.5 L11.5 17Z" fill={colors.warning} />
-      <Path d="M64 8 L65.5 12 L69.5 13.5 L65.5 15 L64 19 L62.5 15 L58.5 13.5 L62.5 12Z" fill={colors.accent} />
-      <Ellipse cx="18" cy="48" rx="11" ry="4" fill="url(#gift-gold)" />
-      <Path d="M7 48 V51 C7 53.2 29 53.2 29 51 V48" fill={colors.coins} stroke={colors.warning} strokeWidth="1" />
-      <Ellipse cx="18" cy="47" rx="11" ry="4" fill={colors.warning} stroke={colors.coins} strokeWidth="1" />
-      <Path d="M15.5 47 H20.5 M18 44.8 V49.2" stroke={colors.coinText} strokeWidth="1" strokeLinecap="round" />
-      <Ellipse cx="59" cy="49" rx="9" ry="3.5" fill={colors.coins} stroke={colors.warning} strokeWidth="1" />
-      <Path d="M50 49 V51.5 C50 53.5 68 53.5 68 51.5 V49" fill={colors.warning} />
-      <Ellipse cx="59" cy="48" rx="9" ry="3.5" fill={colors.warning} stroke={colors.coins} strokeWidth="1" />
-      <Path d="M55 48 H63 M59 45.8 V50.2" stroke={colors.coinText} strokeWidth="1" strokeLinecap="round" />
-      <Path d="M20 28 L48 28 L61 23 L34 23Z" fill="url(#gift-gold)" stroke={colors.coinText} strokeWidth="0.6" />
-      <Path d="M20 28 L48 28 L48 52 L20 52Z" fill="url(#gift-front)" />
-      <Path d="M48 28 L61 23 L61 46 L48 52Z" fill="url(#gift-side)" />
-      <Path d="M31 28 H37 V52 H31Z" fill={colors.coins} />
-      <Path d="M48 28 L54 25.7 V49.7 L48 52Z" fill={colors.warning} />
-      <Path d="M18 24 L48 24 L63 19 L34 19Z" fill="url(#gift-gold)" stroke={colors.coinText} strokeWidth="0.7" />
-      <Path d="M18 24 L48 24 L48 30 L18 30Z" fill={colors.primary} />
-      <Path d="M48 24 L63 19 L63 25 L48 30Z" fill={colors.primaryButton} />
-      <Path d="M30 24 H36 V30 H30Z" fill={colors.coins} />
-      <Path d="M48 24 L54 22 L54 28 L48 30Z" fill={colors.warning} />
-      <Path d="M33 20 C27 17 25 12 28 10 C32 8 36 13 37 20 C38 12 43 8 46 11 C49 14 44 18 37 21Z" fill="url(#gift-gold)" stroke={colors.coinText} strokeWidth="0.7" />
-      <Path d="M35 18 C30 16 27 13 29 12 C31 11 34 14 37 20 M39 19 C41 14 45 12 46 14 C47 16 42 18 38 21" fill="none" stroke={colors.warning} strokeWidth="1.4" strokeLinecap="round" />
-      <Circle cx="37" cy="21" r="2.4" fill={colors.primaryButton} stroke={colors.coins} strokeWidth="1" />
-    </Svg>
-  </View>;
-}
-
 function Button({ label, onPress, variant = "primary", icon, loading, disabled }: { label: string; onPress: () => void; variant?: "primary" | "dark" | "outline" | "danger"; icon?: keyof typeof Ionicons.glyphMap; loading?: boolean; disabled?: boolean }) {
   return <Pressable accessibilityRole="button" accessibilityState={{ disabled: Boolean(disabled || loading), busy: Boolean(loading) }} disabled={disabled || loading} onPress={onPress} style={({ pressed }) => [s.button, s[`button_${variant}`], pressed && variant === "primary" && !disabled && !loading && s.buttonPrimaryPressed, pressed && !disabled && !loading && s.pressed, disabled && !loading && variant === "primary" && s.buttonPrimaryDisabled, (disabled || loading) && variant !== "primary" && s.disabled]}>
     {loading ? <ActivityIndicator color={variant === "primary" ? colors.white : colors.primaryButton} /> : icon ? <Ionicons name={icon} size={18} color={variant === "primary" ? colors.white : variant === "dark" ? colors.white : variant === "danger" ? colors.error : colors.primaryButton} /> : null}
@@ -305,10 +237,6 @@ function spinCountdown(nextSpinAt: string | null, now: number): string {
   const minutes = Math.floor((totalSeconds % 3600) / 60);
   const seconds = totalSeconds % 60;
   return days ? `${days}d ${hours}h ${minutes}m` : `${hours}h ${minutes}m ${seconds}s`;
-}
-
-function formatCompactUCoins(value: number) {
-  return new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 }).format(value);
 }
 
 function ProfilePhotoButton({ uri, fallbackImageUri, displayName, gender, onPress }: { uri: string | null; fallbackImageUri?: string | null; displayName?: string | null; gender?: UserProfile["gender"]; onPress: () => void }) {
@@ -1718,15 +1646,12 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
       <View pointerEvents="none" style={homeHeaderStyles.logoSlot}><UOkayLogo width={homeHeaderLogoWidth} height={46} /></View>
       <View style={[homeHeaderStyles.sideSlot, homeHeaderStyles.rightSlot, { width: homeHeaderSideWidth }]}>
         <View style={[homeHeaderStyles.actions, compactHomeHeader && homeHeaderStyles.compactActions]} onLayout={event => setHomeHeaderActionsWidth(current => current === Math.round(event.nativeEvent.layout.width) ? current : Math.round(event.nativeEvent.layout.width))}>
-          <View style={[homeHeaderStyles.coinsPill, compactHomeHeader && homeHeaderStyles.compactCoinsPill]}>
-            {balanceError || demoBalance === null ? <Pressable accessibilityRole="button" accessibilityLabel="Retry UCoin balance" accessibilityHint={balanceError || undefined} accessibilityState={{ disabled: balanceLoading }} disabled={balanceLoading} onPress={() => void loadDemoBalance()} style={[homeHeaderStyles.balanceValue, compactHomeHeader && homeHeaderStyles.compactBalanceValue]}><Ionicons name={balanceLoading ? "time-outline" : balanceError ? "refresh-outline" : "ellipse"} size={compactHomeHeader ? 14 : 15} color={balanceError ? colors.error : balanceLoading ? colors.textMuted : colors.coins} />{!compactHomeHeader ? <Text style={s.balanceAmount}>{balanceLoading ? "Loading" : "Retry"}</Text> : null}</Pressable> : <View accessibilityLabel={`UCoin balance: ${demoBalance.toLocaleString()}`} accessibilityRole="text" style={[homeHeaderStyles.balanceValue, compactHomeHeader && homeHeaderStyles.compactBalanceValue]}><UCoinIcon size={compactHomeHeader ? 14 : 16} /><Text numberOfLines={1} style={[s.balanceAmount, compactHomeHeader && homeHeaderStyles.compactBalanceAmount]}>{compactHomeHeader ? formatCompactUCoins(demoBalance) : demoBalance.toLocaleString()}</Text></View>}
-          <Pressable accessibilityRole="button" accessibilityLabel="Open UCoin options" hitSlop={compactHomeHeader ? 10 : 0} onPress={openWallet} style={[homeHeaderStyles.addCoinsButton, compactHomeHeader && homeHeaderStyles.compactAddCoinsButton]}><Ionicons name="add" size={compactHomeHeader ? 19 : 20} color={colors.white} /></Pressable>
-          </View>
+          <UCoinHeaderBadge testID="home-open-wallet" balance={demoBalance} balanceLoading={balanceLoading} balanceError={balanceError} compact={compactHomeHeader} onOpenWallet={openWallet} onRetryBalance={() => void loadDemoBalance()} />
           <Pressable accessibilityRole="button" accessibilityLabel="Settings" hitSlop={compactHomeHeader ? 6 : 0} onPress={openSettings} style={[homeHeaderStyles.settings, compactHomeHeader && homeHeaderStyles.compactSettings]}><Ionicons name="settings-outline" size={compactHomeHeader ? 21 : 22} color={colors.textPrimary} /></Pressable>
         </View>
       </View>
     </View>
-    <Pressable testID="home-spin-navigation" accessibilityRole="button" accessibilityLabel="Open Spin and Win" onPress={() => { setSpinStage("intro"); setScreen("spin"); }} style={s.spinBanner}><MiniSpinWheel /><View style={s.spinBannerCopy}><Text style={s.spinBannerTitle}>Spin &amp; Win</Text><Text numberOfLines={1} style={s.small}>{spinBannerSubtitle}</Text></View>{width >= 350 ? <MiniRewardArt compact={width < 390} /> : null}<View style={[s.spinBannerActionButton, homeSpinStyles.actionButton]}><Text style={s.spinBannerAction}>{spinBannerActionLabel}</Text></View></Pressable>
+    <HomeSpinBanner subtitle={spinBannerSubtitle} actionLabel={spinBannerActionLabel} onOpen={() => { setSpinStage("intro"); setScreen("spin"); }} />
     {returnableCall ? <Pressable accessibilityRole="button" onPress={() => { if (session) void reconcileCurrentCall(session, true); }} style={homeCallStyles.returnCall}><Ionicons name="call-outline" size={17} color={colors.white} /><Text style={homeCallStyles.returnCallText}>{callRecoveryLoading ? "Checking your call…" : "Return to Call"}</Text><Ionicons name="chevron-forward" size={17} color={colors.white} /></Pressable> : callRecoveryError ? <Pressable accessibilityRole="button" onPress={() => { if (session) void reconcileCurrentCall(session); }} style={homeCallStyles.callRecovery}><Ionicons name="refresh-outline" size={16} color={colors.secondary} /><Text style={s.small}>Could not verify your call. Tap to retry.</Text></Pressable> : null}
     <View style={s.sectionHeading}><View><Text style={s.sectionTitle}>UOkay Connect</Text><Text style={s.small}>{homeLanguageContext}</Text></View><Pressable testID="home-random-call" accessibilityRole="button" disabled={busy} onPress={selectRandomCallType} style={[s.randomButton, busy && s.disabled]}><Ionicons name="shuffle-outline" size={15} color={colors.primary} /><Text style={s.randomButtonLabel}>Random</Text></Pressable></View>
     {profilesLoading && homeProfiles.length === 0 ? <Loading label="Finding people to connect with…" /> : null}
@@ -1788,6 +1713,9 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
     error={profilesError}
     balance={demoBalance}
     balanceLoading={balanceLoading}
+    balanceError={balanceError}
+    compactCoinHeader={compactHomeHeader}
+    onRetryBalance={() => void loadDemoBalance()}
     spinStatus={spinStatus}
     matchingMode={matchingMode}
     callBusy={busy}
@@ -1903,6 +1831,9 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
       error={nearbyDiscoveryError}
       balance={demoBalance}
       balanceLoading={balanceLoading}
+      balanceError={balanceError}
+      compactCoinHeader={compactHomeHeader}
+      onRetryBalance={() => void loadDemoBalance()}
       onRefresh={() => void refreshNearbyDiscovery()}
       onSelectSection={setUokaySection}
       onLocationSettings={() => openProfileRoute("location")}
@@ -1929,7 +1860,7 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
       ? "Adults only · respectful · audio-first. Video is not available until mutual-consent video is supported."
       : "Join a live group conversation or host a Connect Room.";
   const roomsPage = <ScrollView contentContainerStyle={[referenceScreenStyles.groupPage, centered]} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
-    <View style={referenceScreenStyles.connectTopbar}><Pressable accessibilityRole="button" accessibilityLabel="Back to Home" onPress={() => setScreen("home")} style={referenceScreenStyles.connectTopAction}><Ionicons name="chevron-back" size={23} color={colors.primaryButton} /></Pressable><View style={referenceScreenStyles.connectTopLogo}><UOkayLogo width={94} height={42} /></View>{selectedRoomCategory === "RADIO" ? <View style={referenceScreenStyles.groupAddButtonDisabled}><Ionicons name="mic-outline" size={19} color={colors.textMuted} /></View> : <Pressable accessibilityRole="button" accessibilityLabel={selectedRoomCategory === "FLIRT_LOUNGE_18_PLUS" ? "Create an 18 plus Flirt Room" : "Create a live room"} onPress={() => setRoomCreateOpen(value => !value)} style={referenceScreenStyles.groupAddButton}><Ionicons name={roomCreateOpen ? "close" : "add"} size={22} color={colors.white} /></Pressable>}</View>
+    <View style={referenceScreenStyles.connectTopbar}><Pressable accessibilityRole="button" accessibilityLabel="Back to Home" onPress={() => setScreen("home")} style={referenceScreenStyles.connectTopAction}><Ionicons name="chevron-back" size={23} color={colors.primaryButton} /></Pressable><View style={referenceScreenStyles.connectTopLogo}><UOkayLogo width={compactHomeHeader ? 58 : 94} height={42} /></View><UCoinHeaderBadge testID="groups-open-wallet" balance={demoBalance} balanceLoading={balanceLoading} balanceError={balanceError} compact={compactHomeHeader} onOpenWallet={openWallet} onRetryBalance={() => void loadDemoBalance()} />{selectedRoomCategory === "RADIO" ? <View style={referenceScreenStyles.groupAddButtonDisabled}><Ionicons name="mic-outline" size={19} color={colors.textMuted} /></View> : <Pressable accessibilityRole="button" accessibilityLabel={selectedRoomCategory === "FLIRT_LOUNGE_18_PLUS" ? "Create an 18 plus Flirt Room" : "Create a live room"} onPress={() => setRoomCreateOpen(value => !value)} style={referenceScreenStyles.groupAddButton}><Ionicons name={roomCreateOpen ? "close" : "add"} size={22} color={colors.white} /></Pressable>}</View>
     <View style={[referenceScreenStyles.groupHero, selectedRoomCategory === "RADIO" && referenceScreenStyles.radioHero]}><View style={referenceScreenStyles.groupHeroCopy}><Text style={referenceScreenStyles.groupHeroTitle}>{selectedRoomTitle}</Text><Text style={referenceScreenStyles.groupHeroSubtitle}>{selectedRoomSubtitle}</Text></View><View style={referenceScreenStyles.groupHeroMic}><Ionicons name={selectedRoomCategory === "RADIO" ? "radio" : selectedRoomCategory === "FLIRT_LOUNGE_18_PLUS" ? "heart" : "headset"} size={28} color={colors.white} /></View></View>
     <View style={referenceScreenStyles.groupSectionTitle}><View><Text style={s.sectionTitle}>{selectedRoomCategory === "RADIO" ? "Live Audio Room" : selectedRoomCategory === "FLIRT_LOUNGE_18_PLUS" ? "Flirt Room" : "Group Rooms"}</Text><Text style={s.small}>{selectedRoomCategory === "RADIO" ? `${liveGroupRooms.length} verified live host${liveGroupRooms.length === 1 ? "" : "s"}` : `${liveGroupRooms.length} live room${liveGroupRooms.length === 1 ? "" : "s"}`}</Text></View><Pressable accessibilityRole="button" accessibilityLabel="Refresh live rooms" onPress={() => void refreshRooms()} style={s.iconButton}><Ionicons name="refresh-outline" size={19} color={colors.primaryButton} /></Pressable></View>
     <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={referenceScreenStyles.groupFilters}>{(["CONNECT_ROOMS", "RADIO", "FLIRT_LOUNGE_18_PLUS"] as const).map(category => { const selected = selectedRoomCategory === category; const label = category === "CONNECT_ROOMS" ? "Connect Rooms" : category === "RADIO" ? "Live Audio" : "Flirt Room · 18+"; return <Pressable key={category} accessibilityRole="radio" accessibilityLabel={label} accessibilityState={{ checked: selected }} onPress={() => chooseRoomCategory(category)} style={[s.discoveryFilterChip, selected && s.discoveryFilterSelected]}><Text style={[s.discoveryFilterText, selected && s.discoveryFilterTextSelected]}>{label}</Text></Pressable>; })}</ScrollView>
@@ -2280,13 +2211,6 @@ const homeHeaderStyles = StyleSheet.create({
   avatarRim: { width: 54, height: 54, alignItems: "center", justifyContent: "center", borderRadius: 27, padding: 2, backgroundColor: colors.pinkSurface },
   actions: { flexDirection: "row", alignItems: "center", gap: 16 },
   compactActions: { gap: 14 },
-  coinsPill: { minHeight: 36, flexDirection: "row", alignItems: "center", gap: 3, paddingLeft: 7, paddingRight: 4, borderRadius: 19, backgroundColor: colors.pinkSurface },
-  compactCoinsPill: { minHeight: 36, gap: 4, paddingLeft: 5, paddingRight: 4, backgroundColor: colors.pinkSurface },
-  balanceValue: { minHeight: 34, flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 2 },
-  compactBalanceValue: { minHeight: 34, gap: 3, paddingHorizontal: 0 },
-  compactBalanceAmount: { fontSize: 11 },
-  addCoinsButton: { width: 26, height: 26, alignItems: "center", justifyContent: "center", borderRadius: 13, backgroundColor: colors.primary },
-  compactAddCoinsButton: { width: 26, height: 26, borderRadius: 13 },
   settings: { width: sizes.touchTarget, height: sizes.touchTarget, alignItems: "center", justifyContent: "center", borderRadius: 22, borderWidth: 1, borderColor: colors.pinkSurface, backgroundColor: colors.white },
   compactSettings: { width: sizes.touchTarget, height: sizes.touchTarget, borderRadius: 22, borderWidth: 1 },
 });
@@ -2297,12 +2221,6 @@ const homeCarouselStyles = StyleSheet.create({
   dots: { minHeight: 14, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 7 },
   dot: { width: 6, height: 6, borderRadius: 4, backgroundColor: colors.textMuted },
   activeDot: { width: 17, height: 7, borderRadius: 4, backgroundColor: colors.primary },
-});
-
-const homeSpinStyles = StyleSheet.create({
-  actionButton: { backgroundColor: colors.primary },
-  rewardArt: { width: 74, height: 64, alignItems: "center", justifyContent: "center" },
-  compactRewardArt: { width: 48, height: 46 },
 });
 
 const homeRoomStyles = StyleSheet.create({
@@ -2444,7 +2362,7 @@ const s = StyleSheet.create({
   brand: { minWidth: 62, height: 48, flexDirection: "row", alignItems: "center" },
   welcomeScroll: { flexGrow: 1, backgroundColor: colors.background, paddingHorizontal: 18, paddingTop: 12, paddingBottom: 22 }, eyebrow: { color: colors.primary, fontSize: 10, fontWeight: "800", letterSpacing: 1.25, marginBottom: 8 }, heading: { color: colors.textPrimary, fontSize: 23, fontWeight: "700" }, body: { color: colors.textMuted, fontSize: 14, lineHeight: 21 }, small: { color: colors.textMuted, fontSize: 12, lineHeight: 17 }, privacyText: { color: colors.textMuted, fontSize: 12, fontWeight: "600" },
   onboardingForm: { paddingTop: 20, paddingBottom: 36, gap: 14 }, onboardingCard: { gap: 16 }, onboardingLogout: { alignSelf: "center", paddingHorizontal: 16, paddingVertical: 10 }, profilePhotoPicker: { minHeight: 68, flexDirection: "row", alignItems: "center", gap: 12, borderWidth: 1, borderColor: colors.border, borderRadius: 16, backgroundColor: colors.white, padding: 9 }, profilePhotoPreview: { width: 52, height: 52, alignItems: "center", justifyContent: "center", overflow: "hidden", borderRadius: 26, backgroundColor: colors.pinkSurface }, profilePhotoImage: { width: 52, height: 52, borderRadius: 26 }, profilePhotoTitle: { color: colors.textPrimary, fontSize: 13, fontWeight: "800" },
-  homePage: { paddingHorizontal: 18, paddingTop: 12, paddingBottom: 24, gap: 13 }, homeTopbar: { position: "relative", width: "100%", flexDirection: "row", alignItems: "center", gap: 7 }, homeIdentity: { width: 54, alignItems: "flex-start" }, homeLogoWrap: { position: "absolute", left: 0, right: 0, alignItems: "center", justifyContent: "center" }, balancePill: { minHeight: 40, flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 7, borderRadius: 13, backgroundColor: colors.white }, balanceAmount: { color: colors.textPrimary, fontSize: 12, fontWeight: "800" }, balanceCaption: { color: colors.textMuted, fontSize: 7, fontWeight: "800", letterSpacing: 0.35 }, spinBanner: { width: "100%", minHeight: 82, flexDirection: "row", alignItems: "center", gap: 9, paddingHorizontal: 12, paddingVertical: 10, borderRadius: 18, backgroundColor: colors.pinkSurface }, spinBannerWheel: { width: 58, height: 58, alignItems: "center", justifyContent: "center", borderRadius: 29, backgroundColor: colors.white }, spinBannerCopy: { flex: 1, minWidth: 0, gap: 3 }, spinBannerTitle: { color: colors.textPrimary, fontSize: 16, fontWeight: "800" }, spinBannerActionButton: { minHeight: 44, alignItems: "center", justifyContent: "center", paddingHorizontal: 14, borderRadius: 14, backgroundColor: colors.primaryButton }, spinBannerAction: { color: colors.white, fontSize: 12, fontWeight: "900" },
+  homePage: { paddingHorizontal: 18, paddingTop: 12, paddingBottom: 24, gap: 13 }, homeTopbar: { position: "relative", width: "100%", flexDirection: "row", alignItems: "center", gap: 7 }, homeIdentity: { width: 54, alignItems: "flex-start" }, homeLogoWrap: { position: "absolute", left: 0, right: 0, alignItems: "center", justifyContent: "center" },
   homeHero: { width: "100%", overflow: "hidden", borderRadius: 26, backgroundColor: colors.pinkSurface, borderWidth: 1, borderColor: colors.border, padding: 20, gap: 9 }, heroBubble: { position: "absolute", right: -40, top: 28, width: 175, height: 175, borderRadius: 90, backgroundColor: colors.pinkSurface }, homeHeroEyebrow: { color: colors.primaryPressed, fontSize: 9, fontWeight: "800", letterSpacing: 1.1 }, homeHeroTitle: { color: colors.textPrimary, fontSize: 26, lineHeight: 31, fontWeight: "800", letterSpacing: -0.45 }, homeHeroBody: { color: colors.textSecondary, fontSize: 13, lineHeight: 18 }, modeButtons: { flexDirection: "column", gap: 8, marginTop: 7 }, modeButton: { width: "100%", minHeight: 56, flexDirection: "row", justifyContent: "flex-start", alignItems: "center", gap: 11, borderRadius: 16, paddingHorizontal: 12, paddingVertical: 9 }, modeAudio: { backgroundColor: colors.white, borderWidth: 1, borderColor: colors.border }, modeVideo: { backgroundColor: colors.white, borderWidth: 1, borderColor: colors.inputBorder }, modeIconBubble: { width: 34, height: 34, borderRadius: 12, alignItems: "center", justifyContent: "center", backgroundColor: colors.pinkSurface }, modeButtonText: { color: colors.textPrimary, fontSize: 12, fontWeight: "800" }, modeButtonHint: { color: colors.textSecondary, fontSize: 9, lineHeight: 13 },
   sectionHeading: { width: "100%", flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12 }, textAction: { minHeight: sizes.touchTarget, flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 8 }, textActionLabel: { color: colors.primary, fontSize: 12, fontWeight: "800" }, randomButton: { minHeight: sizes.touchTarget, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, paddingHorizontal: 11, borderRadius: 13, borderWidth: 1, borderColor: colors.primary, backgroundColor: colors.white }, randomButtonLabel: { color: colors.primary, fontSize: 12, fontWeight: "800" }, homeEmpty: { minHeight: 62, width: "100%", flexDirection: "row", alignItems: "center", gap: 9, padding: 10, borderRadius: 15, backgroundColor: colors.white, borderWidth: 1, borderColor: colors.border }, homeEmptyAction: { width: 34, height: 34, alignItems: "center", justifyContent: "center", borderRadius: 11, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.background }, homeCarousel: { flexGrow: 0, flexShrink: 0, alignSelf: "stretch" }, peopleCarousel: { alignItems: "flex-start", gap: 11, paddingVertical: 2, paddingRight: 4 }, personTile: { alignSelf: "flex-start", justifyContent: "flex-start", backgroundColor: colors.white, borderRadius: 18, borderWidth: 1, borderColor: colors.border, padding: 10, gap: 7 }, personTileProfile: { flexDirection: "row", alignItems: "center", gap: 8 }, homeAvatarWrap: { position: "relative", padding: 2, borderRadius: 28, backgroundColor: colors.pinkSurface }, homeStatusDot: { position: "absolute", right: 0, bottom: 1, width: 11, height: 11, borderWidth: 2, borderColor: colors.white, borderRadius: 6 }, homeStatusDotOnline: { backgroundColor: colors.success }, homeStatusDotOffline: { backgroundColor: colors.textMuted }, personTileMeta: { flex: 1, minWidth: 0, gap: 3 }, availabilityLine: { flexDirection: "row", alignItems: "center", gap: 5 }, availabilityDot: { width: 6, height: 6, borderRadius: 3 }, personLanguage: { color: colors.textSecondary, fontSize: 10, lineHeight: 14 }, offline: { color: colors.textSecondary, fontSize: 10, fontWeight: "700" }, homeCallActions: { width: "100%", flexDirection: "row", gap: 6, alignItems: "center" }, homeCallButton: { flex: 1, minWidth: 0, minHeight: sizes.button.minHeight, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 4, borderRadius: 12, paddingHorizontal: 5 }, homeCallDisabled: { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border }, homeCallButtonText: { color: colors.white, fontSize: 10, fontWeight: "800" }, joinButton: { minHeight: sizes.touchTarget, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 7, borderRadius: 15, paddingHorizontal: 12 }, joinAudio: { backgroundColor: colors.primaryButton }, joinVideo: { backgroundColor: colors.secondary }, joinQuiet: { backgroundColor: colors.white }, joinButtonText: { color: colors.white, fontSize: 13, fontWeight: "800" }, joinQuietText: { color: colors.primaryPressed }, liveRoomCard: { minHeight: 108, justifyContent: "center", gap: 7, padding: 13, borderRadius: 18, backgroundColor: colors.white, borderWidth: 1, borderColor: colors.border }, liveRoomTitleRow: { flexDirection: "row", alignItems: "center", gap: 6 },
   roomTypesCarousel: { alignItems: "flex-start", gap: 10, paddingVertical: 2 }, roomTypeCard: { width: 108, height: 116, alignItems: "flex-start", justifyContent: "space-between", padding: 10, borderRadius: 16, borderWidth: 1, borderColor: colors.border }, roomTypeConnect: { backgroundColor: colors.pinkSurface, borderColor: colors.border }, roomTypeMaking: { backgroundColor: colors.blueSurface, borderColor: colors.blueSurface }, roomDecorOne: { position: "absolute", width: 125, height: 125, borderRadius: 70, right: -32, top: -37, backgroundColor: colors.pinkSurface }, roomDecorTwo: { position: "absolute", width: 125, height: 125, borderRadius: 70, right: -36, top: -34, backgroundColor: colors.blueSurface }, roomTypeIcon: { width: 40, height: 40, alignItems: "center", justifyContent: "center", borderRadius: 13, backgroundColor: colors.white }, roomTypeTitle: { maxWidth: 165, color: colors.textPrimary, fontSize: 15, fontWeight: "800" }, roomTypeCopy: { color: colors.textSecondary, fontSize: 10, lineHeight: 14 }, roomTypeCount: { color: colors.primary, fontSize: 10, fontWeight: "800" }, liveRoomStrip: { width: "100%", gap: 10, padding: 15, borderRadius: 20, backgroundColor: colors.white, borderWidth: 1, borderColor: colors.border }, liveIndicator: { flexDirection: "row", alignItems: "center", gap: 5 }, liveDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: colors.success }, liveIndicatorText: { color: colors.success, fontSize: 9, fontWeight: "900", letterSpacing: 0.6 }, liveRoomRow: { minHeight: 58, flexDirection: "row", alignItems: "center", gap: 10, borderTopWidth: 1, borderColor: colors.border, paddingTop: 9 }, icebreakerCard: { width: "100%", minHeight: 76, flexDirection: "row", alignItems: "center", gap: 12, padding: 13, borderRadius: 18, backgroundColor: colors.white, borderWidth: 1, borderColor: colors.border },
