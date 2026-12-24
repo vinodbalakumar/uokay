@@ -42,7 +42,7 @@ beforeEach(async () => {
   directory = await mkdtemp(join(tmpdir(), "uokay-rtc-pair-test-"));
   credentialFile = join(directory, "accounts.json");
   await writeFile(credentialFile, JSON.stringify({ accounts: accounts.map(({ id, phoneE164 }) => ({ userId: id, phoneE164 })) }));
-  Object.assign(configuration, pairConfig, { qaOtpCredentialsFile: credentialFile });
+  Object.assign(configuration, pairConfig, { qaOtpCredentialsFile: credentialFile, livekitQaPairOwnerBindingsFile: null });
 });
 afterEach(async () => {
   Object.assign(configuration, original);
@@ -127,4 +127,39 @@ it("rejects provider events for other calls even when the event signature verifi
   await closeLiveKitCallRooms([{ ...active(), receiverId: outsider }]);
   expect(remove).not.toHaveBeenCalled();
   expect(deleteRoom).not.toHaveBeenCalled();
+});
+
+it("uses the separately owner-approved RTC-only binding without expanding OTP enrollment", async () => {
+  const bindingFile = join(directory, "rtc-only.json");
+  const otp = JSON.stringify({ accounts: [{ userId: caller, phoneE164: accounts[0]!.phoneE164 }, { userId: null, phoneE164: accounts[1]!.phoneE164, enrollment: true }] });
+  await writeFile(credentialFile, otp);
+  await expect(qaRtcPairAllowed(typedDb(), caller, receiver, now)).resolves.toBe(false);
+  await writeFile(bindingFile, JSON.stringify({ scope: "QA_RTC_PAIR_ONLY", accounts: accounts.map(({ id, phoneE164 }) => ({ userId: id, phoneE164 })) }));
+  configuration.livekitQaPairOwnerBindingsFile = bindingFile;
+  await expect(qaRtcPairAllowed(typedDb(), caller, receiver, now)).resolves.toBe(true);
+  await expect(qaRtcPairAllowed(typedDb(), receiver, caller, now)).resolves.toBe(true);
+  await expect(qaRtcPairAllowed(typedDb([accounts[0], { ...accounts[1], acceptedPrivacyAt: null }]), caller, receiver, now)).resolves.toBe(false);
+  configuration.livekitQaPairOwnerBindingsFile = null;
+  await expect(qaRtcPairAllowed(typedDb(), caller, receiver, now)).resolves.toBe(false);
+});
+
+it("fails closed for malformed, missing, overbroad or mismatched RTC-only proofs even with valid legacy OTP bindings", async () => {
+  const bindingFile = join(directory, "rtc-only.json");
+  configuration.livekitQaPairOwnerBindingsFile = bindingFile;
+  const records = accounts.map(({ id, phoneE164 }) => ({ userId: id, phoneE164 }));
+  await expect(qaRtcPairAllowed(typedDb(), caller, receiver, now)).resolves.toBe(false);
+  for (const invalid of [
+    { scope: "OTP", accounts: records },
+    { scope: "QA_RTC_PAIR_ONLY", accounts: [records[0]] },
+    { scope: "QA_RTC_PAIR_ONLY", accounts: [...records, records[0]] },
+    { scope: "QA_RTC_PAIR_ONLY", accounts: [records[0], { ...records[1], userId: outsider }] },
+    { scope: "QA_RTC_PAIR_ONLY", accounts: [records[0], { ...records[1], phoneE164: records[0]!.phoneE164 }] },
+    { scope: "QA_RTC_PAIR_ONLY", accounts: [records[0], { ...records[1], phoneE164: QA_OTP_ADMIN_TARGETS[2].phoneE164 }] },
+    { scope: "QA_RTC_PAIR_ONLY", accounts: [records[0], { ...records[1], code: "forbidden" }] },
+  ]) {
+    await writeFile(bindingFile, JSON.stringify(invalid));
+    await expect(qaRtcPairAllowed(typedDb(), caller, receiver, now)).resolves.toBe(false);
+  }
+  configuration.livekitQaPairOwnerBindingsFile = "relative.json";
+  await expect(qaRtcPairAllowed(typedDb(), caller, receiver, now)).resolves.toBe(false);
 });

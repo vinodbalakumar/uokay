@@ -48,6 +48,7 @@ export const configuration = {
   // Operator opt-in after proving server room.auto_create=false and explicit room provisioning.
   livekitCallRoomsExplicitOnly: process.env.LIVEKIT_CALL_ROOMS_EXPLICIT_ONLY?.trim().toLowerCase() === "true",
   livekitQaPairEnabled: process.env.LIVEKIT_QA_PAIR_ENABLED?.trim().toLowerCase() === "true",
+  livekitQaPairOwnerBindingsFile: process.env.LIVEKIT_QA_PAIR_OWNER_BINDINGS_FILE?.trim() || null,
   livekitQaPairUserIds: (process.env.LIVEKIT_QA_PAIR_USER_IDS ?? "").split(",").map(value => value.trim()).filter(Boolean),
   livekitUrl: process.env.LIVEKIT_URL?.trim(),
   livekitApiKey: process.env.LIVEKIT_API_KEY?.trim(),
