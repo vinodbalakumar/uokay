@@ -38,3 +38,15 @@ test("controller remains private and eligible-account gated, UI has no fallback 
   assert.match(ui,/loaded.userId !== session.user.id/);
   assert.doesNotMatch(ui,/Linking\.|Pressable|WebView|Image\b|trackImpression|createCharge/);
 });
+
+test("exact placements flank Watch Video and remain independent of the reward button", () => {
+  const spin=readFileSync(new URL("../src/SpinWinScreen.tsx",import.meta.url),"utf8");
+  const top=spin.indexOf('banner.placement === "ABOVE_VIDEO"');
+  const video=spin.indexOf('<View style={styles.adCard}>');
+  const watch=spin.indexOf('>Watch Video</Text>',video);
+  const bottom=spin.indexOf('banner.placement === "BELOW_VIDEO"');
+  const after=spin.indexOf('Refresh video count',bottom);
+  assert.ok(top >= 0 && top < video && video < watch && watch < bottom && bottom < after);
+  assert.match(spin,/const sponsoredBanners = useSpinSponsoredBanners\(session\)/);
+  assert.equal((spin.match(/<SpinSponsoredBannerCard\b/g) ?? []).length,2);
+});

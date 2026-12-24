@@ -3,6 +3,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { AccessibilityInfo, ActivityIndicator, Animated, AppState, Modal, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from "react-native";
 import type { AuthSession, QaSpinStatus, SpinClaimReceipt, SpinClaimSource, SpinStatus } from "@uokay/contracts";
 import { SPIN_ANIMATION_MS, SpinRewardWheel } from "./SpinRewardWheel";
+import { SpinSponsoredBannerCard, useSpinSponsoredBanners } from "./SpinSponsoredBanner";
 import { SpinGiftCoins } from "./SpinDecorations";
 import { LocalizedText as Text } from "./localization";
 import { SpinTopBar } from "./SpinTopBar";
@@ -28,6 +29,7 @@ type Props = {
 
 export function SpinWinScreen({ status, receipt, stage, loading, submitting, error, now, onStage, onSpin, onAnimationComplete, onBack, onHistory, onRules, onRetry, onWatchAd: externalWatchAd, adPlaying: externalPlaying = false, adMessage: externalMessage, session, onAddCoins, pendingRegular = false }: Props) {
   const { width, height, fontScale } = useWindowDimensions();
+  const sponsoredBanners = useSpinSponsoredBanners(session);
   const layout = getSpinLayoutMetrics(width, height, fontScale);
   const cooldown = status?.nextSpinAt ? countdown(status.nextSpinAt, now) : null;
   const visibleReceipt = stage !== "intro" ? receipt : null;
@@ -274,6 +276,7 @@ export function SpinWinScreen({ status, receipt, stage, loading, submitting, err
         {busy ? <ActivityIndicator color={colors.white} /> : <Ionicons name="sparkles" color={colors.white} size={23} />}
         <Text style={styles.primaryActionText}>{isRevealing || submitting || qaClaimBusy || qaAnimating ? "Spinning." : pendingRegular || qaPending === true || qaClaimError ? "RETRY SPIN" : usePrivateQa && qaPending === null ? "CHECKING SPINS" : canSpin ? "SPIN THE WHEEL" : cooldown ? "NO SPINS AVAILABLE" : "SPIN UNAVAILABLE"}</Text>
       </Pressable>
+      <SpinSponsoredBannerCard banner={sponsoredBanners.find(banner => banner.placement === "ABOVE_VIDEO")} />
       <View style={styles.adCard}>
         <View style={styles.adIcon}><Ionicons name="play-circle" size={30} color={colors.spinWinScreen.playBlue} /></View>
         <View style={styles.adCopy}><Text style={styles.cardTitle}>Watch Video</Text><Text style={styles.cardDetail}>{adsEnabled && adRemaining !== null ? `${adRemaining} of ${adLimit} video views remaining (24 hours)` : usePrivateQa && !qaError ? "Checking video availability." : "Video spins are unavailable right now."}</Text>{usePrivateQa && qaCompleted !== null ? <><Text style={styles.adProgressText}>Videos watched: {qaCompleted}/10</Text><View accessible accessibilityRole="progressbar" accessibilityLabel="Completed video views" accessibilityValue={{ min: 0, max: 10, now: qaCompleted }} style={styles.adProgressTrack}><View style={[styles.adProgressFill, { width: (qaCompleted * 10 + "%") as `${number}%` }]} /></View></> : null}</View>
@@ -281,6 +284,7 @@ export function SpinWinScreen({ status, receipt, stage, loading, submitting, err
           {adPlaying ? <ActivityIndicator color={colors.white} /> : <Text style={styles.adButtonText}>{adsEnabled ? "Watch Video" : "Unavailable"}</Text>}
         </Pressable>
       </View>
+      <SpinSponsoredBannerCard banner={sponsoredBanners.find(banner => banner.placement === "BELOW_VIDEO")} />
       {usePrivateQa && (qaError || qaRemaining === 0) && session ? <Pressable accessibilityRole="button" disabled={busy} onPress={() => void refreshQa(session)} style={styles.rulesCard}><Text style={styles.cardTitle}>Refresh video count</Text></Pressable> : null}
       {adMessage ? <Text accessibilityLiveRegion="polite" style={styles.hint}>{adMessage}</Text> : null}
       {onAddCoins ? <Pressable accessibilityRole="button" disabled={busy} onPress={onAddCoins} style={styles.rulesCard}><Ionicons name="add-circle-outline" color={colors.primaryButton} size={23}/><View style={styles.adCopy}><Text style={styles.cardTitle}>Add UCoins</Text><Text style={styles.cardDetail}>Recharge is currently unavailable.</Text></View><Ionicons name="chevron-forward" color={colors.primaryButton} size={20}/></Pressable> : null}
