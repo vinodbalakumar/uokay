@@ -4,6 +4,7 @@ import React, { useMemo, useState } from "react";
 import { FlatList, Modal, Pressable, StyleSheet, Text as NativeText, TextInput, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { resolveDeviceRegionCode } from "./device-region";
+import { countryEnglishName, countryLocalizedSearchNames, searchCountryOptions } from "./country-search";
 import { LocalizedText as Text } from "./localization";
 import { colors, sizes } from "./theme";
 
@@ -20,8 +21,6 @@ type CountryCodePickerProps = {
   disabled?: boolean;
 };
 
-const displayNames = typeof Intl.DisplayNames === "function" ? new Intl.DisplayNames(["en"], { type: "region" }) : null;
-
 function flagForRegion(regionCode: string) {
   return String.fromCodePoint(...regionCode.toUpperCase().split("").map((letter) => 127397 + letter.charCodeAt(0)));
 }
@@ -29,7 +28,7 @@ function flagForRegion(regionCode: string) {
 const countryOptions: CountryCodeOption[] = getCountries()
   .map((regionCode) => ({
     regionCode,
-    name: displayNames?.of(regionCode) ?? regionCode,
+    name: countryEnglishName(regionCode),
     callingCode: `+${getCountryCallingCode(regionCode)}`,
     flag: flagForRegion(regionCode),
   }))
@@ -58,15 +57,8 @@ export function CountryCodePicker({ regionCode, onSelect, disabled = false }: Co
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const selected = getCountryOption(regionCode);
-  const filteredCountries = useMemo(() => {
-    const normalized = query.trim().toLocaleLowerCase();
-    if (!normalized) return countryOptions;
-    return countryOptions.filter((country) =>
-      country.name.toLocaleLowerCase().includes(normalized) ||
-      country.regionCode.toLocaleLowerCase().includes(normalized) ||
-      country.callingCode.includes(normalized),
-    );
-  }, [query]);
+  const localizedNames = useMemo(() => countryLocalizedSearchNames(countryOptions.map(country => country.regionCode), getLocales().map(locale => locale.languageTag)), []);
+  const filteredCountries = useMemo(() => searchCountryOptions(countryOptions, query, localizedNames), [query, localizedNames]);
 
   const close = () => {
     setOpen(false);
@@ -138,13 +130,13 @@ export function CountryCodePicker({ regionCode, onSelect, disabled = false }: Co
                 return (
                   <Pressable
                     accessibilityRole="radio"
+                    accessibilityLabel={`${item.name}, ${item.regionCode}, ${item.callingCode}`}
                     accessibilityState={{ checked: isSelected }}
                     onPress={() => choose(item)}
                     style={({ pressed }) => [styles.countryRow, isSelected && styles.countryRowSelected, pressed && styles.pressed]}
                   >
                     <NativeText accessibilityElementsHidden style={styles.rowFlag}>{item.flag}</NativeText>
-                    <Text numberOfLines={1} style={styles.countryName}>{item.name}</Text>
-                    <Text style={styles.regionCode}>{item.regionCode}</Text>
+                    <Text numberOfLines={1} style={styles.countryName}>{item.regionCode}</Text>
                     <Text style={styles.callingCode}>{item.callingCode}</Text>
                     {isSelected ? <Ionicons name="checkmark-circle" size={19} color={colors.primary} /> : null}
                   </Pressable>
@@ -181,7 +173,6 @@ const styles = StyleSheet.create({
   countryRowSelected: { backgroundColor: colors.blueSurface, borderRadius: 11, borderBottomColor: "transparent" },
   rowFlag: { width: 25, fontSize: 17 },
   countryName: { flex: 1, minWidth: 0, color: colors.textPrimary, fontSize: 13, fontWeight: "600" },
-  regionCode: { width: 26, color: colors.textMuted, fontSize: 10, fontWeight: "700" },
   callingCode: { minWidth: 40, color: colors.textPrimary, fontSize: 13, textAlign: "right", fontWeight: "700" },
   empty: { padding: 20, color: colors.textSecondary, fontSize: 13, textAlign: "center" },
   pressed: { opacity: 0.72 },
