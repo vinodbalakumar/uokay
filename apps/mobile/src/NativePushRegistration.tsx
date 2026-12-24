@@ -1,13 +1,18 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { Platform } from "react-native";
 import * as Notifications from "expo-notifications";
 import * as SecureStore from "expo-secure-store";
 import type { AuthSession } from "@uokay/contracts";
+import { createForegroundNotificationHandler, opensFavouriteNotification, QUIET_FOREGROUND_BEHAVIOR } from "./foreground-notification-policy";
 import { nativeNotificationPermissionDecision } from "./native-notification-permission";
 import { registerNativePushDevice, unregisterNativePushDevice } from "./services/api";
 
 const PERMISSION_PROMPTED_KEY = "uokay.native-push-permission-prompted";
 const FAVORITE_EVENTS = ["FAVOURITE_AVAILABLE"] as const;
+
+// Fail closed before a signed-in component mounts (no automatic presentation).
+const quietHandler = { handleNotification: async () => QUIET_FOREGROUND_BEHAVIOR };
+if (Platform.OS === "ios" || Platform.OS === "android") Notifications.setNotificationHandler(quietHandler);
 
 export type FavouritePushEnableResult = "registered" | "permission-denied" | "native-unavailable";
 
@@ -80,6 +85,16 @@ export function NativePushRegistration({ session, favouriteAlertsEnabled, onOpen
   favouriteAlertsEnabled: boolean;
   onOpenFavourites: () => void;
 }) {
+  const foregroundState = useRef({ userId: session?.user.id ?? null, favouriteAlertsEnabled });
+  foregroundState.current = { userId: session?.user.id ?? null, favouriteAlertsEnabled };
+  useEffect(() => {
+    if (Platform.OS !== "ios" && Platform.OS !== "android") return;
+    let active = true;
+    const handleNotification = createForegroundNotificationHandler(() => active ? foregroundState.current : { userId: null, favouriteAlertsEnabled: false }, () => Notifications.getPermissionsAsync());
+    Notifications.setNotificationHandler({ handleNotification });
+    return () => { active = false; Notifications.setNotificationHandler(quietHandler); };
+  }, []);
+
   useEffect(() => {
     if (!session || !favouriteAlertsEnabled) return;
     void syncGrantedToken(session);
@@ -92,8 +107,7 @@ export function NativePushRegistration({ session, favouriteAlertsEnabled, onOpen
   useEffect(() => {
     const open = (response: Notifications.NotificationResponse | null) => {
       if (!response || !session) return;
-      const data = response?.notification.request.content.data;
-      if (favouriteAlertsEnabled && data?.event === "FAVOURITE_AVAILABLE" && data?.route === "favourites") onOpenFavourites();
+      if (favouriteAlertsEnabled && response.actionIdentifier === Notifications.DEFAULT_ACTION_IDENTIFIER && opensFavouriteNotification(response.notification)) onOpenFavourites();
       void Notifications.clearLastNotificationResponseAsync().catch(() => undefined);
     };
     const subscription = Notifications.addNotificationResponseReceivedListener(open);
