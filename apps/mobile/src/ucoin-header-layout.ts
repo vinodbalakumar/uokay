@@ -1,0 +1,28 @@
+/** Shared header geometry is deterministic; a constrained parent must not measure a collapsed balance. */
+export function getUCoinHeaderMetrics(balance: number | null, loading: boolean, error: string, compact: boolean, fontScale = 1) {
+  const exact = balance !== null && Number.isFinite(balance) ? balance.toLocaleString() : null;
+  const unavailable = Boolean(error) || exact === null;
+  const display = unavailable ? (loading ? "…" : "—") : compact || exact.length > 7
+    ? new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 }).format(balance!) : exact;
+  // Keep the value visible even at increased system text size. The accessible label
+  // retains the complete backend amount; the compact header is never a new balance.
+  const scale = Math.max(1, Math.min(1.5, fontScale));
+  const amountWidth = Math.ceil(Math.max(28, [...display].length * 9 * scale + 4));
+  const iconSize = compact ? 14 : 16;
+  const badgeWidth = (compact ? 5 : 7) + 4 + iconSize + 3 + amountWidth + (compact ? 4 : 3) + 26;
+  return { unavailable, exact, display, amountWidth, iconSize, badgeWidth };
+}
+
+export function getHomeCoinHeaderLayout(availableWidth: number, badgeWidth: number, compact: boolean) {
+  const actionsGap = compact ? 8 : 12;
+  const controlsWidth = badgeWidth + 48 + actionsGap;
+  // The right side uses its reserved natural width, never a measured (possibly
+  // collapsed) slot. Keep the logo centered when both fixed slots fit; otherwise
+  // give the avatar its own fixed width and the logo remaining space, or wrap.
+  const symmetricRoom = availableWidth - controlsWidth * 2 - 14 - 2;
+  const leftWidth = symmetricRoom >= 48 ? controlsWidth : 54;
+  const logoRoom = availableWidth - leftWidth - controlsWidth - 14 - 2;
+  const stacked = logoRoom < 48;
+  const logoWidth = Math.min(112, Math.max(48, stacked ? availableWidth - 54 - 7 : logoRoom));
+  return { stacked, logoWidth, actionsGap, controlsWidth, leftWidth };
+}

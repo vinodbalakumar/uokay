@@ -7,14 +7,16 @@ const badge = read("../src/UCoinHeaderBadge.tsx");
 const connect = read("../src/ConnectScreen.tsx");
 const nearby = read("../src/NearbyFriendsScreen.tsx");
 const banner = read("../src/HomeSpinBanner.tsx");
+const layout = read("../src/ucoin-header-layout.ts");
+import { getUCoinHeaderMetrics, getHomeCoinHeaderLayout } from "../src/ucoin-header-layout.ts";
 test("Home, Connect, Groups, and UOkay use one wallet badge and the real shared QA balance", () => {
   for (const id of ["home-open-wallet", "groups-open-wallet"]) assert.match(app, new RegExp(`<UCoinHeaderBadge testID="${id}" balance=\\{demoBalance\\} balanceLoading=\\{balanceLoading\\} balanceError=\\{balanceError\\}`));
   for (const [screen, id] of [[connect, "connect-open-wallet"], [nearby, "nearby-open-wallet"]]) {
     assert.match(screen, new RegExp(`<UCoinHeaderBadge testID="${id}" balance=\\{props.balance\\} balanceLoading=\\{props.balanceLoading\\} balanceError=\\{props.balanceError\\}`));
     assert.doesNotMatch(screen, />Demo UCoins<|balancePill:|balanceUnit:/);
   }
-  assert.match(badge, /if \(balanceError \|\| balance === null\)/);
-  assert.match(badge, /balance\.toLocaleString\(\)/);
+  assert.match(badge, /if \(metrics.unavailable\)/);
+  assert.match(layout, /balance\.toLocaleString\(\)/);
   assert.match(badge, /QA credits, not cash/);
   assert.match(badge, /backgroundColor: colors\.pinkSurface/);
   assert.match(badge, /minHeight: sizes\.touchTarget/);
@@ -33,4 +35,50 @@ test("premium Home Spin banner uses one theme-based motif and preserves real ava
   assert.match(banner, /colors\.spinGold/);
   assert.doesNotMatch(banner, /MiniRewardArt|1000 UCoins|guarantee/i);
   assert.doesNotMatch(app, /MiniRewardArt|MiniSpinWheel/);
+});
+
+
+test("actual 390pt collapsed 44pt badge regression reserves numeric space and keeps icon/plus distinct", () => {
+  const m = getUCoinHeaderMetrics(835, false, "", true, 1);
+  assert.equal(m.display, "835");
+  assert.equal(m.exact, "835");
+  assert.equal(m.unavailable, false);
+  assert.ok(m.amountWidth >= 28);
+  assert.ok(m.badgeWidth > 80, "observed 44pt was too small for icon, number, plus");
+  const home = getHomeCoinHeaderLayout(390 - 36, m.badgeWidth, true);
+  assert.equal(home.stacked, false);
+  assert.ok(home.leftWidth + home.logoWidth + home.controlsWidth + 14 <= 390 - 36);
+  assert.match(badge, /target: \{ minHeight: sizes\.touchTarget, maxWidth: "100%", flexShrink: 0/);
+  assert.match(badge, /balanceValue: \{[^\n]*flexShrink: 0/);
+  assert.match(badge, /balanceAmount: \{[^\n]*flexShrink: 0/);
+  assert.match(badge, /width: metrics.amountWidth/);
+  assert.match(badge, /width: metrics.badgeWidth/);
+  assert.match(badge, /addCoinsButton: \{ width: 26, height: 26, flexShrink: 0/);
+  assert.doesNotMatch(app, /homeHeaderActionsWidth|homeHeaderSideWidth/);
+  assert.match(app, /getHomeCoinHeaderLayout\(/);
+  assert.match(app, /width: homeHeaderLayout.leftWidth/);
+});
+
+test("small phones, increased text and tablets reserve amount widths without fabricating balances", () => {
+  for (const width of [280, 320, 390, 430, 768, 1024]) {
+    for (const scale of [1, 1.3, 1.5, 2]) {
+      const compact = width < 520;
+      const available = Math.min(width, width >= 840 ? 760 : 600) - 36;
+      for (const balance of [0, 1, 835, 12345, 1234567890]) {
+        const m = getUCoinHeaderMetrics(balance, false, "", compact, scale);
+        const h = getHomeCoinHeaderLayout(available, m.badgeWidth, compact);
+        assert.equal(m.unavailable, false);
+        assert.equal(m.exact, balance.toLocaleString());
+        assert.ok(m.display.length > 0);
+        assert.ok(m.badgeWidth > m.amountWidth + m.iconSize + 26);
+        if (h.stacked) assert.ok(h.controlsWidth <= available, "controls fit their own row");
+        else assert.ok(h.leftWidth + h.logoWidth + h.controlsWidth + 14 <= available, "all header items fit without overlap");
+      }
+    }
+  }
+  assert.equal(getUCoinHeaderMetrics(0, false, "", true).display, "0");
+  assert.equal(getUCoinHeaderMetrics(null, true, "", true).display, "…");
+  assert.equal(getUCoinHeaderMetrics(null, false, "", true).display, "—");
+  assert.equal(getUCoinHeaderMetrics(835, false, "Offline", true).display, "—");
+  assert.match(badge, /maxFontSizeMultiplier=\{1.5\}/);
 });

@@ -3,6 +3,7 @@ import { getRandomCallModeChoices } from "./src/random-call-modes";
 import { callerAllowsCallMode, callerCallModeDisabledHint } from "./src/caller-call-mode";
 import { RandomCallTypeSheet } from "./src/RandomCallTypeSheet";
 import { UCoinHeaderBadge } from "./src/UCoinHeaderBadge";
+import { getHomeCoinHeaderLayout, getUCoinHeaderMetrics } from "./src/ucoin-header-layout";
 import { HomeSpinBanner } from "./src/HomeSpinBanner";
 import { Ionicons } from "@expo/vector-icons";
 import type { AuthSession, AuthenticatedUserProfile, BlockedAccountView, CallHistoryItem, CallMode, CallSession, ChatMessage, ConversationSummary, CreatorApplicationView, CreatorDiscoveryProfile, CreatorLiveStartResult, FriendRequestView, FriendsOverview, LiveRoomDetail, LiveRoomSummary, NotificationView, ProfileUpdate, RandomConnectPricing, RoomCategory, SafetyReport, SpinClaimHistoryItem, SpinClaimReceipt, SpinClaimSource, SpinStatus, UserProfile } from "@uokay/contracts";
@@ -285,7 +286,7 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
   const ringtonePlayer = useAudioPlayer(require("./assets/incoming-call.wav"));
   const [appIsForeground, setAppIsForeground] = useState(AppState.currentState !== "background" && AppState.currentState !== "inactive");
   const appIsForegroundRef = useRef(AppState.currentState !== "background" && AppState.currentState !== "inactive");
-  const { width } = useWindowDimensions();
+  const { width, fontScale } = useWindowDimensions();
   const wide = width >= 840;
   useEffect(() => {
     const refresh = () => { void refreshLocalInstallation().catch(() => undefined); };
@@ -355,8 +356,6 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
   const homeCarouselRef = useRef<FlatList<UserProfile>>(null);
   const homeScrollX = useRef(new Animated.Value(0)).current;
   const [homeActiveIndex, setHomeActiveIndex] = useState(0);
-  const [homeHeaderWidth, setHomeHeaderWidth] = useState(Math.max(0, Math.min(width, maxWidth) - 36));
-  const [homeHeaderActionsWidth, setHomeHeaderActionsWidth] = useState(width < 520 ? 108 : 152);
   const knownProfilesRef = useRef<UserProfile[]>([]);
   const discoveryOffsetRef = useRef(0);
   const discoveryLoadingMoreRef = useRef(false);
@@ -1611,8 +1610,8 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
   const homeSnapInterval = homeCardWidth + 12;
   const homeSidePadding = Math.max(0, (homeCarouselWidth - homeCardWidth) / 2);
   const compactHomeHeader = width < 520;
-  const homeHeaderSideWidth = Math.max(42, homeHeaderActionsWidth);
-  const homeHeaderLogoWidth = Math.max(28, Math.min(112, homeHeaderWidth - (homeHeaderSideWidth * 2) - 16));
+  const homeCoinMetrics = getUCoinHeaderMetrics(demoBalance, balanceLoading, balanceError, compactHomeHeader, fontScale);
+  const homeHeaderLayout = getHomeCoinHeaderLayout(Math.max(0, Math.min(width, maxWidth) - 36), homeCoinMetrics.badgeWidth, compactHomeHeader);
   const homePageDotStart = Math.max(0, Math.min(homeActiveIndex - 2, homeProfiles.length - 5));
   const homeVisibleDots = homeProfiles.slice(homePageDotStart, homePageDotStart + 5);
   const homeAvailableCount = homeProfiles.filter(profile => profile.presence === "AVAILABLE").length;
@@ -1644,13 +1643,13 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
   ];
   const returnableCall = call && ["QUEUED", "RINGING", "ACTIVE"].includes(call.status);
   const home = <ScrollView testID="home-screen" contentContainerStyle={[s.homePage, centered]} showsVerticalScrollIndicator={false}>
-    <View style={s.homeTopbar} onLayout={event => setHomeHeaderWidth(current => current === Math.round(event.nativeEvent.layout.width) ? current : Math.round(event.nativeEvent.layout.width))}>
-      <View style={[homeHeaderStyles.sideSlot, { width: homeHeaderSideWidth }]}>
+    <View style={[s.homeTopbar, homeHeaderLayout.stacked && homeHeaderStyles.stacked]}>
+      <View style={[homeHeaderStyles.sideSlot, { width: homeHeaderLayout.leftWidth }]}>
         <Pressable testID="home-profile-navigation" accessibilityRole="button" accessibilityLabel="Open profile" onPress={openProfile} style={s.homeIdentity}><View style={homeHeaderStyles.avatarRim}><Avatar profile={session?.user} size={48} onlineDotSize={14} /></View></Pressable>
       </View>
-      <View pointerEvents="none" style={homeHeaderStyles.logoSlot}><UOkayLogo width={homeHeaderLogoWidth} height={46} /></View>
-      <View style={[homeHeaderStyles.sideSlot, homeHeaderStyles.rightSlot, { width: homeHeaderSideWidth }]}>
-        <View style={[homeHeaderStyles.actions, compactHomeHeader && homeHeaderStyles.compactActions]} onLayout={event => setHomeHeaderActionsWidth(current => current === Math.round(event.nativeEvent.layout.width) ? current : Math.round(event.nativeEvent.layout.width))}>
+      <View pointerEvents="none" style={homeHeaderStyles.logoSlot}><UOkayLogo width={homeHeaderLayout.logoWidth} height={46} /></View>
+      <View style={[homeHeaderStyles.rightSlot, homeHeaderLayout.stacked && homeHeaderStyles.stackedRight]}>
+        <View style={[homeHeaderStyles.actions, { gap: homeHeaderLayout.actionsGap }]}>
           <UCoinHeaderBadge testID="home-open-wallet" balance={demoBalance} balanceLoading={balanceLoading} balanceError={balanceError} compact={compactHomeHeader} onOpenWallet={openWallet} onRetryBalance={() => void loadDemoBalance()} />
           <Pressable accessibilityRole="button" accessibilityLabel="Settings" hitSlop={compactHomeHeader ? 6 : 0} onPress={openSettings} style={[homeHeaderStyles.settings, compactHomeHeader && homeHeaderStyles.compactSettings]}><Ionicons name="settings-outline" size={compactHomeHeader ? 21 : 22} color={colors.textPrimary} /></Pressable>
         </View>
@@ -2218,12 +2217,13 @@ function RecentCallRow({ call, callerModes, onAddFriend, onViewProfile, alreadyF
 const presenceStyles = StyleSheet.create({ busyDot: { backgroundColor: colors.warning } });
 
 const homeHeaderStyles = StyleSheet.create({
-  sideSlot: { alignItems: "flex-start", justifyContent: "center", minWidth: 0 },
-  rightSlot: { alignItems: "flex-end" },
+  sideSlot: { width: 54, flexShrink: 0, alignItems: "flex-start", justifyContent: "center" },
+  rightSlot: { flexShrink: 0, alignItems: "flex-end" },
+  stacked: { flexWrap: "wrap" },
+  stackedRight: { width: "100%", alignItems: "flex-end" },
   logoSlot: { flex: 1, minWidth: 0, alignItems: "center", justifyContent: "center" },
   avatarRim: { width: 54, height: 54, alignItems: "center", justifyContent: "center", borderRadius: 27, padding: 2, backgroundColor: colors.pinkSurface },
-  actions: { flexDirection: "row", alignItems: "center", gap: 16 },
-  compactActions: { gap: 14 },
+  actions: { flexDirection: "row", alignItems: "center", flexShrink: 0 },
   settings: { width: sizes.touchTarget, height: sizes.touchTarget, alignItems: "center", justifyContent: "center", borderRadius: 22, borderWidth: 1, borderColor: colors.pinkSurface, backgroundColor: colors.white },
   compactSettings: { width: sizes.touchTarget, height: sizes.touchTarget, borderRadius: 22, borderWidth: 1 },
 });
@@ -2293,9 +2293,9 @@ const homeCardStyles = StyleSheet.create({
 });
 
 const referenceScreenStyles = StyleSheet.create({
-  connectTopbar: { width: "100%", minHeight: 48, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 },
+  connectTopbar: { width: "100%", minHeight: 48, flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 8 },
   connectTopAction: { width: sizes.touchTarget, height: sizes.touchTarget, alignItems: "center", justifyContent: "center", borderRadius: 13, backgroundColor: colors.white, borderWidth: 1, borderColor: colors.border },
-  connectTopLogo: { flex: 1, alignItems: "center", justifyContent: "center" },
+  connectTopLogo: { flex: 1, minWidth: 58, alignItems: "center", justifyContent: "center" },
   groupPage: { flexGrow: 1, paddingHorizontal: 16, paddingTop: 8, paddingBottom: 24, gap: 12 },
   groupAddButton: { width: sizes.touchTarget, height: sizes.touchTarget, alignItems: "center", justifyContent: "center", borderRadius: 14, backgroundColor: colors.primaryButton },
   groupAddButtonDisabled: { width: sizes.touchTarget, height: sizes.touchTarget, alignItems: "center", justifyContent: "center", borderRadius: 14, backgroundColor: colors.pinkSurfaceSoft, borderWidth: 1, borderColor: colors.border },

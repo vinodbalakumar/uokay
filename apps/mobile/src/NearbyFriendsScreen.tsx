@@ -192,7 +192,7 @@ const styles = StyleSheet.create({
   // The parent tab is flex-bounded; pass that height through to the nested ScrollView.
   root: { flex: 1, minHeight: 0, width: "100%", alignItems: "center" },
   content: { flex: 1, minHeight: 0, width: "100%", maxWidth: 840, gap: spacing.medium, paddingBottom: spacing.small },
-  topbar: { flexShrink: 0, minHeight: 50, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: spacing.small },
+  topbar: { flexShrink: 0, minHeight: 50, flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: spacing.small },
   titleRow: { flexShrink: 0, flexDirection: "row", alignItems: "center", gap: spacing.small },
   titleCopy: { flex: 1, minWidth: 0, gap: 3 },
   eyebrow: { color: colors.primaryButton, fontSize: 10, fontWeight: "800", letterSpacing: 1.1 },

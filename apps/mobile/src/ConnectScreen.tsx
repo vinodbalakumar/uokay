@@ -183,7 +183,7 @@ const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background },
   listContent: { flexGrow: 1, width: "100%", maxWidth: 980, alignSelf: "center", paddingHorizontal: 16, paddingTop: 4, paddingBottom: 128, gap: 14 },
   header: { gap: 11, paddingBottom: 1 },
-  topbar: { minHeight: 48, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10 },
+  topbar: { minHeight: 48, flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 10 },
   heading: { gap: 1 },
   title: { color: colors.textPrimary, fontSize: 26, lineHeight: 32, fontWeight: "900" },
   subtitle: { color: colors.textSecondary, fontSize: 13 },
