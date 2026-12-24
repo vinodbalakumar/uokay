@@ -5,6 +5,7 @@ import { RandomCallTypeSheet } from "./src/RandomCallTypeSheet";
 import { UCoinHeaderBadge } from "./src/UCoinHeaderBadge";
 import { getHomeCoinHeaderLayout, getUCoinHeaderMetrics } from "./src/ucoin-header-layout";
 import { HomeSpinBanner } from "./src/HomeSpinBanner";
+import { HomeFavouritesRail } from "./src/HomeFavouritesRail";
 import { Ionicons } from "@expo/vector-icons";
 import type { AuthSession, AuthenticatedUserProfile, BlockedAccountView, CallHistoryItem, CallMode, CallSession, ChatMessage, ConversationSummary, CreatorApplicationView, CreatorDiscoveryProfile, CreatorLiveStartResult, FriendRequestView, FriendsOverview, LiveRoomDetail, LiveRoomSummary, NotificationView, ProfileUpdate, RandomConnectPricing, RoomCategory, SafetyReport, SpinClaimHistoryItem, SpinClaimReceipt, SpinClaimSource, SpinStatus, UserProfile } from "@uokay/contracts";
 import { StatusBar } from "expo-status-bar";
@@ -605,8 +606,15 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
 
   const notify = useCallback((text: string, isError = false) => { setMessage(text); setError(isError); }, []);
   useEffect(() => {
+    favouritesStore.setActiveUser(session?.user.id ?? null);
     if (session) void favouritesStore.load(session);
   }, [session?.user.id]);
+  useEffect(() => {
+    if (!session || !appIsForeground || screen !== "home") return;
+    void favouritesStore.load(session);
+    const timer = setInterval(() => void favouritesStore.load(session), 30_000);
+    return () => clearInterval(timer);
+  }, [session?.user.id, appIsForeground, screen]);
   const toggleConnectFavourite = async (profile: UserProfile) => {
     if (!session || favouriteUpdatingId) return;
     const wasFavourite = favouritesState.favouriteIds.has(profile.id);
@@ -1694,6 +1702,7 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
         setLiveRooms([]); setRoomsError(""); setSelectedRoomCategory(category.id); setScreen("room-category");
       }} style={homeRoomStyles.card}>{category.artwork ? <Image source={category.artwork} resizeMode="cover" style={homeRoomStyles.artwork} /> : <View style={[homeRoomStyles.artwork, homeRoomStyles.artworkFallback, { backgroundColor: category.tint }]}><Ionicons name={category.icon} size={37} color={colors.primaryButton} /></View>}<View style={[homeRoomStyles.titlePanel, { backgroundColor: category.tint }]}><Text numberOfLines={2} style={homeRoomStyles.title}>{category.title}</Text></View></Pressable>)}
     </ScrollView>
+    {session ? <HomeFavouritesRail sessionUserId={session.user.id} snapshot={favouritesState} onViewAll={openFavouritesFromPush} onRetry={() => void favouritesStore.load(session)} onOpenProfile={profile => { if (sessionRef.current?.user.id !== session.user.id) return; setPerson(profile); setScreen("person"); }} /> : null}
     {homeCreators.length ? <>
       <View style={s.sectionHeading}><Text style={s.sectionTitle}>Celebrity Connect</Text></View>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={homeCreatorStyles.carousel}>
