@@ -1,4 +1,4 @@
-import type { QaSpinStatus } from "@uokay/contracts";
+import type { QaSpinStatus, SpinStatus } from "@uokay/contracts";
 
 /** One synchronous UI gate per playback. Only the native end event may start
  * completion; failed network responses can retry the very same attempt. */
@@ -39,4 +39,13 @@ export function nextSpinAction(input: {
   if (input.regularVideoSpins > 0) return "REWARDED_AD";
   if (input.qaKnown && input.qaSpins > 0) return "qa-video";
   return null;
+}
+
+/** Match a server receipt only to the exact configured wheel version/segment.
+ * Legacy A-D receipts or changed configs must never target an invented prize. */
+export function configuredQaWheelTarget(result: QaSpinStatus["result"], status: SpinStatus | null) {
+  if (!result || !("rewardId" in result) || result.awardIssued !== false ||
+      !status || result.configurationVersion !== status.configurationVersion ||
+      !status.rewards.some(reward=>reward.id===result.rewardId && reward.credits===result.credits)) return null;
+  return {id:result.id,rewardId:result.rewardId,credits:result.credits};
 }

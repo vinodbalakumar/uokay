@@ -23,7 +23,7 @@ test("ships the three app locales and describes app-wide language behavior", () 
 });
 
 test("localizes representative copy across main routes and keeps safe English fallback", () => {
-  const routes = ["Home", "Find a new perspective.", "Friend requests", "Rooms", "Blocked accounts", "Demo wallet"];
+  const routes = ["Home", "Find a new perspective.", "Friend requests", "Rooms", "Blocked accounts", "UCoin balance"];
   for (const source of routes) {
     assert.notEqual(translateMessage(source, "hi"), source, `${source} Hindi`);
     assert.notEqual(translateMessage(source, "te"), source, `${source} Telugu`);

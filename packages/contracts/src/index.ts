@@ -542,7 +542,8 @@ export interface QaSpinStatus {
   testOnly: true;
   availableTestSpins: number;
   sampleViewsRemaining: number;
-  result?: { id: string; segment: "A" | "B" | "C" | "D" };
+  result?: { id: string; rewardId: string; credits: number; configurationVersion: number; awardIssued: false }
+    | { id: string; segment: "A" | "B" | "C" | "D" };
 }
 export interface SpinStatus {
   eligible: boolean;

@@ -10,15 +10,16 @@ type Props = {
   onBack: () => void;
   onHistory?: () => void;
   onRules?: () => void;
+  close?: boolean;
 };
 
-export function SpinTopBar({ balance, onBack, onHistory, onRules }: Props) {
+export function SpinTopBar({ balance, onBack, onHistory, onRules, close = false }: Props) {
   const { width } = useWindowDimensions();
   const actionsWidth = 45 + (onHistory ? sizes.touchTarget : 0) + (onRules ? sizes.touchTarget : 0) + (onHistory && onRules ? 6 : 0);
   const logoWidth = Math.max(42, Math.min(72, width - actionsWidth - 74));
   return <View style={styles.row}>
-    <Pressable testID="spin-back-navigation" accessibilityRole="button" accessibilityLabel="Back" hitSlop={8} onPress={onBack} style={styles.button}>
-      <Ionicons name="chevron-back" size={23} color={colors.textPrimary} />
+    <Pressable testID="spin-back-navigation" accessibilityRole="button" accessibilityLabel={close ? "Close Spin and Win" : "Back"} hitSlop={8} onPress={onBack} style={styles.button}>
+      <Ionicons name={close ? "close" : "chevron-back"} size={23} color={colors.textPrimary} />
     </Pressable>
     <View pointerEvents="none" style={styles.logo}>
       <UOkayLogo width={logoWidth} />

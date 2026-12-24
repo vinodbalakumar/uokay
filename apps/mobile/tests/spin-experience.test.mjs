@@ -38,7 +38,7 @@ test("wheel animation uses server ID and survives receipt eligibility change wit
   assert.match(wheel, /getWheelTargetRotation\(safeRewards, result\.rewardId, result\.credits\)/);
   assert.match(wheel, /SPIN_ANIMATION_MS = 4600/);
   assert.match(wheel, /useNativeDriver: true/);
-  assert.match(screen, /\{status \? <>[\s\S]*?<SpinRewardWheel rewards=\{qaResult \? QA_WHEEL_SEGMENTS : status\.rewards\}/);
+  assert.match(screen, /\{status \? <>[\s\S]*?<SpinRewardWheel rewards=\{status\.rewards\} result=\{qaResult \? qaWheelTarget : configuredRewardIds\}/);
   assert.doesNotMatch(screen, /status\?\.eligible && stage !== "result"/);
   assert.match(screen, /visibleReceipt = stage !== "intro" \? receipt : null/);
   assert.match(screen, /setTimeout\(\(\) => completeRef\.current\(\), SPIN_ANIMATION_MS \+ 650\)/);

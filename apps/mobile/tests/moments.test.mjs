@@ -94,7 +94,7 @@ test("call requires exact available mode, presence and enabled preference", () =
 
 test("UI keeps consent, session teardown and native media isolation", () => {
   const source=readFileSync(new URL("../src/MomentsScreen.tsx",import.meta.url),"utf8");
-  assert.match(source,/Unlock for 5 UCoins \(QA only\)/);
+  assert.match(source,/Unlock for 5 UCoins/);
   assert.match(source,/Alert.alert\(title, detail,[\s\S]*Use|Use 5 UCoins[\s\S]*Alert.alert\(title, detail,[\s\S]*await api.unlock/);
   assert.match(source,/controller.abort\(\)/);
   assert.match(source,/feed.session !== session/);

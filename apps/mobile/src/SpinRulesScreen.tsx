@@ -31,7 +31,7 @@ export function SpinRulesScreen({ status, onBack }: { status: SpinStatus | null;
       <Text style={styles.termsText}>Terms &amp; Conditions</Text>
       <Ionicons name="chevron-forward" size={17} color={colors.primaryButton} />
     </Pressable>
-    <Text style={styles.disclosure}>LOCAL PROMOTIONAL REWARDS · NO CASH REDEMPTION</Text>
+    <Text style={styles.disclosure}>PROMOTIONAL REWARDS · NO CASH REDEMPTION</Text>
 
     <Modal visible={termsVisible} transparent animationType="slide" onRequestClose={() => setTermsVisible(false)}>
       <View style={styles.modalRoot}>
@@ -40,7 +40,7 @@ export function SpinRulesScreen({ status, onBack }: { status: SpinStatus | null;
           <View style={styles.handle} />
           <ScrollView style={styles.modalScroll} contentContainerStyle={styles.modalScrollContent} showsVerticalScrollIndicator={false}>
             <Text accessibilityRole="header" style={styles.modalTitle}>Terms &amp; Conditions</Text>
-            <Text style={styles.modalCopy}>Each eligible account receives one free spin per configured cooldown. The available rewards and their chances are shown above. Outcomes are random and may award zero UCoins. UCoins awarded by this local promotional feature are demo credits only; they cannot be purchased, transferred, redeemed, or exchanged for cash.</Text>
+            <Text style={styles.modalCopy}>Each eligible account receives one free spin per configured cooldown. The available rewards and their chances are shown above. Outcomes are random and may award zero UCoins. Spin rewards are nonredeemable promotional UCoins. They cannot be exchanged for cash.</Text>
           </ScrollView>
           <Pressable accessibilityRole="button" onPress={() => setTermsVisible(false)} style={styles.doneButton}><Text style={styles.doneText}>Got it</Text></Pressable>
         </View>

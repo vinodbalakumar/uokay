@@ -29,7 +29,7 @@ export function RandomCallTypeSheet({ visible, choices, pricing, pricingError, o
             <View style={styles.handle} />
             <Text accessibilityRole="header" style={styles.title}>Select call type</Text>
             <Text style={styles.copy}>Choose an enabled call type. Matching uses current availability.</Text>
-            <Text accessibilityRole="text" style={styles.hint}>{pricing ? `Configured demo rates: Audio ${pricing.ratesPerMinute.AUDIO} and Video ${pricing.ratesPerMinute.VIDEO} UCoins/min.` : pricingError ? "Random Connect rates are unavailable." : "Loading Random Connect rates…"} Billing is disabled; no UCoins are charged.</Text>
+            <Text accessibilityRole="text" style={styles.hint}>{pricing ? `Rates: Audio ${pricing.ratesPerMinute.AUDIO} and Video ${pricing.ratesPerMinute.VIDEO} UCoins/min.` : pricingError ? "Random Connect rates are unavailable." : "Loading Random Connect rates…"} Billing is disabled; no UCoins are charged.</Text>
             {choices.map(({ mode, enabled }) => <Pressable key={mode} testID={`random-call-${mode.toLowerCase()}`} accessibilityRole="button" accessibilityState={{ disabled: !enabled }} accessibilityLabel={`${mode === "AUDIO" ? "Audio" : "Video"} call${enabled ? "" : ", disabled in call settings"}`} disabled={!enabled} onPress={() => { if (enabled) onMatch(mode); }} style={[styles.callAction, mode === "AUDIO" ? styles.audio : styles.video, !enabled && styles.disabled]}>
               <Ionicons name={mode === "AUDIO" ? "call-outline" : "videocam-outline"} size={20} color={enabled ? colors.white : colors.textMuted} />
               <View style={styles.actionCopy}>

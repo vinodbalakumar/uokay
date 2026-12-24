@@ -17,7 +17,7 @@ test("Home, Connect, Groups, and UOkay use one wallet badge and the real shared 
   }
   assert.match(badge, /if \(metrics.unavailable\)/);
   assert.match(layout, /balance\.toLocaleString\(\)/);
-  assert.match(badge, /QA credits, not cash/);
+  assert.match(badge, /UCoins, no cash value/);
   assert.match(badge, /backgroundColor: colors\.pinkSurface/);
   assert.match(badge, /minHeight: sizes\.touchTarget/);
   assert.match(badge, /onPress=\{onRetryBalance\}/);

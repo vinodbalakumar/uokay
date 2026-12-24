@@ -10,7 +10,10 @@ type Query={sql?:string;text?:string;values:unknown[]};
 function fixture() {
   const operations:Operation[]=[];
   const attempt={id:adId,userId,verifiedAt:null,providerEventId:null,adUnit:"ca-app-pub-3940256099942544/5224354917",expiresAt:new Date(Date.now()+300000)};
+  const reward={id:"44444444-4444-4444-8444-444444444444",credits:25,weightBasisPoints:10000,displayName:"25 UCoins",color:"#FF0088",sortOrder:0};
+  const config={id:"default",enabled:true,configVersion:3,cooldownHours:24,rewards:[reward]};
   const tx={
+    spinRewardConfig:{findUnique:async()=>config},
     user:{findUnique:async({where}:{where:{id:string}})=>where.id===userId?{phoneE164:"+16786971680",qaTestAccount:true,status:"ACTIVE",acceptedTermsAt:new Date(),acceptedPrivacyAt:new Date()}:null},
     spinAdGrant:{findUnique:async({where}:{where:{id:string}})=>where.id===adId?attempt:null,update:async({data}:{data:{expiresAt:Date}})=>{attempt.expiresAt=data.expiresAt;return attempt;}},
     $queryRaw:async(query:Query)=>{
@@ -30,7 +33,7 @@ function fixture() {
   };
   let queue=Promise.resolve();
   const prisma={$transaction:<T>(action:(t:typeof tx)=>Promise<T>)=>{const work=queue.then(()=>action(tx));queue=work.then(()=>undefined,()=>undefined);return work;}};
-  return {service:new SpinService(prisma as unknown as PrismaService),operations,attempt};
+  return {service:new SpinService(prisma as unknown as PrismaService),operations,attempt,config,reward};
 }
 const keys=["NODE_ENV","QA_SPIN_SIMULATION_ENABLED","SPIN_ADMOB_QA_ENABLED"] as const;
 const old=keys.map(key=>process.env[key]);
@@ -54,9 +57,25 @@ describe("segregated nonredeemable QA test spins",()=>{
     const first=await service.claimQaSpin(userId,"qa-claim-0000001");
     const replay=await service.claimQaSpin(userId,"qa-claim-0000001");
     expect(first.result).toEqual(replay.result);
+    expect(first.result).toMatchObject({rewardId:"44444444-4444-4444-8444-444444444444",credits:25,configurationVersion:3,awardIssued:false});
+    expect(operations[3]?.detail).toBe("R1:44444444-4444-4444-8444-444444444444:25:3");
     expect(replay.testOnly).toBe(true);
     expect(replay.availableTestSpins).toBe(0);
     expect(operations.map(row=>row.delta)).toEqual([3,-1,1,-1]);
+  });
+  it("replays configured zero and positive outcomes without changing current config or historical receipts",async()=>{
+    const {service,operations,config,reward}=fixture();
+    operations.push({id:"legacy-spin",userId,kind:"SPIN_TEST",key:"legacy-claim",detail:"A",delta:-1});
+    const legacy=await service.claimQaSpin(userId,"legacy-claim");
+    expect(legacy.result).toEqual({id:"legacy-spin",segment:"A"});
+    await service.completeQaAd(userId,adId);
+    reward.credits=0; reward.displayName="Better Luck Next Time";
+    const first=await service.claimQaSpin(userId,"qa-zero-claim-001");
+    expect(first.result).toMatchObject({credits:0,configurationVersion:3,awardIssued:false});
+    reward.credits=50; config.configVersion=4; config.enabled=false;
+    const replay=await service.claimQaSpin(userId,"qa-zero-claim-001");
+    expect(replay.result).toEqual(first.result);
+    expect(operations.filter(o=>o.kind==="SPIN_TEST")).toHaveLength(2);
   });
   it("native completion assertion creates only a one-time test spin and closes unverified provider attempt",async()=>{
     const {service,attempt,operations}=fixture();

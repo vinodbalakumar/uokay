@@ -4,7 +4,7 @@ import test from "node:test";
 
 const read = path => readFileSync(new URL(path, import.meta.url), "utf8");
 const playback = read("../src/spin-qa-ad.ts");
-import { nextQaVideoPhase, nextSpinAction, qaSpinReadyCounts } from "../src/spin-qa-state.ts";
+import { configuredQaWheelTarget, nextQaVideoPhase, nextSpinAction, qaSpinReadyCounts } from "../src/spin-qa-state.ts";
 const screen = read("../src/SpinWinScreen.tsx");
 const videoPlayer = read("../src/QaSpinVideoPlayer.tsx");
 const api = read("../src/services/api.ts");
@@ -68,11 +68,11 @@ test("only natural full playback completion can request a test spin", () => {
   assert.match(read("../../api/src/spin.service.ts"), /qaCounts\(tx,userId\)\)\.ads >= 10/);
 });
 
-test("demo coins use existing wallet and explicitly label sample purchase", () => {
-  assert.match(wallet, /qaCoinPackages/);
-  assert.match(wallet, /No money will be charged/);
-  assert.match(wallet, /TEST \$/);
-  assert.match(wallet, /simulateQaCoinPurchase\(/);
+test("recharge stays disabled with no simulated checkout or fake price in normal wallet", () => {
+  assert.match(wallet, /Recharge unavailable/);
+  assert.match(wallet, /disabled=\{true\}/);
+  assert.match(wallet, /NO CASH VALUE/);
+  assert.doesNotMatch(wallet, /qaCoinPackages|simulateQaCoinPurchase\(|TEST \$|Simulate test purchase/);
 });
 
 test("earned QA spin has no purchase or cart and never calls real wallet ledger", () => {
@@ -166,4 +166,29 @@ test("single spin action deterministically recovers pending claims before fresh 
   assert.match(screen,/onNext=\{\(\) => \{ onStage\("intro"\); if \(canSpin\) spinNext\(\)/);
   assert.equal((screen.match(/<SpinRewardWheel /g)||[]).length,1);
   assert.doesNotMatch(screen,/Private QA video spin|QaSpinExperience/);
+});
+
+
+test("configured video outcome uses only the exact server reward and version, never legacy A-D artwork",()=>{
+ const rewards=[{id:"zero",credits:0},{id:"winner",credits:25}];
+ const status={configurationVersion:3,rewards};
+ const receipt={id:"claim",rewardId:"winner",credits:25,configurationVersion:3,awardIssued:false};
+ assert.deepEqual(configuredQaWheelTarget(receipt,status),{id:"claim",rewardId:"winner",credits:25});
+ assert.equal(configuredQaWheelTarget({...receipt,configurationVersion:4},status),null);
+ assert.equal(configuredQaWheelTarget({...receipt,credits:50},status),null);
+ assert.equal(configuredQaWheelTarget({...receipt,awardIssued:true},status),null);
+ assert.equal(configuredQaWheelTarget({id:"old",segment:"A"},status),null);
+ assert.match(screen,/No reward issued. Your UCoin balance is unchanged/);
+ assert.doesNotMatch(screen,/QA_WHEEL_SEGMENTS|testMode=|qaResult\.segment/);
+});
+
+test("persistent top close cancels early video without a duplicate bottom action and protects completion",()=>{
+ assert.match(videoPlayer,/testID="watch-video-close"/);
+ assert.match(videoPlayer,/accessibilityLabel="Close video"/);
+ assert.match(videoPlayer,/disabled=\{saving\}/);
+ assert.match(videoPlayer,/if \(saving\) return;/);
+ assert.match(videoPlayer,/settled\.current = true;[\s\S]*?onCancel\("closed"\)/);
+ assert.match(screen,/stickyHeaderIndices=\{\[0\]\}/);
+ assert.match(read("../src/SpinTopBar.tsx"),/close \? "close" : "chevron-back"/);
+ assert.equal((videoPlayer.match(/accessibilityLabel="Close video"/g)||[]).length,1);
 });

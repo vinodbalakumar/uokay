@@ -84,7 +84,7 @@ export function CreatorSpotlightScreen({ session, onBack, onRequestIntro, onRepo
     <Text style={styles.disclosure}>An intro sends an incoming direct call request. The creator must accept before a conversation begins. Live media may be unavailable until public RTC readiness is verified.</Text>
     {error ? <View accessibilityRole="alert" style={styles.errorCard}><Text style={styles.error}>{error}</Text><Pressable accessibilityRole="button" onPress={() => void refresh()}><Text style={styles.retry}>Try again</Text></Pressable></View> : null}
     {loading && creators.length === 0 ? <View style={styles.state}><ActivityIndicator color={colors.primary} /><Text style={styles.meta}>Loading creator profiles…</Text></View> : null}
-    {!loading && !error && featured.length === 0 ? <View style={styles.empty}><Ionicons name="sparkles-outline" size={28} color={colors.primaryButton} /><Text style={styles.emptyTitle}>Spotlight is quiet right now</Text><Text style={styles.meta}>No approved adult creator profiles are available. This screen does not add demo creators.</Text></View> : null}
+    {!loading && !error && featured.length === 0 ? <View style={styles.empty}><Ionicons name="sparkles-outline" size={28} color={colors.primaryButton} /><Text style={styles.emptyTitle}>Spotlight is quiet right now</Text><Text style={styles.meta}>No approved creator profiles are available yet.</Text></View> : null}
   </>;
 
   return <FlatList data={featured} key={columns} numColumns={columns} keyExtractor={item => item.id} renderItem={renderCreator} ListHeaderComponent={header} contentContainerStyle={styles.list} columnWrapperStyle={columns === 2 ? styles.columns : undefined} refreshing={refreshing} onRefresh={() => void refresh(true)} showsVerticalScrollIndicator={false} />;

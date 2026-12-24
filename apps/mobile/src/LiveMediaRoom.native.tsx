@@ -35,7 +35,7 @@ export function LiveMediaRoom({ session, roomId, initialMode = "AUDIO" }: { sess
     let active = true;
     void getLiveRoomMediaToken(session, roomId)
       .then(value => { if (active) setCredentials(value); })
-      .catch(reason => { if (active) setError(reason instanceof ApiRequestError && reason.code === "ROOM_MEDIA_UNAVAILABLE" ? "LOCAL SIMULATION · LiveKit is not configured. No audio or video is transmitted." : reason instanceof Error ? reason.message : "Could not connect to the live room."); });
+      .catch(reason => { if (active) setError(reason instanceof ApiRequestError && reason.code === "ROOM_MEDIA_UNAVAILABLE" ? "Live audio and video are unavailable for this room." : reason instanceof Error ? reason.message : "Could not connect to the live room."); });
     return () => { active = false; };
   }, [session, roomId, isExpoGo, attempt]);
 

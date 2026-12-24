@@ -17,9 +17,9 @@ const documents = {
     intro: "Local development draft · Not approved for public use",
     sections: [
       ["Who can use UOkay", "UOkay is intended for adults aged 18 and over. During local testing, age is self-declared and checked against the date of birth you enter. This is not independent identity or age verification."],
-      ["Local account testing", "This build uses a local OTP simulation with the fixed development code 123456. It does not send a text message. If you continue, your phone number, date of birth, consent record, and any profile details you add are handled by the UOkay development API and local database."],
+      ["Local account testing", "This development build uses restricted test verification; SMS delivery is not enabled. If you continue, your phone number, date of birth, consent record, and any profile details you add are handled by the UOkay development API and local database."],
       ["Respect and safety", "Treat other members respectfully. Do not harass, threaten, impersonate, or share another person's private information. You can report or block an account from supported screens."],
-      ["Calls, rooms, and demo credits", "Audio/video call and room experiences are local simulations and do not carry live audio or video. DEMO_UCOINS have no cash value and cannot be purchased, redeemed, or paid out."],
+      ["Calls, rooms, and UCoins", "Calls and rooms use live audio or video only when media is available and permissions are granted. UCoins in this build are nonredeemable app credits with no cash value. Purchasing and payout are unavailable."],
       ["Development status", "This app is for local development and testing. Availability, data retention, support, dispute, and other production terms have not been approved. Do not use this draft as a final contract or submit real or sensitive personal information."],
     ],
   },
@@ -29,7 +29,7 @@ const documents = {
     sections: [
       ["Data used in this build", "Depending on the features you use, the local app stores your phone number, country calling code, date of birth, consent record, nickname, profile details, languages, and interests. It also stores account activity such as messages, friend requests, room activity, call lifecycle metadata, safety reports, blocks, notifications, and demo-credit ledger entries."],
       ["Why it is used", "The development app uses this information to test account creation, adult eligibility checks, profile and discovery features, messaging, rooms, safety controls, and local demo-credit behavior."],
-      ["Where it is handled", "Signup and account data are sent to the UOkay development API and its local PostgreSQL database. OTP delivery and audio/video transport are not enabled. This draft does not describe a production service or establish a third-party sharing policy."],
+      ["Where it is handled", "Signup and account data are sent to the UOkay development API and its local PostgreSQL database. SMS delivery is not enabled. Live audio and video may be available for supported test sessions. This draft does not describe a production service or establish a third-party sharing policy."],
       ["Your controls", "Supported screens let you report or block accounts and request account deletion. Local account deletion removes account-owned records handled by the app and invalidates sessions. Copies previously exported or included in local development backups may not be removed by that action."],
       ["Retention and contact", "A production retention schedule, privacy contact, and legally reviewed privacy policy have not been approved. This local draft is informational only; do not provide real or sensitive personal information."],
     ],
