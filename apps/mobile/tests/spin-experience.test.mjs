@@ -38,7 +38,7 @@ test("wheel animation uses server ID and survives receipt eligibility change wit
   assert.match(wheel, /getWheelTargetRotation\(safeRewards, result\.rewardId, result\.credits\)/);
   assert.match(wheel, /SPIN_ANIMATION_MS = 4600/);
   assert.match(wheel, /useNativeDriver: true/);
-  assert.match(screen, /\{status \? <>[\s\S]*?<SpinRewardWheel rewards=\{status\.rewards\} result=\{configuredRewardIds\}/);
+  assert.match(screen, /\{status \? <>[\s\S]*?<SpinRewardWheel rewards=\{qaResult \? QA_WHEEL_SEGMENTS : status\.rewards\}/);
   assert.doesNotMatch(screen, /status\?\.eligible && stage !== "result"/);
   assert.match(screen, /visibleReceipt = stage !== "intro" \? receipt : null/);
   assert.match(screen, /setTimeout\(\(\) => completeRef\.current\(\), SPIN_ANIMATION_MS \+ 650\)/);
@@ -67,7 +67,7 @@ test("spin errors do not expose infrastructure details", () => {
 });
 test("first tap submits source, video controls require playback capability, paid spins disabled", () => {
   assert.match(screen, /onPress=\{spinNext\}/);
-  assert.match(screen, /counts.regularSpins > 0\) onSpin\(source\)/);
+  assert.match(screen, /else if \(nextAction\) onSpin\(nextAction\)/);
   assert.match(screen, /onWatchAd && \(usePrivateQa \|\| status\?\.rewardedAd\?\.available\)/);
   assert.match(screen, /Video spins are unavailable/);
   assert.doesNotMatch(screen, /Spin packages|Buy Spins/);

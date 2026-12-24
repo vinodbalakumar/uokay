@@ -4,7 +4,7 @@ import test from "node:test";
 
 const read = path => readFileSync(new URL(path, import.meta.url), "utf8");
 const playback = read("../src/spin-qa-ad.ts");
-import { nextQaVideoPhase, qaSpinReadyCounts } from "../src/spin-qa-state.ts";
+import { nextQaVideoPhase, nextSpinAction, qaSpinReadyCounts } from "../src/spin-qa-state.ts";
 const screen = read("../src/SpinWinScreen.tsx");
 const videoPlayer = read("../src/QaSpinVideoPlayer.tsx");
 const api = read("../src/services/api.ts");
@@ -76,7 +76,7 @@ test("demo coins use existing wallet and explicitly label sample purchase", () =
 });
 
 test("earned QA spin has no purchase or cart and never calls real wallet ledger", () => {
-  const experience = read("../src/QaSpinExperience.tsx");
+  const experience = screen;
   const service = read("../../api/src/spin.service.ts");
   const controller = read("../../api/src/spin.controller.ts");
   assert.doesNotMatch(experience, /UPI-style TEST payment|checkoutQaSpinCart|Browse test packages|status\.packages/);
@@ -85,7 +85,7 @@ test("earned QA spin has no purchase or cart and never calls real wallet ledger"
   assert.doesNotMatch(api, /checkoutQaSpinCart/);
   assert.match(experience, /No reward issued/);
   assert.match(experience, /claimQaTestSpin/);
-  assert.doesNotMatch(experience, /claimSpinReward|simulateQaCoinPurchase/);
+  assert.doesNotMatch(experience, /claimSpinReward|simulateQaCoinPurchase|Private QA video spin|QaSpinExperience/);
   assert.match(service, /SDK_COMPLETED_UNVERIFIED/);
   assert.match(service, /qa_spin_operations/);
   assert.match(controller, /@Post\("qa\/ad-complete"\)/);
@@ -151,4 +151,19 @@ test("iOS never hands AVPlayer bearer-protected network media; Android retains c
   assert.match(cache,/file\.digest\("SHA-256"\)/);
   assert.match(cache,/file\.delete\(\)/);
   assert.doesNotMatch(cache,/console\.|Paths\.document|downloadFileAsync/);
+});
+
+test("single spin action deterministically recovers pending claims before fresh daily, verified video or QA video",()=>{
+  const available={pendingRegular:false,pendingQa:false,qaKnown:true,dailyEligible:true,regularVideoSpins:2,qaSpins:4};
+  assert.equal(nextSpinAction(available),"DAILY_FREE");
+  assert.equal(nextSpinAction({...available,dailyEligible:false}),"REWARDED_AD");
+  assert.equal(nextSpinAction({...available,dailyEligible:false,regularVideoSpins:0}),"qa-video");
+  assert.equal(nextSpinAction({...available,pendingRegular:true,pendingQa:true}),"retry-regular");
+  assert.equal(nextSpinAction({...available,pendingQa:true,qaSpins:0}),"qa-video");
+  assert.equal(nextSpinAction({...available,pendingQa:true,qaKnown:false}),null);
+  assert.equal(nextSpinAction({...available,dailyEligible:false,regularVideoSpins:0,qaKnown:false}),null);
+  assert.match(screen,/else if \(nextAction === "qa-video"\) void submitQaSpin\(\)/);
+  assert.match(screen,/onNext=\{\(\) => \{ onStage\("intro"\); if \(canSpin\) spinNext\(\)/);
+  assert.equal((screen.match(/<SpinRewardWheel /g)||[]).length,1);
+  assert.doesNotMatch(screen,/Private QA video spin|QaSpinExperience/);
 });

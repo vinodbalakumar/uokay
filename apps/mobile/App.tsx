@@ -1769,6 +1769,7 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
     stage={spinStage}
     loading={spinLoading}
     submitting={spinSubmitting}
+    pendingRegular={Boolean(spinClaimKeyRef.current)}
     error={spinError}
     now={spinNow}
     onStage={setSpinStage}

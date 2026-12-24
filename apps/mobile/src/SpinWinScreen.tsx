@@ -8,11 +8,12 @@ import { LocalizedText as Text } from "./localization";
 import { SpinTopBar } from "./SpinTopBar";
 import { getSpinLayoutMetrics } from "./spin-layout";
 import { colors, sizes } from "./theme";
-import { QaSpinExperience } from "./QaSpinExperience";
-import { getQaSpinStatus, getQaSpinVideoSource, type QaSpinVideoSource } from "./services/api";
+import * as SecureStore from "expo-secure-store";
+import { executeQaSpinClaim, readQaSpinClaim } from "./qa-spin-claim";
+import { claimQaTestSpin, getQaSpinStatus, getQaSpinVideoSource, type QaSpinVideoSource } from "./services/api";
 import { cancelQaVideo, completeQaVideo, qaAdsBuild, startQaVideoAttempt } from "./spin-qa-ad";
 import { QaSpinVideoPlayer } from "./QaSpinVideoPlayer";
-import { nextQaVideoPhase, qaSpinReadyCounts, type QaVideoEvent, type QaVideoPhase } from "./spin-qa-state";
+import { nextQaVideoPhase, nextSpinAction, qaSpinReadyCounts, type QaVideoEvent, type QaVideoPhase } from "./spin-qa-state";
 
 export type SpinStage = "intro" | "wheel" | "result";
 type Props = {
@@ -22,10 +23,10 @@ type Props = {
   onAnimationComplete: () => void; onBack: () => void; onHistory: () => void;
   onRules: () => void; onRetry: () => void;
   onWatchAd?: () => void; adPlaying?: boolean; adMessage?: string;
-  session?: AuthSession | null; onAddCoins?: () => void;
+  session?: AuthSession | null; onAddCoins?: () => void; pendingRegular?: boolean;
 };
 
-export function SpinWinScreen({ status, receipt, stage, loading, submitting, error, now, onStage, onSpin, onAnimationComplete, onBack, onHistory, onRules, onRetry, onWatchAd: externalWatchAd, adPlaying: externalPlaying = false, adMessage: externalMessage, session, onAddCoins }: Props) {
+export function SpinWinScreen({ status, receipt, stage, loading, submitting, error, now, onStage, onSpin, onAnimationComplete, onBack, onHistory, onRules, onRetry, onWatchAd: externalWatchAd, adPlaying: externalPlaying = false, adMessage: externalMessage, session, onAddCoins, pendingRegular = false }: Props) {
   const { width, height, fontScale } = useWindowDimensions();
   const layout = getSpinLayoutMetrics(width, height, fontScale);
   const cooldown = status?.nextSpinAt ? countdown(status.nextSpinAt, now) : null;
@@ -39,7 +40,12 @@ export function SpinWinScreen({ status, receipt, stage, loading, submitting, err
   const [videoError, setVideoError] = useState("");
   const [qaStatus, setQaStatus] = useState<QaSpinStatus | null>(null);
   const [qaError, setQaError] = useState(false);
-  const [qaSpinOpen, setQaSpinOpen] = useState(false);
+  const [qaClaimBusy, setQaClaimBusy] = useState(false);
+  const [qaClaimError, setQaClaimError] = useState("");
+  const [qaPending, setQaPending] = useState<boolean | null>(null);
+  const [qaResult, setQaResult] = useState<QaSpinStatus["result"]>();
+  const [qaAnimated, setQaAnimated] = useState(false);
+  const qaClaimLock = useRef(false);
   const [videoPhase, setVideoPhase] = useState<QaVideoPhase>("idle");
   const phaseRef = useRef<QaVideoPhase>("idle");
   const attemptRef = useRef<{ id: string; session: AuthSession; release?: () => void } | null>(null);
@@ -72,10 +78,15 @@ export function SpinWinScreen({ status, receipt, stage, loading, submitting, err
     }
   }
   useEffect(() => {
-    setQaStatus(null); setQaError(false); setQaSpinOpen(false);
+    setQaStatus(null); setQaError(false); setQaPending(null); setQaClaimError(""); setQaResult(undefined); setQaAnimated(false);
     setVideoSource(null); setVideoAttempt(null); setVideoError(""); setNativeMessage("");
     phaseRef.current = "idle"; setVideoPhase("idle");
-    if (session && qaAdsBuild) void refreshQa(session);
+    if (session && qaAdsBuild) {
+      void refreshQa(session);
+      void readQaSpinClaim(SecureStore, session.user.id).then(key => {
+        if (current(session)) setQaPending(Boolean(key));
+      }).catch(() => { if (current(session)) setQaClaimError("Could not check an earlier spin. Retry."); });
+    }
     const refreshTimer = session && qaAdsBuild ? setInterval(() => { if (phaseRef.current === "idle") void refreshQa(session); }, 60_000) : undefined;
     return () => {
       if (refreshTimer !== undefined) clearInterval(refreshTimer);
@@ -91,7 +102,7 @@ export function SpinWinScreen({ status, receipt, stage, loading, submitting, err
     };
   }, [session?.user.id]);
   async function watchVideo() {
-    if (!session || !qaAdsBuild || !qaStatus || qaStatus.sampleViewsRemaining <= 0 || qaSpinOpen ||
+    if (!session || !qaAdsBuild || !qaStatus || qaStatus.sampleViewsRemaining <= 0 || qaClaimLock.current ||
         AppState.currentState !== "active" || !move("start")) return;
     const target = session;
     const controller = new AbortController();
@@ -179,13 +190,50 @@ export function SpinWinScreen({ status, receipt, stage, loading, submitting, err
   const adPlaying = externalPlaying || videoPhase === "starting";
   const adMessage = nativeMessage || externalMessage;
   const adsEnabled = Boolean(onWatchAd && (usePrivateQa || status?.rewardedAd?.available));
-  const canSpin = readySpins > 0;
-  const source = status?.eligible ? "DAILY_FREE" : "REWARDED_AD";
-  const busy = submitting || isRevealing || externalPlaying || videoPhase !== "idle" || loading || qaSpinOpen;
-  function spinNext() {
-    if (counts.regularSpins > 0) onSpin(source);
-    else if (counts.qaSpins > 0) { onStage("intro"); setQaSpinOpen(true); }
+  const nextAction = nextSpinAction({pendingRegular, pendingQa: usePrivateQa && qaPending === true,
+    qaKnown: usePrivateQa && qaStatus?.testOnly === true && qaPending !== null,
+    dailyEligible: Boolean(status?.eligible), regularVideoSpins: adSpins, qaSpins: counts.qaSpins});
+  const canSpin = pendingRegular || (!usePrivateQa || qaPending !== null ? nextAction !== null : Boolean(qaClaimError)) ||
+    (usePrivateQa && qaPending === true && !qaStatus && qaError);
+  const qaAnimating = Boolean(qaResult && !qaAnimated);
+  const busy = submitting || isRevealing || externalPlaying || videoPhase !== "idle" || loading || qaClaimBusy || qaAnimating;
+  async function submitQaSpin() {
+    if (!session || !usePrivateQa || !qaStatus?.testOnly || qaClaimLock.current ||
+        (counts.qaSpins < 1 && qaPending !== true)) return;
+    const target = session;
+    qaClaimLock.current = true; setQaClaimBusy(true); setQaClaimError(""); setQaResult(undefined); setQaAnimated(false);
+    onStage("intro");
+    try {
+      const next = await executeQaSpinClaim(SecureStore,target.user.id,
+        () => "qa-test-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2) + "-" + Math.random().toString(36).slice(2),
+        key => claimQaTestSpin(target,key), result => result.testOnly === true && Boolean(result.result));
+      if (current(target)) { applyQa(next); setQaPending(false); setQaResult(next.result); }
+    } catch (cause) {
+      if (current(target)) {
+        try { setQaPending(Boolean(await readQaSpinClaim(SecureStore,target.user.id))); }
+        catch { setQaPending(null); }
+        if (current(target)) { setQaClaimError("Could not confirm the video spin. Retry."); void refreshQa(target); }
+      }
+    } finally { qaClaimLock.current = false; if (current(target)) setQaClaimBusy(false); }
   }
+  function spinNext() {
+    if (busy || qaClaimLock.current) return;
+    setQaResult(undefined); setQaAnimated(false);
+    if (nextAction === "retry-regular") onRetry();
+    else if (usePrivateQa && qaPending === null && session) {
+      const target=session;
+      void readQaSpinClaim(SecureStore,target.user.id).then(key=>{
+        if (current(target)) {setQaPending(Boolean(key)); setQaClaimError("");}
+      }).catch(()=>{if(current(target))setQaClaimError("Could not check an earlier spin. Retry.");});
+    } else if (usePrivateQa && qaPending === true && !qaStatus && session) void refreshQa(session);
+    else if (nextAction === "qa-video") void submitQaSpin();
+    else if (nextAction) onSpin(nextAction);
+  }
+  useEffect(() => {
+    if (!qaResult || qaAnimated) return;
+    const timer=setTimeout(()=>setQaAnimated(true),SPIN_ANIMATION_MS+650);
+    return ()=>clearTimeout(timer);
+  },[qaResult?.id,qaAnimated]);
   const completeRef = useRef(onAnimationComplete);
   completeRef.current = onAnimationComplete;
 
@@ -214,10 +262,11 @@ export function SpinWinScreen({ status, receipt, stage, loading, submitting, err
         <View style={styles.summaryDivider} />
         <View style={styles.summaryColumn}><Text style={styles.summaryLabel}>VIDEO SPINS</Text><Text style={styles.summaryValue}>{usePrivateQa && qaRemaining === null ? qaError ? "Unavailable" : "Checking" : `${adSpins + counts.qaSpins} available`}</Text></View>
       </View>
-      {usePrivateQa && qaRemaining !== null ? <Text style={styles.hint}>Includes {counts.qaSpins} private QA video {counts.qaSpins === 1 ? "spin" : "spins"} (no UCoins or cash value).</Text> : null}
+      {usePrivateQa && qaRemaining !== null ? <Text style={styles.hint}>Video spins in this test build have no UCoin or cash value.</Text> : null}
+      {qaClaimError ? <Text accessibilityRole="alert" style={styles.hint}>{qaClaimError}</Text> : null}
       <View style={styles.wheelStage}>
-        <SpinRewardWheel rewards={status.rewards} result={configuredRewardIds} onAnimationComplete={onAnimationComplete} maxSize={layout.wheelSize} />
-        <Text style={styles.hint}>All outcomes and actual chances are in Prizes &amp; Rules.</Text>
+        <SpinRewardWheel rewards={qaResult ? QA_WHEEL_SEGMENTS : status.rewards} testMode={Boolean(qaResult)} result={qaResult ? {id:qaResult.id,rewardId:qaResult.segment,credits:0} : configuredRewardIds} onAnimationComplete={qaResult ? () => setQaAnimated(true) : onAnimationComplete} maxSize={layout.wheelSize} />
+        <Text style={styles.hint}>{qaResult ? "Video spin simulation only. No prize or UCoins issued." : "All outcomes and actual chances are in Prizes & Rules."}</Text>
       </View>
       <Pressable testID="spin-primary-action" accessibilityRole="button" accessibilityState={{ disabled: !canSpin || busy }} disabled={!canSpin || busy} onPress={spinNext} style={[styles.primaryAction, (!canSpin || busy) && styles.disabledAction]}>
         {busy ? <ActivityIndicator color={colors.white} /> : <Ionicons name="sparkles" color={colors.white} size={23} />}
@@ -233,19 +282,18 @@ export function SpinWinScreen({ status, receipt, stage, loading, submitting, err
       {usePrivateQa && (qaError || qaRemaining === 0) && session ? <Pressable accessibilityRole="button" disabled={busy} onPress={() => void refreshQa(session)} style={styles.rulesCard}><Text style={styles.cardTitle}>Refresh video count</Text></Pressable> : null}
       {adMessage ? <Text accessibilityLiveRegion="polite" style={styles.hint}>{adMessage}</Text> : null}
       {onAddCoins ? <Pressable accessibilityRole="button" disabled={busy} onPress={onAddCoins} style={styles.rulesCard}><Ionicons name="add-circle-outline" color={colors.primaryButton} size={23}/><View style={styles.adCopy}><Text style={styles.cardTitle}>Add UCoins</Text><Text style={styles.cardDetail}>View demo UCoin options (no actual payment).</Text></View><Ionicons name="chevron-forward" color={colors.primaryButton} size={20}/></Pressable> : null}
-      {usePrivateQa && qaStatus ? <Pressable accessibilityRole="button" disabled={busy} onPress={() => setQaSpinOpen(true)} style={styles.rulesCard}><Ionicons name="sparkles-outline" color={colors.primaryButton} size={23}/><View style={styles.adCopy}><Text style={styles.cardTitle}>Private QA video spin</Text><Text style={styles.cardDetail}>Use earned video spins or retry an earlier claim.</Text></View><Ionicons name="chevron-forward" color={colors.primaryButton} size={20}/></Pressable> : null}
       <Pressable accessibilityRole="button" onPress={onRules} style={styles.rulesCard}><Ionicons name="information-circle-outline" color={colors.primaryButton} size={23}/><View style={styles.adCopy}><Text style={styles.cardTitle}>Prizes &amp; Rules</Text><Text style={styles.cardDetail}>See reward chances, free spin timing and ad eligibility.</Text></View><Ionicons name="chevron-forward" color={colors.primaryButton} size={20}/></Pressable>
       <Text style={styles.disclosure}>DEMO UCOINS · NO CASH VALUE</Text>
     </> : null}
 
     {videoSource && session && videoAttempt ? <QaSpinVideoPlayer key={videoAttempt} source={videoSource} saving={videoPhase === "completing" || videoPhase === "cancelling"} completionFailed={videoPhase === "completionFailed"} error={videoError} onComplete={()=>void finishVideo()} onRetryCompletion={()=>void finishVideo(true)} onCancel={reason=>void cancelVideo(reason)} />:null}
-    {session && qaStatus && qaSpinOpen ? <QaSpinExperience session={session} status={qaStatus} onUpdate={applyQa} onClose={()=>setQaSpinOpen(false)} />:null}
-    {stage === "result" && receipt ? <SpinResultModal receipt={receipt} balance={status?.balance} canSpin={counts.regularSpins > 0} adsEnabled={adsEnabled && adRemaining !== null && adRemaining > 0} onNext={() => { if (counts.regularSpins > 0) onSpin(source); else onStage("intro"); }} onClose={() => onStage("intro")} onWatchAd={() => { onStage("intro"); onWatchAd?.(); }} onHistory={() => { onStage("intro"); onHistory(); }} /> : null}
+    {(stage === "result" && receipt || qaResult && qaAnimated) ? <SpinResultModal receipt={qaResult ? null : receipt} qaResult={qaResult} balance={status?.balance} canSpin={canSpin} adsEnabled={adsEnabled && adRemaining !== null && adRemaining > 0} onNext={() => { onStage("intro"); if (canSpin) spinNext(); else setQaResult(undefined); }} onClose={() => { setQaResult(undefined); onStage("intro"); }} onWatchAd={() => { setQaResult(undefined); onStage("intro"); onWatchAd?.(); }} onHistory={() => { setQaResult(undefined); onStage("intro"); onHistory(); }} /> : null}
   </ScrollView>;
 }
 
-function SpinResultModal({ receipt, balance, canSpin, adsEnabled, onNext, onClose, onWatchAd, onHistory }: { receipt: SpinClaimReceipt; balance?: number; canSpin: boolean; adsEnabled: boolean; onNext: () => void; onClose: () => void; onWatchAd: () => void; onHistory: () => void }) {
-  const won = receipt.credits > 0;
+const QA_WHEEL_SEGMENTS = ["A","B","C","D"].map((id,sortOrder)=>({id,credits:0,weightBasisPoints:2500,displayName:id,sortOrder}));
+function SpinResultModal({ receipt, qaResult, balance, canSpin, adsEnabled, onNext, onClose, onWatchAd, onHistory }: { receipt: SpinClaimReceipt | null; qaResult?: QaSpinStatus["result"]; balance?: number; canSpin: boolean; adsEnabled: boolean; onNext: () => void; onClose: () => void; onWatchAd: () => void; onHistory: () => void }) {
+  const won = Boolean(receipt && receipt.credits > 0);
   const opacity = useRef(new Animated.Value(0)).current;
   const scale = useRef(new Animated.Value(0.9)).current;
   const celebration = useRef(new Animated.Value(0)).current;
@@ -272,10 +320,10 @@ function SpinResultModal({ receipt, balance, canSpin, adsEnabled, onNext, onClos
         <Pressable accessibilityRole="button" accessibilityLabel="Close spin result" onPress={onClose} style={styles.close}><Ionicons name="close" size={25} color={colors.white} /></Pressable>
         <ScrollView style={{ width: "100%" }} showsVerticalScrollIndicator={false} contentContainerStyle={styles.modalContent}>
         <View style={[styles.resultArt, !won && styles.noWinArt]}>{won ? <SpinGiftCoins /> : <Ionicons name="sparkles-outline" size={52} color={colors.spinWinScreen.noWinLavender} />}{won && !reducedMotion ? <View pointerEvents="none" style={StyleSheet.absoluteFill}>{Array.from({ length: 12 }, (_, index) => <Animated.View key={index} style={{ position: "absolute", left: 8 + (index * 31) % 104, top: 30 + (index * 17) % 50, width: index % 2 ? 6 : 4, height: index % 2 ? 9 : 4, borderRadius: 2, backgroundColor: [colors.spinWinScreen.celebrationGold, colors.spinWinScreen.celebrationPink, colors.spinWinScreen.celebrationBlue, colors.spinWinScreen.celebrationLavender][index % 4], opacity: celebration.interpolate({ inputRange: [0, 0.3, 1], outputRange: [0, 1, 0.15] }), transform: [{ translateY: celebration.interpolate({ inputRange: [0, 1], outputRange: [-40, 8] }) }, { rotate: `${index * 29}deg` }] }} />)}</View> : null}</View>
-        <Text accessibilityRole="header" style={styles.resultTitle}>{won ? "HOORAY!" : "Better Luck Next Time"}</Text>
-        {won ? <Text style={styles.resultAmountText}>{receipt.credits} UCoins</Text> : <Text style={styles.resultAmountText}>0 UCoins</Text>}
-        <Text style={styles.resultCopy}>{won ? "Your reward is already added to your demo balance." : "You didn’t win this time. Your next free spin is coming soon."}</Text>
-        {balance !== undefined ? <View style={styles.resultBalanceBox}><Ionicons name="checkmark-circle" size={19} color={colors.spinWinScreen.balanceGold}/><Text style={styles.resultBalance}>Updated balance · {balance.toLocaleString()} UCoins</Text></View> : null}
+        <Text accessibilityRole="header" style={styles.resultTitle}>{qaResult ? "Video Spin Complete" : won ? "HOORAY!" : "Better Luck Next Time"}</Text>
+        {qaResult ? <Text style={styles.resultAmountText}>Outcome {qaResult.segment}</Text> : won && receipt ? <Text style={styles.resultAmountText}>{receipt.credits} UCoins</Text> : <Text style={styles.resultAmountText}>0 UCoins</Text>}
+        <Text style={styles.resultCopy}>{qaResult ? "Test outcome only. No reward issued." : won ? "Your reward is already added to your demo balance." : "You didn’t win this time. Your next free spin is coming soon."}</Text>
+        {!qaResult && balance !== undefined ? <View style={styles.resultBalanceBox}><Ionicons name="checkmark-circle" size={19} color={colors.spinWinScreen.balanceGold}/><Text style={styles.resultBalance}>Updated balance · {balance.toLocaleString()} UCoins</Text></View> : null}
         <Pressable accessibilityRole="button" onPress={onNext} style={styles.modalPrimary}><Text style={styles.primaryActionText}>{canSpin ? "NEXT SPIN" : "BACK TO SPIN"}</Text></Pressable>
         {adsEnabled ? <Pressable accessibilityRole="button" onPress={onWatchAd} style={styles.modalSecondary}><Text style={styles.modalSecondaryText}>Watch Video</Text></Pressable> : null}
         <Pressable accessibilityRole="button" onPress={onHistory} style={styles.modalSecondary}><Text style={styles.modalSecondaryText}>Spin history</Text></Pressable>

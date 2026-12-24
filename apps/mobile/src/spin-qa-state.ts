@@ -25,3 +25,18 @@ export function qaSpinReadyCounts(server: QaSpinStatus | null, dailyEligible: bo
   const regularSpins = Number(dailyEligible) + Math.max(0, regularVideoSpins);
   return { qaRemaining, qaCompleted: qaRemaining === null ? null : 10 - qaRemaining, qaSpins, regularSpins, totalReady: regularSpins + qaSpins };
 }
+
+export type NextSpinAction = "retry-regular" | "DAILY_FREE" | "REWARDED_AD" | "qa-video" | null;
+/** Recover an ambiguous receipt before creating another claim. Daily free then
+ * verified video then explicitly enabled nonredeemable QA video is deterministic. */
+export function nextSpinAction(input: {
+  pendingRegular: boolean; pendingQa: boolean; qaKnown: boolean;
+  dailyEligible: boolean; regularVideoSpins: number; qaSpins: number;
+}): NextSpinAction {
+  if (input.pendingRegular) return "retry-regular";
+  if (input.pendingQa) return input.qaKnown ? "qa-video" : null;
+  if (input.dailyEligible) return "DAILY_FREE";
+  if (input.regularVideoSpins > 0) return "REWARDED_AD";
+  if (input.qaKnown && input.qaSpins > 0) return "qa-video";
+  return null;
+}
