@@ -8,6 +8,7 @@ import type {
   CallHistoryItem,
   CallFeedback,
   CallMediaStatus,
+  CallWaitingLease,
   SubmitCallFeedbackRequest,
   CallSession,
   ChatMessage,
@@ -765,6 +766,18 @@ export function refreshPresence(session: AuthSession) {
 
 export function disconnectPresence(session: AuthSession) {
   return enqueuePresenceRequest(() => request<{ disconnected: true }>(`${API_ROUTES.me}/presence/disconnect`, { method: "POST" }, accessToken(session)));
+}
+
+export function joinCallWaitingRoom(session: AuthSession, mode: "AUDIO" | "VIDEO") {
+  return request<CallWaitingLease>(API_ROUTES.waitingCall, { method: "POST", body: JSON.stringify({ mode }) }, accessToken(session));
+}
+
+export function renewCallWaitingRoom(session: AuthSession, id: string) {
+  return request<CallWaitingLease>(API_ROUTES.waitingCallLease(id), { method: "PATCH" }, accessToken(session));
+}
+
+export function leaveCallWaitingRoom(session: AuthSession, id: string) {
+  return request<{ left: true }>(API_ROUTES.waitingCallLease(id), { method: "DELETE" }, accessToken(session));
 }
 
 export function getCallMediaToken(session: AuthSession, id: string) {

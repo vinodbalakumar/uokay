@@ -146,6 +146,11 @@ export class SelectedCatalogueIdsDto {
   ids!: string[];
 }
 
+export class JoinWaitingCallDto {
+  @IsIn(["AUDIO", "VIDEO"])
+  mode!: "AUDIO" | "VIDEO";
+}
+
 export class StartCallDto {
   @IsOptional() @IsUUID()
   participantId?: string;

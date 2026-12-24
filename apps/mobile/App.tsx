@@ -1745,7 +1745,6 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
     appliedFilters={appliedDiscoveryFilters}
     onApplyFilters={filters => { if(validDiscoverySelection(filters)){setAppliedDiscoveryFilters(filters); void loadProfiles(filters);} }}
     onOpenOwnProfile={openProfile}
-    onCallPreferencesSaved={updated=>setSession(current=>current?.user.id===updated.id?{...current,user:updated}:current)}
     profiles={profiles}
     loading={profilesLoading}
     loadingMore={profilesLoadingMore}

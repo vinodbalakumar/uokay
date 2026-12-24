@@ -280,6 +280,12 @@ export interface MatchPreferences {
   interests: string[];
 }
 
+export interface CallWaitingLease {
+  id: string;
+  mode: CallMode;
+  expiresAt: string;
+}
+
 export interface CallSession {
   id: string;
   mode: CallMode;
@@ -789,6 +795,8 @@ export const API_ROUTES = {
   match: (id: string) => `${API_BASE_PATH}/matches/${encodeURIComponent(id)}`,
   calls: `${API_BASE_PATH}/calls`,
   currentCall: `${API_BASE_PATH}/calls/current`,
+  waitingCall: `${API_BASE_PATH}/calls/waiting-room`,
+  waitingCallLease: (id: string) => `${API_BASE_PATH}/calls/waiting-room/${encodeURIComponent(id)}`,
   callMediaStatus: (id: string) => `${API_BASE_PATH}/calls/${encodeURIComponent(id)}/media-status`,
   call: (id: string) => `${API_BASE_PATH}/calls/${encodeURIComponent(id)}`,
   acceptCall: (id: string) => `${API_BASE_PATH}/calls/${encodeURIComponent(id)}/accept`,

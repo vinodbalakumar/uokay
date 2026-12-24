@@ -234,6 +234,9 @@ model User {
   onboardingCompleted          Boolean                       @default(false)
   audioCallsEnabled            Boolean                       @default(true)
   videoCallsEnabled            Boolean                       @default(true)
+  waitingCallLeaseId           String?                       @db.Uuid
+  waitingCallMode              CallMode?
+  waitingCallExpiresAt         DateTime?                     @db.Timestamptz(3)
   notifyFavouriteOnline        Boolean                       @default(false)
   defaultAvatarId              String?                       @db.VarChar(80)
   defaultAvatar                AvatarMaster?                 @relation(fields: [defaultAvatarId], references: [id], onDelete: SetNull)
@@ -558,6 +561,7 @@ model CallSession {
   initiatorProviderEventAt  BigInt?
   receiverProviderPresent   Boolean?
   receiverProviderEventAt   BigInt?
+  receiverWaitingLeaseId   String?        @db.Uuid
   initiator      User           @relation("CallInitiator", fields: [initiatorId], references: [id], onDelete: Cascade)
   receiver       User?          @relation("CallReceiver", fields: [receiverId], references: [id], onDelete: SetNull)
   feedback       CallFeedback[]

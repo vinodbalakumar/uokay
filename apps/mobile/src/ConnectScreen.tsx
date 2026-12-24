@@ -1,5 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
-import type { AuthSession, AuthenticatedUserProfile, CallMode, RandomConnectPricing, UserProfile } from "@uokay/contracts";
+import type { AuthSession, CallMode, RandomConnectPricing, UserProfile } from "@uokay/contracts";
 import React, { memo, useCallback, useEffect, useMemo, useState } from "react";
 import { ActivityIndicator, FlatList, Image, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from "react-native";
 import { ProfileAvatar } from "./ProfileAvatar";
@@ -19,7 +19,6 @@ export type ConnectScreenProps = {
   appliedFilters: RecommendedFilters;
   onApplyFilters: (filters: RecommendedFilters) => void;
   onOpenOwnProfile: () => void;
-  onCallPreferencesSaved: (profile: AuthenticatedUserProfile) => void;
   profiles: UserProfile[];
   loading: boolean;
   loadingMore: boolean;
@@ -191,7 +190,7 @@ export function ConnectScreen(props: ConnectScreenProps) {
       <View style={[styles.topbarSide, { width: centeredHeader.reservedSideWidth }]}>{centeredHeader.stacked ? null : accountControls}</View>
       <View testID="connect-centered-logo" pointerEvents="none" style={styles.centeredLogo}><UOkayLogo width={centeredHeader.logoWidth} height={40} /></View>
       <View style={[styles.topbarActions, { width: centeredHeader.reservedSideWidth }]}>
-        <Pressable testID="connect-join-calls" accessibilityRole="button" accessibilityLabel="Join call preferences" accessibilityState={{disabled:props.callBusy||props.matchingMode!==null}} disabled={props.callBusy||props.matchingMode!==null} onPress={()=>setCallPreferencesOpen(true)} style={styles.joinPlus}><Ionicons name="add" color={colors.white} size={26}/></Pressable>
+        <Pressable testID="connect-join-calls" accessibilityRole="button" accessibilityLabel="Join a call waiting room" accessibilityState={{disabled:props.callBusy||props.matchingMode!==null}} disabled={props.callBusy||props.matchingMode!==null} onPress={()=>setCallPreferencesOpen(true)} style={styles.joinPlus}><Ionicons name="add" color={colors.white} size={26}/></Pressable>
       </View>
     </View>
     {centeredHeader.stacked ? accountControls : null}
@@ -272,7 +271,7 @@ export function ConnectScreen(props: ConnectScreenProps) {
         {pricingError?<Pressable accessibilityRole="button" onPress={()=>setPricingRetry(value=>value+1)} style={styles.retryPricing}><Text style={styles.matchNotice}>Rates unavailable. Retry</Text></Pressable>:<Text style={styles.matchNotice}>{pricing?.billingEnabled?"Paid matching unavailable":pricing?"No UCoins charged":"Checking call rates"}</Text>}
       </>}
     </View>
-    <ConnectCallPreferencesSheet visible={callPreferencesOpen} session={props.session} onClose={()=>setCallPreferencesOpen(false)} onSaved={props.onCallPreferencesSaved}/>
+    <ConnectCallPreferencesSheet visible={callPreferencesOpen} session={props.session} onClose={()=>setCallPreferencesOpen(false)} />
   </View>;
 }
 
@@ -293,9 +292,9 @@ const styles = StyleSheet.create({
   topbarAccount: { flexDirection:"row",alignItems:"center",gap:8,flexShrink:0 },
   stackedAccount: { width: "100%", flexWrap: "wrap" },
   ownAvatar: { minWidth:46,minHeight:46,alignItems:"center",justifyContent:"center" },
-  heading: { flexDirection:"row", alignItems:"center",gap:8,padding:12,borderRadius:18,backgroundColor:colors.blueSurface },
+  heading: { flexDirection:"row", alignItems:"center",gap:8,padding:9,borderRadius:18,backgroundColor:colors.blueSurface },
   heroCopy: { flex:1,minWidth:0,alignItems:"center",gap:2 },
-  heroImage: { width:80,height:80,borderRadius:15,flexShrink:0 },
+  heroImage: { width:68,height:68,borderRadius:15,flexShrink:0 },
   customize: { flexDirection:"row",alignItems:"center",gap:8,minHeight:sizes.touchTarget,borderRadius:14,paddingHorizontal:12,backgroundColor:colors.white,borderWidth:1,borderColor:colors.border },
   customizeText: { flex:1,color:colors.primaryButton,fontWeight:"800",fontSize:13 },
   filterActive: { color:colors.textSecondary,fontSize:11 },
@@ -312,7 +311,7 @@ const styles = StyleSheet.create({
   clearFilters: { flex:1,minHeight:sizes.touchTarget,flexDirection:"row",alignItems:"center",justifyContent:"center",padding:8 },
   applyFilters: { flex:1,minHeight:sizes.touchTarget,justifyContent:"center",alignItems:"center",borderRadius:12,backgroundColor:colors.primaryButton },
   applyText: { color:colors.white,fontSize:13,fontWeight:"800" },
-  title: { color: colors.textPrimary, fontSize: 22, lineHeight: 27, fontWeight: "900", textAlign:"center",maxWidth:230 },
+  title: { color: colors.textPrimary, fontSize: 18, lineHeight: 22, fontWeight: "800", textAlign:"center",maxWidth:230 },
   subtitle: { color: colors.textSecondary, fontSize: 13 },
   feedHeading: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12 },
   feedTitle: { color: colors.textPrimary, fontSize: 18, fontWeight: "800" },

@@ -1,76 +1,123 @@
 import React,{useEffect,useRef,useState} from "react";
-import { ActivityIndicator,Modal,Pressable,StyleSheet,Switch,View } from "react-native";
+import { ActivityIndicator,AppState,Modal,Pressable,StyleSheet,View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { SafeAreaProvider,SafeAreaView } from "react-native-safe-area-context";
-import type { AuthSession,AuthenticatedUserProfile } from "@uokay/contracts";
+import type { AuthSession,CallMode,CallWaitingLease } from "@uokay/contracts";
 import { LocalizedText as Text } from "./localization";
-import { getV2Profile,updateV2Preferences } from "./services/api";
+import { joinCallWaitingRoom,renewCallWaitingRoom,leaveCallWaitingRoom } from "./services/api";
 import { colors,sizes } from "./theme";
 
-type CallChoices={audioCallsEnabled:boolean;videoCallsEnabled:boolean};
-const choices=(user:AuthenticatedUserProfile):CallChoices=>({audioCallsEnabled:user.audioCallsEnabled===true,videoCallsEnabled:user.videoCallsEnabled===true});
-
-export function ConnectCallPreferencesSheet({visible,session,onClose,onSaved}:{visible:boolean;session:AuthSession;onClose:()=>void;onSaved:(user:AuthenticatedUserProfile)=>void}) {
-  const [draft,setDraft]=useState(()=>choices(session.user));
-  const [confirmed,setConfirmed]=useState(()=>choices(session.user));
-  const [loading,setLoading]=useState(false);
-  const [saving,setSaving]=useState(false);
-  const [loadFailed,setLoadFailed]=useState(false);
+export function ConnectCallPreferencesSheet({visible,session,onClose}:{visible:boolean;session:AuthSession;onClose:()=>void}) {
+  const [lease,setLease]=useState<CallWaitingLease|null>(null);
+  const [working,setWorking]=useState(false);
   const [error,setError]=useState("");
-  const [retry,setRetry]=useState(0);
+  const active=useRef<{session:AuthSession;lease:CallWaitingLease}|null>(null);
+  const sessionRef=useRef(session);sessionRef.current=session;
+  const generation=useRef(0);
   const lock=useRef(false);
-  const account=useRef(session.user.id);
-  account.current=session.user.id;
-  const mounted=useRef(true);
-  useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
+  const visibleRef=useRef(visible);visibleRef.current=visible;
+  const foreground=useRef(AppState.currentState!=="background");
+  const closeRef=useRef(onClose);closeRef.current=onClose;
+
+  const clearLocal=()=>{
+    generation.current++;
+    const previous=active.current;active.current=null;
+    return previous;
+  };
   useEffect(()=>{
     if(!visible)return;
-    let active=true;
-    setLoading(true);setLoadFailed(false);setError("");
-    setDraft(choices(session.user));setConfirmed(choices(session.user));
-    void getV2Profile(session).then(user=>{
-      if(active){const next=choices(user);setDraft(next);setConfirmed(next);onSaved(user);}
-    }).catch(()=>{if(active){setLoadFailed(true);setError("Could not load your call preferences. Retry.");}})
-      .finally(()=>{if(active)setLoading(false);});
-    return()=>{active=false;};
-  },[visible,session.user.id,retry]);
-  const dirty=draft.audioCallsEnabled!==confirmed.audioCallsEnabled || draft.videoCallsEnabled!==confirmed.videoCallsEnabled;
-  const close=()=>{if(!lock.current){setDraft(confirmed);onClose();}};
-  async function save(){
-    if(lock.current||loading||loadFailed||!dirty)return;
-    const target=session;
-    lock.current=true;setSaving(true);setError("");
-    try{
-      // Explicit opt-in only. This changes the saved availability; it never
-      // starts a match or requests microphone/camera permissions.
-      const user=await updateV2Preferences(target,draft);
-      if(mounted.current&&account.current===target.user.id){const next=choices(user);setConfirmed(next);setDraft(next);onSaved(user);onClose();}
-    }catch{
-      if(mounted.current&&account.current===target.user.id){
-        setDraft(confirmed);
-        setError("Could not confirm your changes. Checking saved preferences.");
-        try{
-          const user=await getV2Profile(target);
-          if(mounted.current&&account.current===target.user.id){const next=choices(user);setConfirmed(next);setDraft(next);onSaved(user);setError("Saved preferences are shown. Try again if needed.");}
-        }catch{
-          if(mounted.current&&account.current===target.user.id){setLoadFailed(true);setError("Could not confirm saved preferences. Retry before changing them.");}
-        }
+    setLease(null);setError("");setWorking(false);
+    const subscription=AppState.addEventListener("change",state=>{
+      foreground.current=state==="active";
+      if(state==="background"){
+        const previous=clearLocal();
+        if(previous)void leaveCallWaitingRoom(previous.session,previous.lease.id).catch(()=>undefined);
+        setLease(null);closeRef.current();
       }
-    }finally{lock.current=false;if(mounted.current&&account.current===target.user.id)setSaving(false);}
+    });
+    return()=>{
+      subscription.remove();
+      const previous=clearLocal();
+      if(previous)void leaveCallWaitingRoom(previous.session,previous.lease.id).catch(()=>undefined);
+    };
+  },[visible,session.user.id]);
+  useEffect(()=>{
+    if(!visible||!lease)return;
+    let renewing=false;
+    const timer=setInterval(()=>{
+      const current=active.current;
+      if(!current||renewing||!foreground.current)return;
+      const token=generation.current;
+      renewing=true;
+      void renewCallWaitingRoom(current.session,current.lease.id).then(updated=>{
+        if(generation.current!==token||active.current?.lease.id!==updated.id)return;
+        active.current={session:current.session,lease:updated};setLease(updated);
+      }).catch(()=>{
+        if(generation.current!==token)return;
+        const previous=clearLocal();
+        if(previous)void leaveCallWaitingRoom(previous.session,previous.lease.id).catch(()=>undefined);
+        setLease(null);setError("Waiting ended or could not be confirmed. Any remaining availability expires automatically. Join again.");
+      }).finally(()=>{renewing=false;});
+    },15000);
+    // A short conservative local refresh deadline does not depend on phone clock skew.
+    const expiry=setTimeout(()=>{
+      const current=active.current;
+      if(current?.lease.id===lease.id&&current.lease.expiresAt===lease.expiresAt){
+        const previous=clearLocal();
+        if(previous)void leaveCallWaitingRoom(previous.session,previous.lease.id).catch(()=>undefined);
+        setLease(null);setError("Waiting expired. Join again.");
+      }
+    },40000);
+    return()=>{clearInterval(timer);clearTimeout(expiry);};
+  },[visible,lease?.id,lease?.expiresAt]);
+  async function join(mode:CallMode){
+    if(lock.current||active.current||!foreground.current)return;
+    const target=sessionRef.current;
+    const token=++generation.current;
+    lock.current=true;setWorking(true);setError("");
+    try{
+      const joined=await joinCallWaitingRoom(target,mode);
+      if(generation.current!==token||!visibleRef.current||!foreground.current||sessionRef.current.user.id!==target.user.id){
+        await leaveCallWaitingRoom(target,joined.id).catch(()=>undefined);return;
+      }
+      active.current={session:target,lease:joined};setLease(joined);
+    }catch(cause){
+      if(generation.current===token)setError((cause instanceof Error?cause.message:"Could not join. Please retry.")+" If the connection was interrupted, any unconfirmed availability expires automatically.");
+    }finally{
+      lock.current=false;if(generation.current===token)setWorking(false);
+    }
   }
-  return <Modal visible={visible} transparent animationType="slide" onRequestClose={close}>
+  async function leave(){
+    // X must still be safe if the network is hung during Join or Leave.
+    if(lock.current){clearLocal();onClose();return;}
+    const current=clearLocal();
+    if(!current){onClose();return;}
+    const token=generation.current;
+    lock.current=true;setWorking(true);setError("");
+    try{
+      await leaveCallWaitingRoom(current.session,current.lease.id);
+      if(generation.current===token){setLease(null);onClose();}
+    }catch{
+      if(generation.current===token){
+        setLease(null);setError("Could not confirm leaving. Renewal stopped; the remaining availability expires automatically. You can close this page.");
+      }
+    }finally{lock.current=false;if(generation.current===token)setWorking(false);}
+  }
+  return <Modal visible={visible} transparent animationType="slide" onRequestClose={()=>void leave()}>
     <SafeAreaProvider style={styles.overlay}><SafeAreaView edges={["top","right","bottom","left"]} style={styles.safe}>
       <View testID="connect-call-preferences-sheet" accessibilityViewIsModal style={styles.sheet}>
-        <View style={styles.heading}><Text accessibilityRole="header" style={styles.title}>Join Calls</Text><Pressable testID="connect-call-preferences-close" accessibilityRole="button" accessibilityLabel="Close call preferences" disabled={saving} onPress={close} style={styles.close}><Ionicons name="close" size={24} color={colors.textPrimary}/></Pressable></View>
-        <Text style={styles.description}>Choose which call types you are willing to join. Calls still require your acceptance and permissions.</Text>
-        {(["AUDIO","VIDEO"] as const).map(mode=>{
-          const field=mode==="AUDIO"?"audioCallsEnabled":"videoCallsEnabled";
-          const label=mode==="AUDIO"?"Join Audio Calls":"Join Video Calls";
-          return <View key={mode} style={styles.row}><Ionicons name={mode==="AUDIO"?"call-outline":"videocam-outline"} color={mode==="AUDIO"?colors.primaryButton:colors.secondary} size={24}/><Text style={styles.label}>{label}</Text><Switch testID={`connect-join-${mode.toLowerCase()}-switch`} accessibilityLabel={label} accessibilityRole="switch" accessibilityState={{checked:draft[field],disabled:loading||saving||loadFailed}} disabled={loading||saving||loadFailed} value={draft[field]} onValueChange={value=>setDraft(current=>({...current,[field]:value}))} trackColor={{false:colors.border,true:mode==="AUDIO"?colors.primaryButton:colors.secondary}} /></View>;
-        })}
+        <View style={styles.heading}><Text accessibilityRole="header" style={styles.title}>{lease?lease.mode==="AUDIO"?"Audio Waiting Room":"Video Waiting Room":"Join a Waiting Room"}</Text><Pressable testID="connect-call-preferences-close" accessibilityRole="button" accessibilityLabel={lease?"Leave waiting room":"Close waiting rooms"} onPress={()=>void leave()} style={styles.close}><Ionicons name="close" size={24} color={colors.textPrimary}/></Pressable></View>
+        {lease?<View testID="connect-waiting-active" style={styles.waiting}>
+          <View style={[styles.waitingCircle,lease.mode==="VIDEO"&&styles.videoCircle]}><Ionicons name={lease.mode==="AUDIO"?"call-outline":"videocam-outline"} color={lease.mode==="AUDIO"?colors.primaryButton:colors.secondary} size={38}/></View>
+          <Text accessibilityLiveRegion="polite" style={styles.waitingTitle}>Waiting for an incoming {lease.mode.toLowerCase()} call</Text>
+          <Text style={styles.description}>Stay on this page. Matching uses your existing profile filters. Incoming requests still need your acceptance; leaving restores your previous call availability. No UCoins are charged for waiting.</Text>
+          <Pressable testID="connect-wait-leave" accessibilityRole="button" disabled={working} accessibilityState={{disabled:working}} onPress={()=>void leave()} style={[styles.action,working&&styles.disabled]}><Text style={styles.actionText}>Leave Waiting Room</Text></Pressable>
+        </View>:<>
+          <Text style={styles.description}>Choose a temporary incoming random-call mode. Your saved settings are unchanged. Online presence is required.</Text>
+          {(["AUDIO","VIDEO"] as const).map(mode=><Pressable key={mode} testID={`connect-wait-${mode.toLowerCase()}`} accessibilityRole="button" accessibilityState={{disabled:working}} disabled={working} onPress={()=>void join(mode)} style={[styles.row,mode==="AUDIO"?styles.audioRow:styles.videoRow,working&&styles.disabled]}><Ionicons name={mode==="AUDIO"?"call-outline":"videocam-outline"} color={mode==="AUDIO"?colors.primaryButton:colors.secondary} size={23}/><Text style={styles.label}>{mode==="AUDIO"?"Join Audio Waiting Room":"Join Video Waiting Room"}</Text><Ionicons name="chevron-forward" color={colors.textSecondary} size={18}/></Pressable>)}
+        </>}
         {error?<Text accessibilityRole="alert" style={styles.error}>{error}</Text>:null}
-        {loading||saving?<ActivityIndicator color={colors.primaryButton}/>:null}
-        <Pressable testID="connect-call-preferences-save" accessibilityRole="button" disabled={loading||saving||(!dirty&&!loadFailed)} accessibilityState={{disabled:loading||saving||(!dirty&&!loadFailed)}} onPress={loadFailed?()=>setRetry(v=>v+1):()=>void save()} style={[styles.save,(loading||saving||(!dirty&&!loadFailed))&&styles.disabled]}><Text style={styles.saveText}>{loadFailed?"Retry":"Save preferences"}</Text></Pressable>
+        {working?<ActivityIndicator color={colors.primaryButton}/>:null}
       </View>
     </SafeAreaView></SafeAreaProvider>
   </Modal>;
@@ -78,12 +125,15 @@ export function ConnectCallPreferencesSheet({visible,session,onClose,onSaved}:{v
 const styles=StyleSheet.create({
   overlay:{flex:1,backgroundColor:colors.scrim},safe:{flex:1,justifyContent:"flex-end"},
   sheet:{width:"100%",maxWidth:560,alignSelf:"center",padding:20,borderTopLeftRadius:24,borderTopRightRadius:24,backgroundColor:colors.white,gap:12},
-  heading:{flexDirection:"row",alignItems:"center",justifyContent:"space-between"},title:{color:colors.textPrimary,fontSize:22,fontWeight:"900"},
+  heading:{flexDirection:"row",alignItems:"center",justifyContent:"space-between"},title:{flex:1,color:colors.textPrimary,fontSize:20,fontWeight:"900"},
   close:{width:sizes.touchTarget,height:sizes.touchTarget,alignItems:"center",justifyContent:"center"},
   description:{color:colors.textSecondary,fontSize:13,lineHeight:19},
-  row:{minHeight:60,flexDirection:"row",alignItems:"center",gap:10,padding:10,borderRadius:15,borderWidth:1,borderColor:colors.border},
+  row:{minHeight:sizes.touchTarget,flexDirection:"row",alignItems:"center",gap:10,padding:12,borderRadius:20,borderWidth:1},
+  audioRow:{backgroundColor:colors.pinkSurface,borderColor:colors.pinkBorder},videoRow:{backgroundColor:colors.blueSurface,borderColor:colors.blueBorder},
   label:{flex:1,color:colors.textPrimary,fontSize:15,fontWeight:"800"},
-  error:{color:colors.error,fontSize:12,lineHeight:18},
-  save:{minHeight:sizes.touchTarget,borderRadius:15,alignItems:"center",justifyContent:"center",backgroundColor:colors.primaryButton},
-  saveText:{color:colors.white,fontSize:14,fontWeight:"800"},disabled:{opacity:0.45},
+  waiting:{alignItems:"center",gap:14,paddingBottom:8},
+  waitingCircle:{width:86,height:86,borderRadius:43,alignItems:"center",justifyContent:"center",backgroundColor:colors.pinkSurface},
+  videoCircle:{backgroundColor:colors.blueSurface},waitingTitle:{color:colors.textPrimary,fontSize:18,fontWeight:"800",textAlign:"center"},
+  action:{width:"100%",minHeight:sizes.touchTarget,borderRadius:22,alignItems:"center",justifyContent:"center",backgroundColor:colors.primaryButton},
+  actionText:{color:colors.white,fontSize:14,fontWeight:"800"},disabled:{opacity:0.45},error:{color:colors.error,fontSize:12,lineHeight:18},
 });

@@ -488,11 +488,36 @@ describe("CallsService matchmaking exclusivity", () => {
       status: "ACTIVE",
       dateOfBirth: { lte: expect.any(Date) },
       lastSeenAt: { gt: expect.any(Date) },
-      audioCallsEnabled: true,
+      AND: expect.arrayContaining([expect.objectContaining({ OR: expect.any(Array) })]),
       initiatedCalls: { none: { status: { in: ["QUEUED", "RINGING", "ACTIVE"] } } },
       receivedCalls: { none: { status: { in: ["QUEUED", "RINGING", "ACTIVE"] } } },
     });
-    expect(candidateRevalidationFilters[0]).toMatchObject({ status: "ACTIVE", dateOfBirth: { lte: expect.any(Date) }, lastSeenAt: { gt: expect.any(Date) }, audioCallsEnabled: true });
+    expect(candidateRevalidationFilters[0]).toMatchObject({ status: "ACTIVE", dateOfBirth: { lte: expect.any(Date) }, lastSeenAt: { gt: expect.any(Date) }, AND: expect.arrayContaining([expect.objectContaining({ OR: expect.any(Array) })]) });
+  });
+
+  it("records selected waiting opt-in on a locked random reservation without creating active media", async () => {
+    const waitingLeaseId = "a6111111-b222-4333-8444-c55555555555";
+    const candidate = { ...user(otherId,"Waiting peer"), gender:"FEMALE", discoveryPreference:"MEN", audioCallsEnabled:false,
+      waitingCallLeaseId:waitingLeaseId,waitingCallMode:"AUDIO",waitingCallExpiresAt:new Date(Date.now()+45000) };
+    const create=jest.fn(async () => ({ ...call(viewerId,otherId,"RINGING"),receiver:candidate }));
+    const tx={
+      $queryRaw:async(query:{sql?:string})=>query.sql?.includes("SKIP LOCKED")?[{id:otherId}]:[],
+      userBlock:{findMany:async()=>[],findFirst:async()=>null},
+      user:{
+        findUnique:async(args:{where:{id:string}})=>args.where.id===viewerId?{gender:"MALE",discoveryPreference:"WOMEN"}:{gender:"FEMALE",discoveryPreference:"MEN"},
+        findFirst:async(args:{where:{id?:string|object;initiatedCalls?:unknown}})=>{
+          if(args.where.id===viewerId)return {id:viewerId};
+          if(typeof args.where.id==="object"||args.where.id===otherId)return candidate;
+          return null;
+        },
+      },
+      callSession:{findFirst:async()=>null,findMany:async()=>[],updateMany:async()=>({count:0}),create},
+    };
+    const svc=new CallsService({$transaction:async<T>(callback:(value:typeof tx)=>Promise<T>)=>callback(tx)} as unknown as PrismaService);
+    await expect(svc.startMatch(viewerId,preferences)).resolves.toMatchObject({status:"RINGING"});
+    expect(create).toHaveBeenCalledWith(expect.objectContaining({data:expect.objectContaining({
+      receiverId:otherId,receiverWaitingLeaseId:waitingLeaseId,mode:"AUDIO",status:"RINGING",
+    })}));
   });
 
   it("pairs a compatible queued request atomically when a new matching user starts", async () => {
@@ -583,6 +608,38 @@ describe("random call media filters", () => {
 });
 
 describe("No second call while engaged", () => {
+  it("honors only a stored random waiting opt-in at explicit accept, preserving presence and busy checks",async()=>{
+    const base=call(otherId,viewerId,"RINGING");
+    for(const waiting of [true,false]){
+      const ringing={...base,receiverWaitingLeaseId:waiting?"a6111111-b222-4333-8444-c55555555555":null};
+      let accepted=false;
+      const filters:Array<Record<string,unknown>>=[];
+      const tx={
+        $queryRaw:async()=>[],
+        user:{findFirst:async(args:{where:Record<string,unknown>})=>{
+          filters.push(args.where);
+          if(args.where.id===viewerId&&args.where.audioCallsEnabled===true)return null;
+          return {id:args.where.id};
+        }},
+        userBlock:{findFirst:async()=>null},
+        callSession:{
+          findUnique:async()=>accepted?{...ringing,status:"ACTIVE"}:ringing,
+          findFirst:async()=>null,
+          updateMany:async()=>{accepted=true;return {count:1};},
+        },
+      };
+      const svc=new CallsService({$transaction:async<T>(callback:(value:typeof tx)=>Promise<T>)=>callback(tx)} as unknown as PrismaService);
+      if(waiting){
+        await expect(svc.accept(viewerId,ringing.id)).resolves.toMatchObject({status:"ACTIVE"});
+        expect(filters.find(f=>f.id===viewerId)).toMatchObject({status:"ACTIVE",acceptedPrivacyAt:{not:null},offlineSinceAt:null,OR:expect.any(Array)});
+        expect(filters.find(f=>f.id===otherId)).toMatchObject({audioCallsEnabled:true});
+      }else{
+        await expect(svc.accept(viewerId,ringing.id)).rejects.toMatchObject({response:{code:"CALL_NOT_ACCEPTABLE"}});
+      }
+      expect(accepted).toBe(waiting);
+    }
+  });
+
   it.each([viewerId, otherId])("rejects accepting a different call while either party is engaged", async (busyUserId) => {
     const ringing = call(otherId, viewerId, "RINGING");
     const updateMany = jest.fn<() => Promise<{ count: number }>>();

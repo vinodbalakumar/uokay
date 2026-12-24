@@ -90,22 +90,19 @@ test("Customize is visible above People, uses master catalog and existing backen
 });
 
 
-test("top plus opens real call mode preferences, not coins; both modes have independent persisted switches",()=>{
+test("top plus opens real temporary waiting room, not coins or persistent preferences",()=>{
  const sheet=readFileSync(new URL("../src/ConnectCallPreferencesSheet.tsx",import.meta.url),"utf8");
  const calls=readFileSync(new URL("../../api/src/calls.service.ts",import.meta.url),"utf8");
  assert.match(connect,/testID="connect-join-calls"[\s\S]*?setCallPreferencesOpen\(true\)/);
  assert.match(connect,/showAddIcon=\{false\}/);
- assert.match(sheet,/Join Audio Calls/);
- assert.match(sheet,/Join Video Calls/);
- assert.match(sheet,/audioCallsEnabled/);
- assert.match(sheet,/videoCallsEnabled/);
- assert.match(sheet,/value=\{draft\[field\]\}/);
- assert.match(sheet,/onValueChange=\{value=>setDraft/);
- assert.match(sheet,/getV2Profile\(session\)/);
- assert.match(sheet,/updateV2Preferences\(target,draft\)/);
- assert.match(sheet,/getV2Profile\(target\)/);
- assert.match(sheet,/setDraft\(confirmed\)/);
- assert.doesNotMatch(sheet,/requestCallPermissions\(|startMatch\(|startDirectCall\(/);
- assert.match(calls,/callModeAvailability\(preferences.mode\)/);
+ assert.match(sheet,/Join Audio Waiting Room/);
+ assert.match(sheet,/Join Video Waiting Room/);
+ assert.match(sheet,/joinCallWaitingRoom\(target,mode\)/);
+ assert.match(sheet,/renewCallWaitingRoom\(current.session,current.lease.id\)/);
+ assert.match(sheet,/leaveCallWaitingRoom\(current.session,current.lease.id\)/);
+ assert.match(sheet,/testID="connect-waiting-active"/);
+ assert.match(sheet,/Leave Waiting Room/);
+ assert.doesNotMatch(sheet,/updateV2Preferences\(|requestCallPermissions\(|startMatch\(|startDirectCall\(/);
+ assert.match(calls,/randomReceiverModeAvailability\(preferences.mode,/);
  assert.match(calls,/mode === "AUDIO" \? \{ audioCallsEnabled: true \} : \{ videoCallsEnabled: true \}/);
 });

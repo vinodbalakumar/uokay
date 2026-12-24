@@ -1,7 +1,7 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Post, Query, UseGuards } from "@nestjs/common";
+import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Patch, Post, Query, UseGuards } from "@nestjs/common";
 import type { CallFeedback, CallHistoryItem, CallSession, MatchPreferences } from "@uokay/contracts";
 import { CurrentUser, type UserClaims } from "./current-user.decorator.js";
-import { StartCallDto, SubmitCallFeedbackDto } from "./dto.js";
+import { JoinWaitingCallDto, StartCallDto, SubmitCallFeedbackDto } from "./dto.js";
 import { data } from "./http.js";
 import { CallsService } from "./calls.service.js";
 import { getRandomConnectPricing } from "./call-pricing.js";
@@ -35,6 +35,21 @@ export class MatchesController {
 @UseGuards(UserAuthGuard)
 export class CallsController {
   constructor(private readonly calls: CallsService) {}
+
+  @Post("waiting-room")
+  async joinWaiting(@CurrentUser() user: UserClaims, @Body() body: JoinWaitingCallDto) {
+    return data(await this.calls.joinWaitingRoom(user.sub, body.mode));
+  }
+
+  @Patch("waiting-room/:id")
+  async renewWaiting(@CurrentUser() user: UserClaims, @Param("id", ParseUUIDPipe) id: string) {
+    return data(await this.calls.renewWaitingRoom(user.sub, id));
+  }
+
+  @Delete("waiting-room/:id")
+  async leaveWaiting(@CurrentUser() user: UserClaims, @Param("id", ParseUUIDPipe) id: string) {
+    return data(await this.calls.leaveWaitingRoom(user.sub, id));
+  }
 
   @Get("current")
   async current(@CurrentUser() user: UserClaims): Promise<{ data: CallSession | null }> {

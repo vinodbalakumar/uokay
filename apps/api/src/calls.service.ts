@@ -1,5 +1,6 @@
+import { randomUUID } from "node:crypto";
 import { ConflictException, ForbiddenException, Injectable, NotFoundException, ServiceUnavailableException } from "@nestjs/common";
-import type { CallFeedback, CallFeedbackTag as ContractCallFeedbackTag, CallHistoryItem, CallMediaStatus, CallSession, MatchPreferences, SubmitCallFeedbackRequest } from "@uokay/contracts";
+import type { CallFeedback, CallFeedbackTag as ContractCallFeedbackTag, CallHistoryItem, CallMediaStatus, CallSession, CallWaitingLease, MatchPreferences, SubmitCallFeedbackRequest } from "@uokay/contracts";
 import { CallMode, CallStatus, Prisma } from "@prisma/client";
 import { AccessToken, RoomServiceClient, TrackSource, WebhookReceiver, type WebhookEvent } from "livekit-server-sdk";
 import { closeLiveKitCallRooms, liveKitCallMediaConfigured, terminateCallsAndCollectMedia, type CallMediaRoom } from "./call-media-rtc.js";
@@ -12,6 +13,42 @@ import { calculateAge, toUserProfile } from "./users.js";
 @Injectable()
 export class CallsService {
   constructor(private readonly prisma: PrismaService) {}
+
+  async joinWaitingRoom(userId: string, mode: "AUDIO" | "VIDEO"): Promise<CallWaitingLease> {
+    return this.prisma.$transaction(async tx => {
+      await lockMatchmakingUsers(tx, [userId]);
+      const now = new Date();
+      if (!await isWaitingPresenceEligible(tx, userId, now)) throw new ForbiddenException({ code: "WAITING_NOT_AVAILABLE", message: "Set your presence to Online before joining a waiting room." });
+      if (await hasEngagedCall(tx, userId)) throw new ConflictException({ code: "CALL_ALREADY_ENGAGED", message: "End or cancel the current call before joining a waiting room." });
+      const id = randomUUID();
+      const expiresAt = new Date(now.getTime() + WAITING_CALL_TTL_MS);
+      await tx.user.update({ where: { id: userId }, data: { waitingCallLeaseId: id, waitingCallMode: mode, waitingCallExpiresAt: expiresAt } });
+      return { id, mode, expiresAt: expiresAt.toISOString() };
+    });
+  }
+
+  async renewWaitingRoom(userId: string, id: string): Promise<CallWaitingLease> {
+    return this.prisma.$transaction(async tx => {
+      await lockMatchmakingUsers(tx, [userId]);
+      const now = new Date();
+      if (!await isWaitingPresenceEligible(tx, userId, now) || await hasEngagedCall(tx, userId)) throw new ConflictException({ code: "WAITING_NOT_AVAILABLE", message: "Waiting ended because your call availability changed." });
+      const current = await tx.user.findFirst({ where: { id: userId, waitingCallLeaseId: id, waitingCallExpiresAt: { gt: now } }, select: { waitingCallMode: true } });
+      if (!current?.waitingCallMode) throw new NotFoundException({ code: "WAITING_EXPIRED", message: "Your waiting room expired. Join again." });
+      const expiresAt = new Date(now.getTime() + WAITING_CALL_TTL_MS);
+      const changed = await tx.user.updateMany({ where: { id: userId, waitingCallLeaseId: id, waitingCallExpiresAt: { gt: now } }, data: { waitingCallExpiresAt: expiresAt } });
+      if (!changed.count) throw new NotFoundException({ code: "WAITING_EXPIRED", message: "Your waiting room expired. Join again." });
+      return { id, mode: current.waitingCallMode, expiresAt: expiresAt.toISOString() };
+    });
+  }
+
+  async leaveWaitingRoom(userId: string, id: string): Promise<{ left: true }> {
+    // An old client can never clear a newer lease or another account's state.
+    await this.prisma.$transaction(async tx => {
+      await lockMatchmakingUsers(tx, [userId]);
+      await tx.user.updateMany({ where: { id: userId, waitingCallLeaseId: id }, data: { waitingCallLeaseId: null, waitingCallMode: null, waitingCallExpiresAt: null } });
+    });
+    return { left: true };
+  }
 
   async startDirectCall(userId: string, participantId: string, mode: "AUDIO" | "VIDEO"): Promise<CallSession> {
     let endedRooms: CallMediaRoom[] = [];
@@ -110,7 +147,7 @@ export class CallsService {
             dateOfBirth: { lte: adultBirthdateCutoff(now) },
             ...instantCallPresenceFilter(now),
             lastSeenAt: { gt: availableSince },
-            ...callModeAvailability(preferences.mode),
+            ...randomReceiverModeAvailability(preferences.mode, now),
             initiatedCalls: { none: { status: { in: activeCallStatuses } } },
             receivedCalls: { none: { status: { in: activeCallStatuses } } },
             ...(preferences.languages.length ? { languages: { hasSome: preferences.languages } } : {}),
@@ -146,7 +183,9 @@ export class CallsService {
           return this.toWire(queued, null);
         }
 
-        if (!await isEligibleCandidate(tx, candidate.id, availableSince, preferences, now)) {
+        const eligibleAt = new Date();
+        const eligibleCandidate = await isEligibleCandidate(tx, candidate.id, new Date(eligibleAt.getTime() - PRESENCE_TTL_MS), preferences, eligibleAt);
+        if (!eligibleCandidate) {
           excluded.add(candidate.id);
           continue;
         }
@@ -171,6 +210,7 @@ export class CallsService {
           data: {
             initiatorId: userId,
             receiverId: candidate.id,
+            ...(eligibleCandidate.waitingCallLeaseId && eligibleCandidate.waitingCallMode === preferences.mode && eligibleCandidate.waitingCallExpiresAt && eligibleCandidate.waitingCallExpiresAt > eligibleAt ? { receiverWaitingLeaseId: eligibleCandidate.waitingCallLeaseId } : {}),
             mode: preferences.mode as CallMode,
             status: CallStatus.RINGING,
             provider: rtcProvider(),
@@ -527,7 +567,7 @@ export class CallsService {
         throw new ForbiddenException({ code: "CALL_NOT_ACCEPTABLE", message: "This call cannot be accepted by this account." });
       }
       const now = new Date();
-      const receiverEligible = await isCurrentCallEligible(tx, userId, call.mode, now);
+      const receiverEligible = await isCurrentCallEligible(tx, userId, call.mode, now, Boolean(call.receiverWaitingLeaseId));
       const initiatorEligible = await isCurrentCallEligible(tx, call.initiatorId, call.mode, now);
       if (!receiverEligible || !initiatorEligible) {
         throw new ForbiddenException({ code: "CALL_NOT_ACCEPTABLE", message: "A participant is no longer active, adult, online, or available for this call type." });
@@ -764,6 +804,7 @@ function toCallFeedback(feedback: Prisma.CallFeedbackGetPayload<Record<string, n
 }
 
 const ENGAGED_CALL_STATUSES = [CallStatus.QUEUED, CallStatus.RINGING, CallStatus.ACTIVE];
+const WAITING_CALL_TTL_MS = 45 * 1000;
 const MATCH_REQUEST_TTL_MS = 2 * 60 * 1000;
 const RINGING_CALL_TTL_MS = 90 * 1000;
 const PRESENCE_TTL_MS = 5 * 60 * 1000;
@@ -880,22 +921,22 @@ async function isEligibleCandidate(
   availableSince: Date,
   preferences: MatchPreferences,
   now = new Date(),
-): Promise<boolean> {
-  return Boolean(await tx.user.findFirst({
+) {
+  return tx.user.findFirst({
     where: {
       id: candidateId,
       status: "ACTIVE",
       dateOfBirth: { lte: adultBirthdateCutoff(now) },
       ...instantCallPresenceFilter(now),
       lastSeenAt: { gt: availableSince },
-      ...callModeAvailability(preferences.mode),
+      ...randomReceiverModeAvailability(preferences.mode, now),
       initiatedCalls: { none: { status: { in: ENGAGED_CALL_STATUSES } } },
       receivedCalls: { none: { status: { in: ENGAGED_CALL_STATUSES } } },
       ...(preferences.languages.length ? { languages: { hasSome: preferences.languages } } : {}),
       ...(preferences.interests.length ? { interests: { hasSome: preferences.interests } } : {}),
     },
-    select: { id: true },
-  }));
+    select: { id: true, waitingCallLeaseId: true, waitingCallMode: true, waitingCallExpiresAt: true },
+  });
 }
 
 async function isCurrentCallEligible(
@@ -903,6 +944,7 @@ async function isCurrentCallEligible(
   userId: string,
   mode: "AUDIO" | "VIDEO",
   now = new Date(),
+  waitingOptIn = false,
 ): Promise<boolean> {
   return Boolean(await tx.user.findFirst({
     where: {
@@ -911,7 +953,7 @@ async function isCurrentCallEligible(
       dateOfBirth: { lte: adultBirthdateCutoff(now) },
       ...instantCallPresenceFilter(now),
       lastSeenAt: { gt: new Date(now.getTime() - PRESENCE_TTL_MS) },
-      ...callModeAvailability(mode),
+      ...(waitingOptIn ? { acceptedPrivacyAt: { not: null }, offlineSinceAt: null } : callModeAvailability(mode)),
     },
     select: { id: true },
   }));
@@ -923,4 +965,22 @@ function adultBirthdateCutoff(now = new Date()): Date {
 
 export function callModeAvailability(mode: "AUDIO" | "VIDEO"): Prisma.UserWhereInput {
   return mode === "AUDIO" ? { audioCallsEnabled: true } : { videoCallsEnabled: true };
+}
+
+/** A live waiting lease overrides only random incoming mode; ordinary direct
+ * calls and saved preferences never use this filter. Combine via AND to retain
+ * the surrounding online-presence OR predicate. Expiry automatically restores
+ * the saved preferences, even on crash or logout. */
+export function randomReceiverModeAvailability(mode: "AUDIO" | "VIDEO", now: Date): Prisma.UserWhereInput {
+  return { AND: [{ OR: [
+    { waitingCallLeaseId: { not: null }, waitingCallMode: mode, waitingCallExpiresAt: { gt: now }, acceptedPrivacyAt: { not: null }, offlineSinceAt: null },
+    { AND: [{ OR: [{ waitingCallExpiresAt: null }, { waitingCallExpiresAt: { lte: now } }] }, callModeAvailability(mode)] },
+  ] }] };
+}
+async function isWaitingPresenceEligible(tx: Prisma.TransactionClient, userId: string, now: Date): Promise<boolean> {
+  return Boolean(await tx.user.findFirst({ where: {
+    id: userId, status: "ACTIVE", dateOfBirth: { lte: adultBirthdateCutoff(now) },
+    ...instantCallPresenceFilter(now), lastSeenAt: { gt: new Date(now.getTime() - PRESENCE_TTL_MS) },
+    acceptedPrivacyAt: { not: null }, offlineSinceAt: null,
+  }, select: { id: true } }));
 }
