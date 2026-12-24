@@ -146,4 +146,3 @@ export class FavouritesStore {
     for (const listener of this.listeners) listener();
   }
 }
-
