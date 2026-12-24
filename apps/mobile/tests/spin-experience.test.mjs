@@ -66,10 +66,11 @@ test("spin errors do not expose infrastructure details", () => {
   assert.match(spinErrorMessage({ code: "SPIN_CLAIM_STORAGE_ERROR" }), /save your spin request safely/);
 });
 test("first tap submits source, video controls require playback capability, paid spins disabled", () => {
-  assert.match(screen, /onPress=\{\(\) => onSpin\(source\)\}/);
-  assert.match(screen, /status\?\.rewardedAd\?\.available && onWatchAd/);
+  assert.match(screen, /onPress=\{spinNext\}/);
+  assert.match(screen, /counts.regularSpins > 0\) onSpin\(source\)/);
+  assert.match(screen, /onWatchAd && \(usePrivateQa \|\| status\?\.rewardedAd\?\.available\)/);
   assert.match(screen, /Video spins are unavailable/);
-  assert.match(screen, /Spin packages are unavailable/);
+  assert.doesNotMatch(screen, /Spin packages|Buy Spins/);
   assert.match(screen, /adRemaining/);
   assert.match(app, /setSpinReceipt\(null\); setSpinStage\("wheel"\);/);
   assert.match(api, /idempotencyKey\.startsWith\("spin-ad-"\)/);
@@ -96,11 +97,11 @@ test("spin actions do not expand to fill the scrollable viewport", () => {
   assert.match(screen, /page:\s*\{\s*flexGrow:\s*1/);
 });
 
-test("regular spin ready count and video progress remain distinct", () => {
-  assert.match(screen, /readySpins = \(status\?\.eligible \? 1 : 0\) \+ adSpins/);
+test("ready count contains actionable regular and explicitly marked QA video spins", () => {
+  assert.match(screen, /readySpins = counts\.totalReady/);
   assert.match(screen, /SPINS"\} READY/);
   assert.match(screen, /Videos watched: \{qaCompleted\}\/10/);
   assert.match(screen, /accessibilityRole="progressbar"/);
-  assert.match(screen, /qaCompleted = 10 - qaRemaining/);
+  assert.match(screen, /qaCompleted = counts\.qaCompleted/);
   assert.doesNotMatch(screen, /Win UCoins every day/);
 });

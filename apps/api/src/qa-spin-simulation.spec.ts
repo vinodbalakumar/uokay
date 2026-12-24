@@ -15,9 +15,9 @@ function fixture() {
     spinAdGrant:{findUnique:async({where}:{where:{id:string}})=>where.id===adId?attempt:null,update:async({data}:{data:{expiresAt:Date}})=>{attempt.expiresAt=data.expiresAt;return attempt;}},
     $queryRaw:async(query:Query)=>{
       const sql=query.sql??query.text??"";
-      if(sql.includes("COALESCE(sum(delta)")){
+      if(sql.includes("WITH earned AS")){
         const rows=operations.filter(row=>row.userId===query.values[0]);
-        return [{available:BigInt(rows.reduce((total,row)=>total+row.delta,0)),ads:BigInt(rows.filter(row=>row.kind==="AD_TEST").length),carts:BigInt(rows.filter(row=>row.kind==="CART_TEST").length)}];
+        return [{available:BigInt(rows.filter(row=>row.kind==="AD_TEST"||row.kind==="SPIN_TEST").reduce((total,row)=>Math.max(0,total+row.delta),0)),ads:BigInt(rows.filter(row=>row.kind==="AD_TEST").length)}];
       }
       if(sql.includes("SELECT id, detail"))return operations.filter(row=>row.userId===query.values[0]&&row.kind===query.values[1]&&row.key===query.values[2]);
       if(sql.includes("FROM spin_ad_grants WHERE id"))return [{granted_at_ms:BigInt(Date.now()-30000),expires_at_ms:BigInt(attempt.expiresAt.getTime())}];
@@ -41,19 +41,22 @@ describe("segregated nonredeemable QA test spins",()=>{
     const {service}=fixture();
     await expect(service.qaStatus(otherId)).rejects.toMatchObject({response:{code:"QA_SPIN_DISABLED"}});
     process.env.NODE_ENV="production";
-    await expect(service.qaCart(userId,"qa-spin1","qa-cart-00000001")).rejects.toMatchObject({response:{code:"QA_SPIN_DISABLED"}});
+    await expect(service.claimQaSpin(userId,"qa-claim-00000001")).rejects.toMatchObject({response:{code:"QA_SPIN_DISABLED"}});
   });
-  it("replays test cart and consumes only separate test entitlement",async()=>{
+  it("ignores obsolete cart credits, floors old consumed entitlements, and replays only earned video spins",async()=>{
     const {service,operations}=fixture();
-    await Promise.all([service.qaCart(userId,"qa-spin3","qa-cart-00000001"),service.qaCart(userId,"qa-spin3","qa-cart-00000001")]);
-    expect((await service.qaStatus(userId)).availableTestSpins).toBe(3);
-    await expect(service.qaCart(userId,"qa-spin5","qa-cart-00000001")).rejects.toMatchObject({response:{code:"QA_SPIN_CART_CONFLICT"}});
+    operations.push({id:"legacy-cart",userId,kind:"CART_TEST",key:"legacy",detail:"retired",delta:3});
+    operations.push({id:"legacy-spin",userId,kind:"SPIN_TEST",key:"legacy-claim",detail:"A",delta:-1});
+    expect((await service.qaStatus(userId)).availableTestSpins).toBe(0);
+    await expect(service.claimQaSpin(userId,"qa-claim-0000000")).rejects.toMatchObject({response:{code:"QA_TEST_SPIN_EMPTY"}});
+    await service.completeQaAd(userId,adId);
+    expect((await service.qaStatus(userId)).availableTestSpins).toBe(1);
     const first=await service.claimQaSpin(userId,"qa-claim-0000001");
     const replay=await service.claimQaSpin(userId,"qa-claim-0000001");
     expect(first.result).toEqual(replay.result);
     expect(replay.testOnly).toBe(true);
-    expect(replay.availableTestSpins).toBe(2);
-    expect(operations.map(row=>row.delta)).toEqual([3,-1]);
+    expect(replay.availableTestSpins).toBe(0);
+    expect(operations.map(row=>row.delta)).toEqual([3,-1,1,-1]);
   });
   it("native completion assertion creates only a one-time test spin and closes unverified provider attempt",async()=>{
     const {service,attempt,operations}=fixture();

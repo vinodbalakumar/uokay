@@ -138,8 +138,6 @@ export const colors = {
     adSurface: "#EDF4FF",
     adProgressText: "#315CA6",
     adProgressTrack: "#D7E5FF",
-    buyBorder: "#EEDDBF",
-    buySurface: "#FFF9ED",
     rulesBorder: "#EEE3EE",
     modalScrim: "rgba(16,18,31,.70)",
     modalSurface: "#291741",

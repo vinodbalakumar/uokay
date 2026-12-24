@@ -1,0 +1,27 @@
+import type { QaSpinStatus } from "@uokay/contracts";
+
+/** One synchronous UI gate per playback. Only the native end event may start
+ * completion; failed network responses can retry the very same attempt. */
+export type QaVideoPhase = "idle" | "starting" | "playing" | "completing" | "completionFailed" | "cancelling";
+export type QaVideoEvent = "start" | "started" | "startFailed" | "ended" | "retryCompletion" | "completionFailed" | "cancel" | "settled";
+export function nextQaVideoPhase(phase: QaVideoPhase, event: QaVideoEvent): QaVideoPhase {
+  if (phase === "idle" && event === "start") return "starting";
+  if (phase === "starting" && event === "started") return "playing";
+  if (phase === "starting" && event === "startFailed") return "idle";
+  if (phase === "playing" && event === "ended") return "completing";
+  if (phase === "completionFailed" && event === "retryCompletion") return "completing";
+  if (phase === "completing" && event === "completionFailed") return "completionFailed";
+  if ((phase === "playing" || phase === "completionFailed") && event === "cancel") return "cancelling";
+  if ((phase === "completing" || phase === "cancelling") && event === "settled") return "idle";
+  return phase;
+}
+
+export function qaSpinReadyCounts(server: QaSpinStatus | null, dailyEligible: boolean, regularVideoSpins: number, usePrivateQa: boolean) {
+  // Unknown QA state is unavailable, never invented as a full quota or fake
+  // balance. The backend is the only source for view counts and entitlements.
+  const known = usePrivateQa && server?.testOnly === true;
+  const qaRemaining = known ? Math.max(0, Math.min(10, server.sampleViewsRemaining)) : null;
+  const qaSpins = known ? Math.max(0, server.availableTestSpins) : 0;
+  const regularSpins = Number(dailyEligible) + Math.max(0, regularVideoSpins);
+  return { qaRemaining, qaCompleted: qaRemaining === null ? null : 10 - qaRemaining, qaSpins, regularSpins, totalReady: regularSpins + qaSpins };
+}

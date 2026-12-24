@@ -4,7 +4,7 @@ import type { Request, Response } from "express";
 import { CurrentUser, type UserClaims } from "./current-user.decorator.js";
 import { data } from "./http.js";
 import { UserAuthGuard } from "./user-auth.guard.js";
-import { CancelSpinAdDto, ClaimSpinDto, QaSpinCartDto, QaSpinClaimDto, SpinHistoryQueryDto, StartSpinAdDto } from "./spin.dto.js";
+import { CancelSpinAdDto, ClaimSpinDto, StartQaVideoDto, QaSpinClaimDto, SpinHistoryQueryDto, StartSpinAdDto } from "./spin.dto.js";
 import { SpinService } from "./spin.service.js";
 import { hasQaAdPlayback, verifyAdMobCallback } from "./spin-admob-ssv.js";
 import { SpinQaVideoService } from "./spin-qa-video.service.js";
@@ -59,7 +59,7 @@ export class SpinController {
   @UseGuards(UserAuthGuard)
   @HttpCode(HttpStatus.OK)
   @Header("Cache-Control", "private, no-store")
-  async qaVideoStart(@CurrentUser() user: UserClaims) { return data(await this.spin.startQaVideo(user.sub)); }
+  async qaVideoStart(@CurrentUser() user: UserClaims, @Body() body: StartQaVideoDto) { return data(await this.spin.startQaVideo(user.sub, body?.idempotencyKey)); }
 
   @Post("qa/video/complete")
   @UseGuards(UserAuthGuard)
@@ -97,12 +97,6 @@ export class SpinController {
     if (asset.isPartial) response.setHeader("Content-Range", `bytes ${asset.range.start}-${asset.range.end}/${QA_SPIN_VIDEO_BYTES}`);
     response.end(asset.bytes);
   }
-
-  @Post("qa/cart")
-  @UseGuards(UserAuthGuard)
-  @HttpCode(HttpStatus.OK)
-  @Header("Cache-Control", "private, no-store")
-  async qaCart(@CurrentUser() user: UserClaims,@Body() body: QaSpinCartDto) { return data(await this.spin.qaCart(user.sub,body.packageId,body.idempotencyKey)); }
 
   @Post("qa/claim")
   @UseGuards(UserAuthGuard)

@@ -538,17 +538,10 @@ export interface SpinRewardedAdAttempt {
   expiresAt: string;
 }
 /** Spin balance is local, non-purchasable demo UCoins with no cash value. */
-export interface QaSpinPackage {
-  id: string;
-  spins: number;
-  simulatedPriceCents: number;
-  currency: "USD";
-}
 export interface QaSpinStatus {
   testOnly: true;
   availableTestSpins: number;
   sampleViewsRemaining: number;
-  packages: QaSpinPackage[];
   result?: { id: string; segment: "A" | "B" | "C" | "D" };
 }
 export interface SpinStatus {
@@ -853,7 +846,6 @@ export const API_ROUTES = {
   spinClaim: `${API_BASE_PATH}/spin/claim`,
   spinQa: `${API_BASE_PATH}/spin/qa`,
   spinQaAd: `${API_BASE_PATH}/spin/qa/ad-complete`,
-  spinQaCart: `${API_BASE_PATH}/spin/qa/cart`,
   spinQaClaim: `${API_BASE_PATH}/spin/qa/claim`,
   spinQaVideo: `${API_BASE_PATH}/spin/qa/video`,
   spinQaVideoMetadata: `${API_BASE_PATH}/spin/qa/video/metadata`,

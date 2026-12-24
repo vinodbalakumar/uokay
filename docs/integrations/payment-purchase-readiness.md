@@ -8,7 +8,7 @@ Owner direction for an India pilot, including the first-ten recharge promotion, 
 
 - The wallet is an authenticated, persisted **demo ledger** (`DEMO_UCOINS`). Its balance is calculated from ledger entries; it is not a payment wallet, cash balance, redeemable credit, or proof of purchase.
 - The ordinary wallet has no purchase adapter. Its optional `qa-purchase` route is a private QA simulation: development-only feature flag, exact enrolled QA account, accepted terms/privacy, server-owned sample package catalog, row lock, idempotency replay/conflict checks, and a three-per-24-hour limit. It writes a `QA_TEST_COIN_PURCHASE` demo ledger entry and returns non-purchasable/non-redeemable flags. Prices are illustrative test metadata only.
-- Spin's separate QA cart is also a simulation. Its server-owned test packages create only account-scoped `qa_spin_operations` test entitlements; they do not write the UCoin ledger or ordinary SpinClaim. The UPI-style UI does not create a QR, initiate UPI, contact a merchant, or charge a user. It has row locking, replay/conflict handling, a three-per-24-hour limit, and strict development/QA gating.
+- Retired Spin test-cart history remains in the QA ledger for audit; spin purchase UI/API/DTO/contracts have been removed. Only earned/free spin entitlements remain usable. Existing UCoins purchase paths are separate and unchanged; no real spin sale or payout is enabled.
 - Spin extra test animations and QA coin packages are different flows. Neither enables paid spins, chance-based paid rewards, cash-out, transfer, or payout. Keep the ordinary demo ledger and QA test entitlements separate.
 
 ## Provider and store blockers

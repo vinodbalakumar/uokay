@@ -600,17 +600,14 @@ export async function getQaSpinVideoSource(session: AuthSession): Promise<QaSpin
 export function completeQaSpinAd(session: AuthSession, attemptId: string) {
   return request<QaSpinStatus>(API_ROUTES.spinQaAd, {method:"POST",body:JSON.stringify({attemptId})},accessToken(session));
 }
-export function startQaSpinVideo(session: AuthSession) {
-  return request<QaSpinVideoAttempt>(API_ROUTES.spinQaVideoStart, { method: "POST", body: "{}" }, accessToken(session));
+export function startQaSpinVideo(session: AuthSession, idempotencyKey: string) {
+  return request<QaSpinVideoAttempt>(API_ROUTES.spinQaVideoStart, { method: "POST", body: JSON.stringify({ idempotencyKey }) }, accessToken(session));
 }
 export function completeQaSpinVideo(session: AuthSession, attemptId: string) {
   return request<QaSpinStatus>(API_ROUTES.spinQaVideoComplete, { method: "POST", body: JSON.stringify({ attemptId }) }, accessToken(session));
 }
 export function cancelQaSpinVideo(session: AuthSession, attemptId: string) {
   return request<{ cancelled: boolean }>(API_ROUTES.spinQaVideoCancel, { method: "POST", body: JSON.stringify({ attemptId }) }, accessToken(session));
-}
-export function checkoutQaSpinCart(session: AuthSession, packageId: string, idempotencyKey: string) {
-  return request<QaSpinStatus>(API_ROUTES.spinQaCart, {method:"POST",body:JSON.stringify({packageId,idempotencyKey,paymentMethod:"UPI_TEST"})},accessToken(session));
 }
 export function claimQaTestSpin(session: AuthSession, idempotencyKey: string) {
   return request<QaSpinStatus>(API_ROUTES.spinQaClaim, {method:"POST",body:JSON.stringify({idempotencyKey})},accessToken(session));
