@@ -13,3 +13,13 @@ The dynamic app config fails closed on a missing or mismatched file, project, pa
 The backend still requires a dedicated QA-only service identity authorized to send FCM messages, its separately protected RSA credential, and a stable 32-byte base64 token-encryption key. Never copy a server credential to mobile, source control, chat, or public files. Real sends remain disabled until backend configuration, device registration, opt-in consent, and a controlled delivery test are explicitly authorized. Current registration/outbox only supports opted-in favourite alerts; incoming call lifecycle work remains distinct.
 
 References: [Expo FCM client configuration](https://docs.expo.dev/push-notifications/fcm-credentials/), [Firebase HTTP v1 authorization](https://firebase.google.com/docs/cloud-messaging/auth-server).
+
+## Server credential preflight (after owner approval)
+
+Create a dedicated QA service account `uokay-qa-fcm-sender` with only the Firebase Cloud Messaging API Admin role on the QA project; do not generate a key for the broad default Firebase Admin SDK service identity. Keep the JSON and a separately generated stable random token-encryption key in the existing restricted local QA secrets folder. On the approved local machine, verify the file identities without printing keys, modifying configuration or contacting Google:
+
+```powershell
+node scripts/qa/check-fcm-qa-credentials.mjs <protected-service-account-json-file> <protected-token-encryption-key-file>
+```
+
+This offline preflight confirms expected identity, key format and encryption key length. It does not confirm IAM authority or remote delivery. A separate explicitly approved private QA deployment and consented test-device token registration are still needed. Keep the sender disabled in production, do not reuse QA key material across projects, and revoke the service account key when QA ends.
