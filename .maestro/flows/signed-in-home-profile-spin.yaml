@@ -1,8 +1,11 @@
 appId: com.uokay.app
 ---
-- launchApp:
-    appId: com.uokay.app
-    clearState: false
+# App must already be foregrounded on the exact released QA device using adb/simctl.
+# Keep Maestro launch commands out: launchApp can implicitly change OS permissions.
+- assertNotVisible:
+    id: permission-primer-screen
+- tapOn:
+    id: tab-home
 - assertVisible:
     id: home-screen
 - assertVisible:
@@ -12,8 +15,10 @@ appId: com.uokay.app
     id: home-profile-navigation
 - assertVisible:
     id: profile-screen
-- assertVisible:
-    id: profile-location-settings
+- scrollUntilVisible:
+    element:
+      id: profile-location-settings
+    direction: DOWN
 - tapOn:
     id: profile-location-settings
 - assertVisible:
@@ -24,8 +29,10 @@ appId: com.uokay.app
     id: profile-location-detect
 - assertVisible:
     id: profile-location-sharing
-- assertVisible:
-    id: profile-location-manual-entry
+- scrollUntilVisible:
+    element:
+      id: profile-location-manual-entry
+    direction: DOWN
 - tapOn:
     id: profile-settings-back-navigation
 - assertVisible:
@@ -57,5 +64,19 @@ appId: com.uokay.app
 - tapOn:
     id: home-random-call
 - assertVisible: "Select call type"
-- assertVisible: "Join Audio Call"
-- assertVisible: "Join Video Call"
+- assertVisible:
+    id: random-call-sheet
+- scrollUntilVisible:
+    element:
+      id: random-call-audio
+    direction: DOWN
+- scrollUntilVisible:
+    element:
+      id: random-call-video
+    direction: DOWN
+- assertVisible:
+    id: random-call-cancel
+- tapOn:
+    id: random-call-cancel
+- assertNotVisible:
+    id: random-call-sheet

@@ -7,11 +7,11 @@ const runner = readFileSync(new URL("../../../tools/mobile-ux-qa/run-android-nav
 const guide = readFileSync(new URL("../../../docs/mobile-performance-ux-qa.md", import.meta.url), "utf8");
 
 test("performance smoke preserves the signed-in session and exercises real navigation destinations", () => {
-  assert.match(flow, /clearState: false/);
+  assert.doesNotMatch(flow, /^\s*-\s*(?:launchApp|setPermissions):/m);
   for (const id of ["tab-home", "home-screen", "tab-discover", "connect-people-heading", "tab-friends", "uokay-community-screen", "nearby-filters-toggle", "nearby-filters-panel", "tab-history", "history-tab-recents", "history-tab-favourites"]) {
     assert.ok(flow.includes(id), `${id} is covered by the user-path flow`);
   }
-  assert.doesNotMatch(flow, /clearState:\s*true|pm clear|logout|sign out|claim spin|Join Audio Call|Join Video Call|permission/i);
+  assert.doesNotMatch(flow, /clearState:\s*true|pm clear|logout|sign out|claim spin|Join Audio Call|Join Video Call/i);
 });
 
 test("Android measurement runner is opt-in, device-specific, and only samples app/process performance", () => {
@@ -21,6 +21,7 @@ test("Android measurement runner is opt-in, device-specific, and only samples ap
   assert.match(runner, /dumpsys gfxinfo \$PackageName framestats/);
   assert.match(runner, /versionCode/);
   assert.match(runner, /Maestro --device/);
+  assert.match(runner, /Could not validate permission-safe flow/);
   assert.doesNotMatch(runner, /pm clear|force-stop|install-multiple|uninstall|clearState\s*:\s*true/);
 });
 

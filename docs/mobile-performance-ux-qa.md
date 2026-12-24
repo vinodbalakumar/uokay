@@ -5,7 +5,8 @@ This is a repeatable local QA plan for the signed-in UOkay user path. The number
 ## Safety and scope
 
 - Run only after the device owner releases the exact test device for QA. The Windows runner requires the device serial and `-DeviceReleasedForQA`.
-- Use an existing authorized QA session for navigation only. Flows preserve app state (`clearState: false`) and visit Home, Connect, UOkay/Nearby, and Recents/Favourites. They do not submit forms, clear data, sign out, accept permissions, start calls, claim spins, unlock Moments, or mutate account data.
+- Use an existing authorized QA session for navigation only. Prelaunch the app on the exact authorized device, then run flows without `launchApp`, `clearState`, or permission commands. They visit Home, Connect, UOkay/Nearby, and Recents/Favourites. They do not submit forms, clear data, sign out, accept permissions, start calls, claim spins, unlock Moments, or mutate account data.
+- **Permission safety:** Maestro 2.14.0 `launchApp` was observed implicitly granting app OS permissions even with `clearState: false`. Never use it for these flows. Use already-open Home (or owner-approved `adb`/`simctl` launch without permission changes). Verify actual app OS permission state before and after tests; the primer’s “Optional” labels alone do not prove OS permission state.
 - The current iOS optional permission primer can cover Home on the signed-in QA session. The flow deliberately does not dismiss it or grant permissions. The owner must decide how that existing session should pass the primer before running the flow. Do not reuse the signed-in session for first-run testing; use an isolated disposable simulator/account.
 - The runner records app process PSS and Maestro scenario wall time. Its wall time includes accessibility automation and network waits; it is not a screen-transition timing measurement. Use native frame tools for jank. Never interpret source tests or this checklist as device measurements.
 - Keep reports under the OS temp directory. Do not add artifacts to the mobile app bundle or use paid cloud testing.
@@ -23,7 +24,7 @@ Establish an idle, warmed baseline from three samples taken about two seconds ap
 | Android idle memory | Provisional PSS ceiling 400 MiB after warm-up; revise after recording a stable baseline on the target device |
 | Navigation memory growth | Final median no more than 10% or 40 MiB above warm baseline, whichever is larger; no monotonic growth across the last five cycles |
 | Startup | On a disposable fixture only: cold-start p95 ≤ 3 s and warm-start p95 ≤ 1.5 s to the first interactive Home view, excluding authentication/network readiness |
-| Clickability and accessibility | Every visible primary action works on a center tap; same-role controls have at least 44 dp/pt actual hit bounds; no clipped labels at default and large text |
+| Clickability and accessibility | Every visible primary action works on a center tap; same-role controls have at least 48 dp/pt actual hit bounds; no clipped labels at default and large text |
 
 Treat these as targets until repeated device measurements establish realistic per-device baselines. Compare the same device, OS build, refresh rate, app artifact, account fixture, and network. Avoid treating PSS/RSS as directly comparable across Android and iOS.
 
@@ -40,7 +41,7 @@ These checks validate source behavior and types. They do not measure rendering, 
 
 ## Android device run
 
-After confirming the installed package belongs to the release noted in the run record, use the explicit idle QA serial. The script refuses to run without the release switch and does not run `pm clear`, `force-stop`, or a permission command.
+After confirming the installed package belongs to the release noted in the run record, use the explicit idle QA serial. The script refuses to run without the release switch or an already running app and rejects Maestro launch/permission commands. It does not run `pm clear`, `force-stop`, or a permission command.
 
 ```powershell
 adb devices -l
@@ -63,6 +64,8 @@ Use the owner-selected Xcode path and exact booted simulator UDID. Check the ins
 export DEVELOPER_DIR="$HOME/Applications/Xcode.app/Contents/Developer"
 xcrun simctl list devices booted
 xcrun simctl get_app_container <UDID> com.uokay.app app
+# If approved and not already foregrounded, launch directly without changing permissions:
+xcrun simctl launch <UDID> com.uokay.app
 maestro --device <UDID> test .maestro/flows/performance-navigation-smoke.yaml
 ```
 
