@@ -70,13 +70,15 @@ export class CallsService {
   }
 
   async startMatch(userId: string, preferences: MatchPreferences): Promise<CallSession> {
-    let endedRooms: CallMediaRoom[] = [];
-    const result = await this.prisma.$transaction(async (tx) => {
+    // Finish global stale-call writes before acquiring participant rows. Mixing
+    // those locks in the opposite order from direct calls can deadlock.
+    const endedRooms = await this.prisma.$transaction(tx => expireStaleCallSessions(tx, new Date()));
+    await closeLiveKitCallRooms(endedRooms);
+    return this.prisma.$transaction(async (tx) => {
       const excluded = new Set([userId]);
       const now = new Date();
       const availableSince = new Date(now.getTime() - PRESENCE_TTL_MS);
       const activeCallStatuses = [CallStatus.QUEUED, CallStatus.RINGING, CallStatus.ACTIVE];
-      endedRooms = await expireStaleCallSessions(tx, now);
 
       await lockMatchmakingUsers(tx, [userId]);
       if (!await isActiveUser(tx, userId)) {
@@ -117,7 +119,12 @@ export class CallsService {
           orderBy: [{ lastSeenAt: "desc" }, { createdAt: "asc" }],
         });
 
-        await lockMatchmakingUsers(tx, candidate ? [userId, candidate.id] : [userId]);
+        // The request already holds its caller row. Never wait for another
+        // caller that may simultaneously be trying to match ours.
+        if (candidate && !await tryLockMatchmakingCandidate(tx, candidate.id)) {
+          excluded.add(candidate.id);
+          continue;
+        }
         if (!await isActiveUser(tx, userId)) {
           throw new ForbiddenException({ code: "CALL_NOT_STARTABLE", message: "This account cannot start a call." });
         }
@@ -173,8 +180,6 @@ export class CallsService {
         return this.toWire(call, call.receiver);
       }
     });
-    await closeLiveKitCallRooms(endedRooms);
-    return result;
   }
 
   private async matchQueuedRequest(
@@ -221,7 +226,7 @@ export class CallsService {
       if (queuedUserId === userId || !matchesRequestedProfile(queued.initiator, preferences)) continue;
       if (!isDiscoveryPreferenceCompatible(matcher, queued.initiator)) continue;
 
-      await lockMatchmakingUsers(tx, [userId, queuedUserId]);
+      if (!await tryLockMatchmakingCandidate(tx, queuedUserId)) continue;
       const freshMatcherAvailability = await tx.user.findFirst({
         where: {
           id: userId,
@@ -448,7 +453,9 @@ export class CallsService {
         status: { in: ENGAGED_CALL_STATUSES },
         OR: [{ initiatorId: userId }, { receiverId: userId }],
       },
-      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      // The persisted enum orders QUEUED < RINGING < ACTIVE. Recover an active call
+      // before any anomalous newer ring, then use chronological order within a state.
+      orderBy: [{ status: "desc" }, { createdAt: "desc" }, { id: "desc" }],
       include: { initiator: true, receiver: true },
     });
     if (!call) return null;
@@ -531,6 +538,11 @@ export class CallsService {
       });
       if (blocked) {
         throw new ForbiddenException({ code: "CALL_NOT_ACCEPTABLE", message: "This call cannot be accepted by this account." });
+      }
+      // Recheck both reservations under the same participant locks; a legacy or
+      // concurrent conflicting session must never turn this ring into a second call.
+      if (await hasEngagedCallExcept(tx, userId, callId) || await hasEngagedCallExcept(tx, call.initiatorId, callId)) {
+        throw new ConflictException({ code: "CALL_ALREADY_ENGAGED", message: "A participant already has another call. End that call before accepting another." });
       }
       const changed = await tx.callSession.updateMany({
         where: { id: callId, receiverId: userId, status: "RINGING" },
@@ -767,6 +779,13 @@ async function lockMatchmakingUsers(tx: Prisma.TransactionClient, userIds: strin
     ORDER BY "id"
     FOR UPDATE
   `);
+}
+
+async function tryLockMatchmakingCandidate(tx: Prisma.TransactionClient, userId: string): Promise<boolean> {
+  const rows = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
+    SELECT "id" FROM "users" WHERE "id" = ${userId}::uuid FOR UPDATE SKIP LOCKED
+  `);
+  return rows.some(row => row.id === userId);
 }
 
 async function isActiveUser(tx: Prisma.TransactionClient, userId: string): Promise<boolean> {

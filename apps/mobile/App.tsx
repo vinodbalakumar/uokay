@@ -71,7 +71,7 @@ import { CallRecordingStatusNotice } from "./src/CallRecordingConsentControl";
 import { callHangupAction, stopMediaBeforeCallSignal } from "./src/call-hangup";
 import { DEFAULT_LANGUAGE_PREFERENCES, UI_LANGUAGE_OPTIONS, CONVERSATION_LANGUAGE_OPTIONS, getSettingsCopy, mergeConversationLanguage, type LanguagePreferences, type UiLanguage } from "./src/language-preferences";
 import { loadLanguagePreferences, saveLanguagePreferences } from "./src/language-preference-storage";
-import { acceptCall, acceptFriendRequest, ApiRequestError, blockUser, cancelCall, claimSpinReward, clearSession, confirmSessionSwitch, consumeSessionReplacedNotice, createConversation, createFriendRequest, createLiveRoom, disconnectPresence, endCall, endLiveRoom, getBlockedAccounts, getCall, getCallHistory, getCurrentCall, getConversationMessages, getConversations, getCreatorApplication, getCreatorDiscovery, getDemoWallet, getFriends, getLiveRoom, getLiveRooms, getNotifications, getOnboardingStatus, getRandomConnectPricing, getRecommended, getSpinHistory, getSpinStatus, joinLiveRoom, joinLiveRoomWithConsent, leaveLiveRoom, markAllNotificationsRead as markAllNotificationsReadApi, markNotificationRead, promoteLiveRoomSpeaker, refreshPresence, revalidateSession, removeFriendRequest, requestOtp, restoreSession, sendConversationMessage, startDirectCall, startMatch, submitReport, subscribeSessionInvalidated, unblockUser, updateProfile, verifyOtp } from "./src/services/api";
+import { acceptCall, acceptFriendRequest, ApiRequestError, blockUser, cancelCall, claimSpinReward, clearSession, confirmSessionSwitch, consumeSessionReplacedNotice, createConversation, createFriendRequest, createLiveRoom, disconnectPresence, endCall, endLiveRoom, getBlockedAccounts, getCall, getCurrentCall, getConversationMessages, getConversations, getCreatorApplication, getCreatorDiscovery, getDemoWallet, getFriends, getLiveRoom, getLiveRooms, getNotifications, getOnboardingStatus, getRandomConnectPricing, getRecommended, getSpinHistory, getSpinStatus, joinLiveRoom, joinLiveRoomWithConsent, leaveLiveRoom, markAllNotificationsRead as markAllNotificationsReadApi, markNotificationRead, promoteLiveRoomSpeaker, refreshPresence, revalidateSession, removeFriendRequest, requestOtp, restoreSession, sendConversationMessage, startDirectCall, startMatch, submitReport, subscribeSessionInvalidated, unblockUser, updateProfile, verifyOtp } from "./src/services/api";
 import { colors, radius, roomCategorySurfaces, sizes } from "./src/theme";
 import { needsProfileOnboarding } from "./src/onboarding";
 import { scheduleSplashCompletion } from "./src/splash-layout";
@@ -1138,21 +1138,17 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
       if (!mounted || inFlight || callStartingRef.current) return;
       inFlight = true;
       try {
-        const items = await getCallHistory(session);
-        if (!mounted || callStartingRef.current) return;
-        const currentCall = callRef.current;
-        if (currentCall && ["QUEUED", "RINGING", "ACTIVE"].includes(currentCall.status)) return;
-        const ringing = items.find((item) => item.direction === "INCOMING" && item.status === "RINGING");
-        if (!ringing) return;
-        const incoming = await getCall(session, ringing.id);
-        if (!mounted || callStartingRef.current) return;
+        // History can contain a newer stale ring while an active call is being
+        // recovered. Only the server-authoritative current reservation may ring.
+        const current = await getCurrentCall(session);
+        if (!mounted || callStartingRef.current || sessionRef.current?.user.id !== session.user.id) return;
         const latestCall = callRef.current;
         if (latestCall && ["QUEUED", "RINGING", "ACTIVE"].includes(latestCall.status)) return;
-        if (incoming.status !== "RINGING") return;
-        callRef.current = incoming;
-        setCallDirection("INCOMING");
-        setCall(incoming);
-        setScreen("call");
+        if (!current || !["QUEUED", "RINGING", "ACTIVE"].includes(current.status) || userEndedCallIdRef.current === current.id) return;
+        callRef.current = current;
+        setCallDirection(current.direction ?? "OUTGOING");
+        setCall(current);
+        if (current.direction === "INCOMING" && current.status === "RINGING") setScreen("call");
       } catch {
         // Incoming-call polling is best-effort; the signed-in screen stays usable offline.
       } finally {

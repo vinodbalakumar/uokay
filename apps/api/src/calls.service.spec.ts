@@ -119,6 +119,7 @@ describe("CallsService state transitions", () => {
     });
     expect(findFirst).toHaveBeenCalledWith(expect.objectContaining({
       where: { status: { in: ["QUEUED", "RINGING", "ACTIVE"] }, OR: [{ initiatorId: viewerId }, { receiverId: viewerId }] },
+      orderBy: [{ status: "desc" }, { createdAt: "desc" }, { id: "desc" }],
     }));
   });
 
@@ -214,7 +215,7 @@ describe("CallsService state transitions", () => {
     const findFirst = jest.fn<() => Promise<{ blockerId: string } | null>>().mockResolvedValue(null);
     const tx = {
       $queryRaw: async () => [],
-      callSession: { findUnique, updateMany },
+      callSession: { findUnique, updateMany, findFirst: async () => null },
       userBlock: { findFirst },
       user: { findFirst: async () => ({ id: viewerId }) },
     };
@@ -291,7 +292,7 @@ describe("CallsService state transitions", () => {
 });
 
 describe("CallsService Matrimony introduction calls", () => {
-  function serviceFor(options: { accepted?: boolean; consentingProfiles?: boolean; engaged?: boolean; videoEnabled?: boolean; initiatorAudioEnabled?: boolean; blocked?: boolean; underage?: boolean; callerUnderageAtCall?: boolean; targetUnderageAtCall?: boolean } = {}) {
+  function serviceFor(options: { accepted?: boolean; consentingProfiles?: boolean; engaged?: boolean; receiverEngaged?: boolean; videoEnabled?: boolean; initiatorAudioEnabled?: boolean; blocked?: boolean; underage?: boolean; callerUnderageAtCall?: boolean; targetUnderageAtCall?: boolean } = {}) {
     let createInput: unknown;
     let participantQuery: unknown;
     const availabilityQueries: unknown[] = [];
@@ -326,7 +327,7 @@ describe("CallsService Matrimony introduction calls", () => {
       userBlock: { findFirst: async () => options.blocked ? { id: "block-id" } : null },
       callSession: {
         updateMany: async () => ({ count: 0 }),
-        findFirst: async () => options.engaged ? { id: "existing-call" } : null,
+        findFirst: async (args: { where: { OR: Array<{ initiatorId?: string; receiverId?: string }> } }) => options.engaged || (options.receiverEngaged && args.where.OR.some(party => party.initiatorId === otherId || party.receiverId === otherId)) ? { id: "existing-call" } : null,
         create: async (input: unknown) => {
           createInput = input;
           return { id: "new-call", mode: "AUDIO", status: "RINGING", provider: "LOCAL_SIMULATION", startedAt: null, endedAt: null, receiver: participant };
@@ -386,6 +387,11 @@ describe("CallsService Matrimony introduction calls", () => {
     await expect(underageTarget.service.startDirectCall(viewerId, otherId, "AUDIO")).rejects.toMatchObject({ response: { code: "PARTICIPANT_UNAVAILABLE" } });
   });
 
+  it("rejects a new incoming direct call to an already engaged recipient without creating a record", async () => {
+    const fixture = serviceFor({ receiverEngaged: true });
+    await expect(fixture.service.startDirectCall(viewerId, otherId, "AUDIO")).rejects.toMatchObject({ response: { code: "PARTICIPANT_UNAVAILABLE" } });
+    expect(fixture.created()).toBeUndefined();
+  });
   it("keeps mode preferences and existing-call validation enforced", async () => {
     const videoDisabled = serviceFor({ videoEnabled: false });
     await expect(videoDisabled.service.startMatrimonyIntroductionCall(viewerId, "interest-id", "VIDEO")).rejects.toMatchObject({ response: { code: "PARTICIPANT_UNAVAILABLE" } });
@@ -449,7 +455,7 @@ describe("CallsService matchmaking exclusivity", () => {
     const receivedCallFilters: unknown[] = [];
     const candidateRevalidationFilters: unknown[] = [];
     const tx = {
-      $queryRaw: async () => [],
+      $queryRaw: async (query: { sql?: string }) => query.sql?.includes("SKIP LOCKED") ? [{ id: otherId }] : [],
       userBlock: { findMany: async () => [], findFirst: async () => null },
       user: {
         findUnique: async () => ({ gender: "MALE", discoveryPreference: "WOMEN" }),
@@ -517,7 +523,7 @@ describe("CallsService matchmaking exclusivity", () => {
     const participantReservationQueries: unknown[] = [];
     let queuedFetches = 0;
     const tx = {
-      $queryRaw: async (query: unknown) => { lockRequests.push(query); return []; },
+      $queryRaw: async (query: { sql?: string }) => { lockRequests.push(query); return query.sql?.includes("SKIP LOCKED") ? [{ id: otherId }] : []; },
       userBlock: {
         findMany: async () => [],
         findFirst: async () => null,
@@ -573,5 +579,43 @@ describe("random call media filters", () => {
   it("keeps audio and video eligibility tied to the selected mode", () => {
     expect(callModeAvailability("AUDIO")).toEqual({ audioCallsEnabled: true });
     expect(callModeAvailability("VIDEO")).toEqual({ videoCallsEnabled: true });
+  });
+});
+
+describe("No second call while engaged", () => {
+  it.each([viewerId, otherId])("rejects accepting a different call while either party is engaged", async (busyUserId) => {
+    const ringing = call(otherId, viewerId, "RINGING");
+    const updateMany = jest.fn<() => Promise<{ count: number }>>();
+    const findFirst = jest.fn(async (args: { where: { id: { not: string }; OR: Array<{ initiatorId?: string; receiverId?: string }>; status: { in: string[] } } }) => {
+      expect(args.where.id.not).toBe(ringing.id);
+      expect(args.where.status.in).toEqual(["QUEUED", "RINGING", "ACTIVE"]);
+      return args.where.OR.some(party => party.initiatorId === busyUserId || party.receiverId === busyUserId) ? { id: "other-active-call" } : null;
+    });
+    const tx = { $queryRaw: async () => [], callSession: { findUnique: async () => ringing, findFirst, updateMany }, userBlock: { findFirst: async () => null }, user: { findFirst: async () => ({ id: viewerId }) } };
+    const svc = new CallsService({ $transaction: async <T>(operation: (t: typeof tx) => Promise<T>) => operation(tx) } as unknown as PrismaService);
+    await expect(svc.accept(viewerId, ringing.id)).rejects.toMatchObject({ response: { code: "CALL_ALREADY_ENGAGED" } });
+    expect(updateMany).not.toHaveBeenCalled();
+  });
+
+  it("skips a candidate whose row another matcher holds instead of waiting and creating a duplicate call", async () => {
+    const candidate = user(otherId, "Race candidate");
+    const queued = { ...call(viewerId, otherId, "QUEUED"), receiverId: null, receiver: null };
+    const locks: string[] = [];
+    let selected = false;
+    const create = jest.fn(async () => queued);
+    const tx = {
+      $queryRaw: async (query: { sql?: string }) => { locks.push(query.sql ?? ""); return []; },
+      callSession: { updateMany: async () => ({ count: 0 }), findFirst: async () => null, findMany: async () => [], create },
+      userBlock: { findMany: async () => [] },
+      user: { findUnique: async () => ({ gender: "MALE", discoveryPreference: "EVERYONE" }), findFirst: async (input: { where: { id: string | object } }) => {
+        if (input.where.id === viewerId) return { id: viewerId };
+        if (typeof input.where.id === "object" && !selected) { selected = true; return candidate; }
+        return null;
+      } },
+    };
+    const svc = new CallsService({ $transaction: async <T>(operation: (t: typeof tx) => Promise<T>) => operation(tx) } as unknown as PrismaService);
+    await expect(svc.startMatch(viewerId, { mode: "AUDIO", languages: [], interests: [] })).resolves.toMatchObject({ status: "QUEUED", participant: null });
+    expect(locks.some(sql => sql.includes("FOR UPDATE SKIP LOCKED"))).toBe(true);
+    expect(create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ receiverId: null, status: "QUEUED" }) }));
   });
 });
