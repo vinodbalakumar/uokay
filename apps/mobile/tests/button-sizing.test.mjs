@@ -6,6 +6,7 @@ import { connectColumnCount } from "../src/connect-profile-state.ts";
 import { getSpinLayoutMetrics } from "../src/spin-layout.ts";
 
 const app = readFileSync(new URL("../App.tsx", import.meta.url), "utf8");
+const chooser = readFileSync(new URL("../src/RandomCallTypeSheet.tsx", import.meta.url), "utf8");
 const connect = readFileSync(new URL("../src/ConnectScreen.tsx", import.meta.url), "utf8");
 const spin = readFileSync(new URL("../src/SpinTopBar.tsx", import.meta.url), "utf8");
 const wallet = readFileSync(new URL("../src/WalletAndGifts.tsx", import.meta.url), "utf8");
@@ -25,8 +26,11 @@ test("same-role call and primary controls share theme sizes across representativ
   assert.match(spin, /width: sizes\.touchTarget, height: sizes\.touchTarget/);
   assert.match(flow, /id: spin-primary-action/);
   assert.match(flow, /id: home-random-call/);
-  assert.match(flow, /Join Audio Call/);
-  assert.match(flow, /Join Video Call/);
+  assert.match(chooser, /callAction: \{[^\n]*minHeight: sizes\.touchTarget/);
+  assert.match(chooser, /secondaryAction: \{[^\n]*minHeight: sizes\.touchTarget/);
+  assert.match(flow, /id: random-call-audio/);
+  assert.match(flow, /id: random-call-video/);
+  assert.match(flow, /id: random-call-cancel/);
 });
 
 test("responsive layout contracts cover phones, tablets, and large text without fixed button heights", () => {

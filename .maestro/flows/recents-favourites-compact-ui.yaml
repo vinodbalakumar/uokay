@@ -1,8 +1,9 @@
 appId: com.uokay.app
 ---
-- launchApp:
-    appId: com.uokay.app
-    clearState: false
+# App must already be foregrounded on the exact released QA device using adb/simctl.
+# Keep Maestro launch commands out: launchApp can implicitly change OS permissions.
+- assertNotVisible:
+    id: permission-primer-screen
 - tapOn:
     id: tab-discover
 - assertVisible:

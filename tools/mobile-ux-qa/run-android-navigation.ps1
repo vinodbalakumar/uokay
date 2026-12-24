@@ -15,6 +15,7 @@ $Maestro = (Get-Command maestro -ErrorAction Stop).Source
 $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
 $Flow = Join-Path $RepoRoot ".maestro\flows\performance-navigation-smoke.yaml"
 if (-not (Test-Path -LiteralPath $Flow -PathType Leaf)) { throw "Missing navigation flow: $Flow" }
+if ((Get-Content -LiteralPath $Flow -Raw) -match "(?m)^\s*-\s*(launchApp|setPermissions):") { throw "Could not validate permission-safe flow. Prelaunch manually; do not use Maestro launchApp or setPermissions." }
 
 $DeviceRows = @(& $Adb devices -l)
 if ($LASTEXITCODE -ne 0) { throw "adb devices failed." }

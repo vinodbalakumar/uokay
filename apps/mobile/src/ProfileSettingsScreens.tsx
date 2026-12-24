@@ -5,7 +5,7 @@ import type { AuthSession, AuthenticatedUserProfile, DiscoveryPreference, UserGe
 import { LocalizedPressable as LocalPressable, LocalizedText as Text, LocalizedTextInput } from "./localization";
 import { getInterestCatalogue, getLanguageCatalogue, getV2Profile, updateProfile, updateV2Interests, updateV2Languages, updateV2Preferences, type InterestCatalogueCategory, type LanguageCatalogueEntry } from "./services/api";
 import { formatPrivateDetectedLocation, refreshSavedLocation, resolveInterestSelection, resolveLanguageSelection, toggleSelectedId } from "./profile-settings";
-import { colors, spacing, typography } from "./theme";
+import { colors, sizes, spacing, typography } from "./theme";
 import { refreshForegroundApproximateLocation } from "./device-location";
 import { CallRecordingConsentControl } from "./CallRecordingConsentControl";
 
@@ -317,7 +317,12 @@ function CheckRow({ title, detail, selected, onPress }: { title: string; detail:
 }
 
 function PreferenceSwitch({ title, detail, icon, color, value, onChange, testID }: { title: string; detail: string; icon: keyof typeof Ionicons.glyphMap; color: string; value: boolean; onChange: (next: boolean) => void; testID?: string }) {
-  return <View style={styles.preference}><Ionicons name={icon} size={22} color={color} /><View style={{ flex: 1 }}><Text style={styles.rowTitle}>{title}</Text><Text style={styles.rowSubtitle}>{detail}</Text></View><Switch testID={testID} accessibilityLabel={title} value={value} onValueChange={onChange} trackColor={{ false: colors.inputBorder, true: colors.primary }} thumbColor={colors.white} /></View>;
+  return <LocalPressable testID={testID} accessibilityRole="switch" accessibilityLabel={title} accessibilityHint={detail} accessibilityState={{ checked: value }} onPress={() => onChange(!value)} style={styles.preference}>
+    <Ionicons name={icon} size={22} color={color} />
+    <View style={{ flex: 1 }}><Text style={styles.rowTitle}>{title}</Text><Text style={styles.rowSubtitle}>{detail}</Text></View>
+    {/* Preserve the native switch appearance but expose one accessible, full-row target. */}
+    <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants"><Switch accessible={false} value={value} trackColor={{ false: colors.inputBorder, true: colors.primary }} thumbColor={colors.white} /></View>
+  </LocalPressable>;
 }
 
 function InlineMessage({ text, retry }: { text: string; retry: () => void }) {
@@ -340,14 +345,14 @@ const styles = StyleSheet.create({
   rowSubtitle: { color: colors.textMuted, ...typography.supportingText },
   selectRow: { minHeight: 56, alignItems: "center", flexDirection: "row", gap: spacing.medium, paddingHorizontal: spacing.medium, borderWidth: 1, borderColor: colors.border, borderRadius: 14 },
   search: { minHeight: 48, borderWidth: 1, borderColor: colors.inputBorder, borderRadius: 13, paddingHorizontal: spacing.medium, color: colors.textPrimary, ...typography.inputText },
-  locationLookup: { minHeight: 44, alignSelf: "flex-start", flexDirection: "row", alignItems: "center", gap: spacing.small, paddingHorizontal: spacing.medium, borderRadius: 13, backgroundColor: colors.pinkSurface },
+  locationLookup: { minHeight: sizes.touchTarget, alignSelf: "flex-start", flexDirection: "row", alignItems: "center", gap: spacing.small, paddingHorizontal: spacing.medium, borderRadius: 13, backgroundColor: colors.pinkSurface },
   locationLookupText: { color: colors.primaryButton, ...typography.fieldLabel },
   locationNotice: { color: colors.success, ...typography.caption, fontWeight: "700" },
   count: { color: colors.textMuted, ...typography.caption, fontWeight: "700", paddingTop: spacing.small },
   listHeading: { color: colors.textPrimary, fontSize: 14, fontWeight: "800", paddingTop: spacing.medium },
   checkRow: { minHeight: 58, flexDirection: "row", alignItems: "center", gap: spacing.medium, paddingVertical: spacing.small, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.divider },
   empty: { color: colors.textMuted, ...typography.supportingText, paddingVertical: spacing.large, textAlign: "center" },
-  preference: { minHeight: 64, flexDirection: "row", alignItems: "center", gap: spacing.medium },
+  preference: { minHeight: Math.max(64, sizes.touchTarget), flexDirection: "row", alignItems: "center", gap: spacing.medium },
   separator: { height: 1, backgroundColor: colors.divider },
   loader: { marginVertical: spacing.large },
   saveButton: { minHeight: 54, borderRadius: 15, backgroundColor: colors.primaryButton, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: spacing.small },
