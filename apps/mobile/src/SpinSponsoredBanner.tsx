@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { AppState, StyleSheet, View } from "react-native";
+import { AppState, StyleSheet, Text as NativeText, View } from "react-native";
 import { type AuthSession, type SpinSponsoredBanner, uniqueSpinSponsoredBanners } from "@uokay/contracts";
 import { LocalizedText as Text } from "./localization";
 import { getQaSpinSponsoredBanners } from "./services/api";
@@ -17,17 +17,18 @@ export function useSpinSponsoredBanners(session?: AuthSession | null) {
     let mounted = true;
     setLoaded(null);
     if (!user || !qaAdsBuild) return;
+    const account = user;
     async function refresh() {
       const request = ++generation;
       if (!mounted || AppState.currentState !== "active") return;
       // Hide stale campaigns immediately if the source becomes unavailable.
       setLoaded(null);
       try {
-        const result = await getQaSpinSponsoredBanners(user!);
+        const result = await getQaSpinSponsoredBanners(account);
         const at = Date.now();
         if (mounted && request === generation && AppState.currentState === "active") {
           setNow(at);
-          setLoaded({ userId: user!.user.id, banners: uniqueSpinSponsoredBanners(result, at) });
+          setLoaded({ userId: account.user.id, banners: uniqueSpinSponsoredBanners(result, at) });
         }
       } catch { /* absent or unauthorized campaigns remain hidden */ }
     }
@@ -54,9 +55,9 @@ export function useSpinSponsoredBanners(session?: AuthSession | null) {
 export function SpinSponsoredBannerCard({ banner }: { banner?: SpinSponsoredBanner }) {
   if (!banner) return null;
   return <View testID={`spin-sponsored-${banner.placement.toLowerCase()}`} style={styles.card}>
-    <View style={styles.heading}><Text style={styles.label}>Sponsored · QA only</Text><Text style={styles.advertiser}>{banner.advertiser}</Text></View>
-    <Text style={styles.title}>{banner.headline}</Text>
-    <Text style={styles.body}>{banner.description}</Text>
+    <View style={styles.heading}><Text style={styles.label}>Sponsored · QA only</Text><NativeText style={styles.advertiser}>{banner.advertiser}</NativeText></View>
+    <NativeText style={styles.title}>{banner.headline}</NativeText>
+    <NativeText style={styles.body}>{banner.description}</NativeText>
   </View>;
 }
 const styles = StyleSheet.create({
