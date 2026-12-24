@@ -11,7 +11,7 @@ test("Home and Welcome retain Android system Back; primary tabs return Home",()=
 
 test("Nested screens return to their existing parent",()=>{
   for(const screen of ["spin-history","spin-rules"]) assert.equal(androidBackAction(screen),"spin");
-  assert.equal(androidBackAction("person"),"discover");
+  assert.equal(androidBackAction("person"),"person-return");
   assert.equal(androidBackAction("chat"),"friends");
   assert.equal(androidBackAction("room"),"rooms");
   assert.equal(androidBackAction("verify"),"auth");

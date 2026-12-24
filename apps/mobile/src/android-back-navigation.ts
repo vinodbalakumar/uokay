@@ -1,4 +1,4 @@
-export type AndroidBackAction = "system" | "home" | "spin" | "discover" | "friends" | "rooms" | "auth" | "report-return" | "close-room-create" | "stay" | "call" | "terminal-call" | "existing";
+export type AndroidBackAction = "system" | "home" | "spin" | "discover" | "friends" | "rooms" | "auth" | "report-return" | "person-return" | "close-room-create" | "stay" | "call" | "terminal-call" | "existing";
 
 const engaged = new Set(["QUEUED", "RINGING", "ACTIVE"]);
 const terminal = new Set(["ENDED", "CANCELLED", "DECLINED", "MISSED", "FAILED"]);
@@ -15,7 +15,7 @@ export function androidBackAction(screen: string, currentCallStatus?: string | n
     case "discover": case "friends": case "history": case "games": return "home";
     case "rooms": return roomCreateOpen ? "close-room-create" : "home";
     case "spin-history": case "spin-rules": return "spin";
-    case "person": return "discover";
+    case "person": return "person-return";
     case "chat": return "friends";
     case "room": return "rooms";
     case "verify": return "auth";

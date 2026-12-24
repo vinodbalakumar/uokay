@@ -48,3 +48,13 @@ export function connectProfileStatus(profile: Pick<UserProfile, "online" | "pres
   if (profile.presence === "OFFLINE") return "Offline";
   return "Status unavailable";
 }
+
+
+export function publicProfileAvailability(profile: UserProfile, fresh = true, blocked = false) {
+  if (blocked) return { label: "Blocked", presence: "UNKNOWN" as const };
+  if (!fresh) return { label: "Status unavailable", presence: "UNKNOWN" as const };
+  return { label: connectProfileStatus(profile), presence: profile.presence === "AVAILABLE" && !profile.online ? "OFFLINE" as const : profile.presence };
+}
+export function publicProfileCallEnabled(profile: UserProfile, mode: CallMode, callerModes: readonly CallMode[], busy: boolean, fresh = true, blocked = false) {
+  return fresh && !blocked && !busy && callerModes.includes(mode) && canStartProfileCall(profile, mode);
+}

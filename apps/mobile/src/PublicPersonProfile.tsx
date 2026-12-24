@@ -1,0 +1,120 @@
+import React from "react";
+import { Ionicons } from "@expo/vector-icons";
+import type { CallMode, UserProfile } from "@uokay/contracts";
+import { ScrollView, StyleSheet, View, useWindowDimensions } from "react-native";
+import { LocalizedPressable as Pressable, LocalizedText as Text } from "./localization";
+import { ProfileAvatar } from "./ProfileAvatar";
+import { UOkayLogo } from "./UOkayLogo";
+import { presenceColor } from "./presence";
+
+import { connectProfileLocation, publicProfileAvailability, publicProfileCallEnabled } from "./connect-profile-state";
+import { callerCallModeDisabledHint } from "./caller-call-mode";
+import { colors, sizes, radius, shadows } from "./theme";
+
+type Props = {
+  profile: UserProfile | null;
+  fresh: boolean;
+  blocked: boolean;
+  callerModes: readonly CallMode[];
+  busy: boolean;
+  favourite: boolean;
+  favouriteReady: boolean;
+  alreadyFriend: boolean;
+  requestPending: boolean;
+  notice: string;
+  noticeError: boolean;
+  onBack: () => void;
+  onFavourite: () => void;
+  onCall: (mode: CallMode) => void;
+  onAddFriend: () => void;
+  onReport: () => void;
+  onBlock: () => void;
+};
+
+export function PublicPersonProfile(props: Props) {
+  const { width } = useWindowDimensions();
+  const p = props.profile;
+  const portraitSize = Math.max(88, Math.min(112, width - 96));
+  const status = p ? publicProfileAvailability(p, props.fresh, props.blocked) : null;
+  const statusColor = status ? presenceColor(status.presence) : colors.textMuted;
+  const location = p ? connectProfileLocation(p.showLocation, p.locationName) : null;
+  const rowAction = (label: string, icon: keyof typeof Ionicons.glyphMap, onPress: () => void, disabled = false, danger = false, selected?: boolean) =>
+    <Pressable accessibilityRole="button" accessibilityState={{ disabled, ...(selected === undefined ? {} : {selected}) }} disabled={disabled} onPress={onPress} style={[styles.rowAction, disabled && styles.disabled]}>
+      <Ionicons name={icon} color={danger ? colors.error : colors.primaryButton} size={19}/>
+      <Text style={[styles.actionLabel, danger && styles.dangerText]}>{label}</Text>
+      <Ionicons name="chevron-forward" color={colors.textMuted} size={15}/>
+    </Pressable>;
+  return <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
+    <View style={styles.header}>
+      <Pressable testID="public-person-back" accessibilityRole="button" accessibilityLabel="Back" onPress={props.onBack} style={styles.headerTarget}><Ionicons name="chevron-back" size={24} color={colors.primaryButton}/></Pressable>
+      <View style={styles.logo}><UOkayLogo width={104} height={42}/></View>
+      <View style={styles.headerTarget} />
+    </View>
+    {p && status ? <>
+      <View testID="public-person-hero" style={styles.hero}>
+        <View style={styles.portrait}><ProfileAvatar imageUri={p.avatarUrl} fallbackImageUri={p.defaultAvatar?.assetKey} displayName={p.nickname} gender={p.gender} size={portraitSize}/></View>
+        <Text accessibilityRole="header" style={styles.name}>{p.nickname}</Text>
+        <View style={styles.status} accessibilityLabel={status.label}><View style={[styles.dot,{backgroundColor:statusColor}]}/><Text style={styles.statusText}>{status.label}</Text></View>
+        {location ? <View style={styles.location}><Ionicons name="location-outline" color={colors.textMuted} size={15}/><Text style={styles.detail}>{location}</Text></View> : null}
+        <View style={styles.callRow}>{(["AUDIO","VIDEO"] as const).map(mode => {
+          const active = publicProfileCallEnabled(p, mode, props.callerModes, props.busy, props.fresh, props.blocked);
+          const audio = mode === "AUDIO";
+          return <Pressable key={mode} testID={`public-person-${mode.toLowerCase()}`} accessibilityRole="button" accessibilityLabel={`${audio?"Audio":"Video"} call ${active?"available":"unavailable"}`} accessibilityHint={!props.callerModes.includes(mode)?callerCallModeDisabledHint(mode):undefined} accessibilityState={{disabled:!active}} disabled={!active} onPress={()=>props.onCall(mode)} style={styles.callTarget}>
+            <View pointerEvents="none" style={[styles.callPill,audio?styles.audio:styles.video,!active&&styles.offline]}>
+              <Ionicons name={audio?"call-outline":"videocam-outline"} size={20} color={!active?colors.textMuted:audio?colors.primaryButton:colors.secondaryPressed}/>
+              <Text style={[styles.callLabel,!active?styles.muted:audio?styles.audioLabel:styles.videoLabel]}>{audio?"Audio":"Video"}</Text>
+            </View>
+          </Pressable>;
+        })}</View>
+        <Pressable testID="public-person-favourite" accessibilityRole="button" accessibilityLabel={props.favourite?"Remove from favourites":"Add to favourites"} accessibilityState={{selected:props.favourite,disabled:!props.favouriteReady}} disabled={!props.favouriteReady} onPress={props.onFavourite} style={[styles.favourite, !props.favouriteReady&&styles.disabled]}>
+          <Ionicons name={props.favourite?"heart":"heart-outline"} color={colors.primaryButton} size={20}/><Text style={styles.favouriteText}>{props.favourite?"Favourited":"Favourite"}</Text>
+        </Pressable>
+      </View>
+      {p.bio?.trim() ? <View style={styles.section}><Text accessibilityRole="header" style={styles.sectionTitle}>About</Text><Text style={styles.bio}>{p.bio.trim()}</Text></View> : null}
+      {p.languages.length || p.interests.length ? <View style={styles.section}>
+        {p.languages.length ? <><Text accessibilityRole="header" style={styles.sectionTitle}>Languages</Text><View style={styles.chips}>{p.languages.map((item,index)=><View key={`language-${index}`} style={[styles.chip,styles.language]}><Text style={styles.chipText}>{item}</Text></View>)}</View></> : null}
+        {p.interests.length ? <><Text accessibilityRole="header" style={styles.sectionTitle}>Interests</Text><View style={styles.chips}>{p.interests.map((item,index)=><View key={`interest-${index}`} style={[styles.chip,styles.interest]}><Text style={styles.chipText}>{item}</Text></View>)}</View></> : null}
+      </View> : null}
+      <View style={styles.section}>{props.alreadyFriend?<Text style={styles.detail}>You're friends. Open Friends to start a private text conversation.</Text>:props.requestPending?<Text style={styles.detail}>Your friend request is pending.</Text>:rowAction("Add friend","person-add-outline",props.onAddFriend,props.busy || props.blocked)}</View>
+      {props.notice ? <Text accessibilityLiveRegion="polite" accessibilityRole={props.noticeError?"alert":undefined} style={[styles.notice,props.noticeError&&styles.dangerText]}>{props.notice}</Text> : null}
+      <View style={styles.section}><Text accessibilityRole="header" style={styles.sectionTitle}>Safety</Text>{rowAction("Report this person","flag-outline",props.onReport)}{rowAction("Block this person","ban-outline",props.onBlock,props.blocked,true)}</View>
+    </> : <View style={styles.section}><Text accessibilityRole="header" style={styles.sectionTitle}>Profile unavailable</Text><Text style={styles.detail}>This profile is no longer available.</Text></View>}
+  </ScrollView>;
+}
+const styles=StyleSheet.create({
+  screen:{flex:1,backgroundColor:colors.background},
+  content:{width:"100%",maxWidth:600,alignSelf:"center",paddingHorizontal:16,paddingTop:4,paddingBottom:24,gap:12},
+  header:{flexDirection:"row",alignItems:"center"},
+  headerTarget:{width:sizes.touchTarget,height:sizes.touchTarget,alignItems:"center",justifyContent:"center"},
+  logo:{flex:1,alignItems:"center"},
+  hero:{alignItems:"center",gap:8,borderRadius:radius.card,borderWidth:1,borderColor:colors.pinkBorderSoft,backgroundColor:colors.white,padding:16,...shadows.card},
+  portrait:{backgroundColor:colors.pinkSurface,padding:5,borderRadius:100},
+  name:{fontSize:23,fontWeight:"800",color:colors.textPrimary,textAlign:"center"},
+  status:{flexDirection:"row",alignItems:"center",gap:5,backgroundColor:colors.offlineSurface,borderRadius:radius.pill,paddingHorizontal:9,paddingVertical:4},
+  dot:{width:8,height:8,borderRadius:4},
+  statusText:{fontSize:12,color:colors.textPrimary,fontWeight:"700"},
+  location:{flexDirection:"row",gap:4,alignItems:"center",maxWidth:"100%"},
+  detail:{color:colors.textSecondary,fontSize:13,lineHeight:19,flexShrink:1},
+  callRow:{flexDirection:"row",width:"100%",gap:10,marginTop:2},
+  callTarget:{flex:1,minWidth:0,minHeight:sizes.touchTarget,justifyContent:"center"},
+  callPill:{minHeight:42,flexDirection:"row",justifyContent:"center",alignItems:"center",gap:6,borderRadius:21,borderWidth:1,paddingHorizontal:6,paddingVertical:6},
+  audio:{backgroundColor:colors.pinkSurface,borderColor:colors.pinkBorder},
+  video:{backgroundColor:colors.blueSurface,borderColor:colors.blueBorder},
+  offline:{backgroundColor:colors.offlineSurface,borderColor:colors.border},
+  callLabel:{fontSize:14,fontWeight:"800",flexShrink:1},
+  audioLabel:{color:colors.primaryButton},videoLabel:{color:colors.secondaryPressed},muted:{color:colors.textMuted},
+  favourite:{minHeight:sizes.touchTarget,flexDirection:"row",gap:6,alignItems:"center",justifyContent:"center",paddingHorizontal:16},
+  favouriteText:{color:colors.primaryButton,fontSize:13,fontWeight:"800"},
+  disabled:{opacity:0.55},
+  section:{backgroundColor:colors.white,borderWidth:1,borderColor:colors.border,borderRadius:radius.card,padding:13,gap:8},
+  sectionTitle:{color:colors.textPrimary,fontSize:15,fontWeight:"800"},
+  bio:{color:colors.textSecondary,fontSize:14,lineHeight:21},
+  chips:{flexDirection:"row",flexWrap:"wrap",gap:6},
+  chip:{maxWidth:"100%",paddingHorizontal:10,paddingVertical:5,borderRadius:radius.pill},
+  language:{backgroundColor:colors.blueSurface},interest:{backgroundColor:colors.pinkSurface},
+  chipText:{color:colors.textPrimary,fontSize:12,fontWeight:"600"},
+  rowAction:{minHeight:sizes.touchTarget,flexDirection:"row",alignItems:"center",gap:9,paddingHorizontal:5},
+  actionLabel:{flex:1,color:colors.textPrimary,fontSize:13,fontWeight:"700"},
+  dangerText:{color:colors.error},
+  notice:{color:colors.textSecondary,fontSize:13,lineHeight:19,padding:8}
+});

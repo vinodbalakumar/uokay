@@ -69,6 +69,8 @@ import { ReleaseNotesScreen } from "./src/ReleaseNotesScreen";
 import { ProfileSettingsScreens, type ProfileSettingsView } from "./src/ProfileSettingsScreens";
 import { PROFILE_CHILD_ROUTES, routeForProfileAction, type ProfileAction } from "./src/profile-navigation";
 import { androidBackAction } from "./src/android-back-navigation";
+import { PublicPersonProfile } from "./src/PublicPersonProfile";
+import { HOME_FAVOURITES_MAX_AGE_MS } from "./src/home-favourites-model";
 import { UOkayLogo } from "./src/UOkayLogo";
 import { LiveMediaCall, type CallFooterMediaControls } from "./src/LiveMediaCall";
 import { CallRecordingStatusNotice } from "./src/CallRecordingConsentControl";
@@ -396,6 +398,15 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
   }, []);
   const [appliedDiscoveryFilters, setAppliedDiscoveryFilters] = useState<RecommendedFilters>({});
   const [person, setPerson] = useState<UserProfile | null>(null);
+  const [personReturnScreen, setPersonReturnScreen] = useState<Screen>("discover");
+  const [personFromFavourite, setPersonFromFavourite] = useState(false);
+  const openPerson = useCallback((profile: UserProfile, origin: Screen, fromFavourite = false) => {
+    setPerson(profile);
+    setPersonReturnScreen(origin);
+    setPersonFromFavourite(fromFavourite);
+    setMessage("");
+    setScreen("person");
+  }, []);
   const [fullName, setFullName] = useState("");
   const [name, setName] = useState("");
   const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
@@ -633,11 +644,11 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
     if (session) void favouritesStore.load(session);
   }, [session?.user.id]);
   useEffect(() => {
-    if (!session || !appIsForeground || screen !== "home") return;
+    if (!session || !appIsForeground || (screen !== "home" && !(screen === "person" && personFromFavourite))) return;
     void favouritesStore.load(session);
     const timer = setInterval(() => void favouritesStore.load(session), 30_000);
     return () => clearInterval(timer);
-  }, [session?.user.id, appIsForeground, screen]);
+  }, [session?.user.id, appIsForeground, screen, personFromFavourite]);
   const toggleConnectFavourite = async (profile: UserProfile) => {
     if (!session || favouriteUpdatingId) return;
     const wasFavourite = favouritesState.favouriteIds.has(profile.id);
@@ -681,6 +692,7 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
       if (action === "stay") return true;
       if (action === "terminal-call") { if (!callRecoveryLoading || callRef.current) dismissTerminalCall(); return true; }
       if (action === "report-return") { setScreen(reportReturn); return true; }
+      if (action === "person-return") { setScreen(personReturnScreen); return true; }
       if (action === "close-room-create") { setRoomCreateOpen(false); return true; }
       if (action !== "existing") {
         if (screen === "discover" && action === "home" && connectInlineBackRef.current?.()) { connectInlineBackRef.current = null; return true; }
@@ -707,7 +719,7 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
       return true;
     });
     return () => subscription.remove();
-  }, [screen, matchingMode, roomCreateOpen, reportReturn, callRecoveryLoading, dismissTerminalCall, goBackFromAbout, closeProfileChild, goBackFromProfile, photoReturnScreen, settingsReturnScreen, walletReturnScreen]);
+  }, [screen, matchingMode, roomCreateOpen, reportReturn, personReturnScreen, callRecoveryLoading, dismissTerminalCall, goBackFromAbout, closeProfileChild, goBackFromProfile, photoReturnScreen, settingsReturnScreen, walletReturnScreen]);
 
   const applySavedSession = useCallback(async (saved: AuthSession | null) => {
     if (!saved) {
@@ -1741,7 +1753,7 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
       horizontal
       data={homeProfiles}
       keyExtractor={profile => profile.id}
-      renderItem={({ item: profile, index }) => <HomeProfileCard profile={profile} callerModes={randomCallModes} index={index} scrollX={homeScrollX} snapInterval={homeSnapInterval} width={homeCardWidth} busy={busy} onOpen={() => { setPerson(profile); setScreen("person"); }} onCall={mode => void callProfile(profile, mode)} />}
+      renderItem={({ item: profile, index }) => <HomeProfileCard profile={profile} callerModes={randomCallModes} index={index} scrollX={homeScrollX} snapInterval={homeSnapInterval} width={homeCardWidth} busy={busy} onOpen={() => openPerson(profile,"home")} onCall={mode => void callProfile(profile, mode)} />}
       ItemSeparatorComponent={() => <View style={{ width: 12 }} />}
       contentInsetAdjustmentBehavior="never"
       automaticallyAdjustContentInsets={false}
@@ -1770,7 +1782,7 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
         setLiveRooms([]); setRoomsError(""); setSelectedRoomCategory(category.id); setScreen("room-category");
       }} style={homeRoomStyles.card}>{category.artwork ? <Image source={category.artwork} resizeMode="cover" style={homeRoomStyles.artwork} /> : <View style={[homeRoomStyles.artwork, homeRoomStyles.artworkFallback, { backgroundColor: category.tint }]}><Ionicons name={category.icon} size={37} color={colors.primaryButton} /></View>}<View style={[homeRoomStyles.titlePanel, { backgroundColor: category.tint }]}><Text numberOfLines={2} style={homeRoomStyles.title}>{category.title}</Text></View></Pressable>)}
     </ScrollView>
-    {session ? <HomeFavouritesRail sessionUserId={session.user.id} snapshot={favouritesState} onViewAll={openFavouritesFromPush} onRetry={() => void favouritesStore.load(session)} onOpenProfile={profile => { if (sessionRef.current?.user.id !== session.user.id) return; setPerson(profile); setScreen("person"); }} /> : null}
+    {session ? <HomeFavouritesRail sessionUserId={session.user.id} snapshot={favouritesState} onViewAll={openFavouritesFromPush} onRetry={() => void favouritesStore.load(session)} onOpenProfile={profile => { if (sessionRef.current?.user.id !== session.user.id) return; openPerson(profile,"home",true); }} /> : null}
     {homeCreators.length ? <>
       <View style={s.sectionHeading}><Text style={s.sectionTitle}>Celebrity Connect</Text></View>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={homeCreatorStyles.carousel}>
@@ -1811,7 +1823,7 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
     onRefresh={() => void loadProfiles(appliedDiscoveryFilters)}
     onLoadMore={() => void loadMoreProfiles(appliedDiscoveryFilters)}
     onOpenWallet={openWallet}
-    onOpenProfile={profile => { setPerson(profile); setScreen("person"); }}
+    onOpenProfile={profile => openPerson(profile,"discover")}
     onCall={(profile, mode) => void callProfile(profile, mode)}
     onMatch={mode => void match(mode)}
     onCancelMatch={cancelMatching}
@@ -1835,7 +1847,7 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
   ));
   const historyPage = session ? <SessionsScreen session={session} balance={demoBalance} balanceLoading={balanceLoading} onWallet={openWallet} initialTab={sessionsInitialTab} onTabChange={setSessionsInitialTab}
     onCall={(profile, mode) => void callProfile(profile, mode)}
-    onProfile={profile => { setPerson(profile); setScreen("person"); }}
+    onProfile={profile => openPerson(profile,"history",sessionsInitialTab==="favourites")}
     onReport={startReport}
     onBlock={blockFromSessions}
     active={screen === "history" && appIsForeground}
@@ -1924,7 +1936,7 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
       onSelectSection={setUokaySection}
       onLocationSettings={() => openProfileRoute("location")}
       onWallet={openWallet}
-      onProfile={profile => { setPerson(profile); setScreen("person"); }}
+      onProfile={profile => openPerson(profile,"friends")}
       onCall={(profile, mode) => void callProfile(profile, mode)}
     />
   </View>;
@@ -2158,7 +2170,28 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
   const walletPage = session ? <ScrollView contentContainerStyle={[s.page, centered]}><View style={profileStyles.navigation}><Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => setScreen(walletReturnScreen)} style={profileStyles.back}><Ionicons name="chevron-back" size={23} color={colors.textPrimary} /></Pressable><Text style={profileStyles.navigationTitle}>UCoins</Text><View style={profileStyles.navigationSpacer} /></View><WalletPanel session={session} /></ScrollView> : welcome;
   const hostPage = session ? <ScrollView contentContainerStyle={[s.page, centered]}><View style={profileStyles.navigation}><Pressable accessibilityRole="button" accessibilityLabel="Back to profile" onPress={closeProfileChild} style={profileStyles.back}><Ionicons name="chevron-back" size={23} color={colors.textPrimary} /></Pressable><Text style={profileStyles.navigationTitle}>Creator & Host</Text><View style={profileStyles.navigationSpacer} /></View><CreatorApplicationPanel session={session} onLiveStarted={openStartedCreatorLive} /></ScrollView> : welcome;
 
-  const personPage = <ScrollView contentContainerStyle={[s.page, centered]}><Pressable accessibilityRole="button" accessibilityLabel="Back to Connect" onPress={() => setScreen("discover")} style={s.back}><Ionicons name="chevron-back" size={24} color={colors.textPrimary} /></Pressable>{person ? <><View style={s.personHead}><Avatar profile={person} size={106} /><Text style={s.heading}>{person.nickname}</Text><Text style={person.presence === "AVAILABLE" ? s.online : person.presence === "BUSY" ? { color: colors.warning, fontSize: 12, fontWeight: "700" } : s.offline}>{profilePresenceCopy(person)}</Text></View><Card><Text style={s.eyebrow}>ABOUT</Text><Text style={s.body}>{person.bio || "Open to a friendly conversation."}</Text><View style={s.chips}>{[...person.languages, ...person.interests].map((x, i) => <Text key={`${x}${i}`} style={[s.chip, i >= person.languages.length && s.chipViolet]}>{x}</Text>)}</View></Card>{availableCallModes(person).length ? <View style={s.connectActions}>{availableCallModes(person).map(mode => <Pressable key={mode} accessibilityRole="button" accessibilityLabel={`${mode === "AUDIO" ? "Join Audio Call" : "Join Video Call"}${randomCallModes.includes(mode) ? "" : ", unavailable in your Call Settings"}`} accessibilityHint={randomCallModes.includes(mode) ? undefined : callerCallModeDisabledHint(mode)} accessibilityState={{ disabled: busy || !randomCallModes.includes(mode) }} disabled={busy || !randomCallModes.includes(mode)} onPress={() => void callProfile(person, mode)} style={[mode === "AUDIO" ? s.connectModeAudio : s.connectModeVideo, (busy || !randomCallModes.includes(mode)) && s.disabled, !randomCallModes.includes(mode) && { backgroundColor: colors.offlineSurface }]}><Ionicons name={mode === "AUDIO" ? "call-outline" : "videocam-outline"} size={17} color={randomCallModes.includes(mode) ? colors.white : colors.textMuted} /><Text style={[s.connectModeText, !randomCallModes.includes(mode) && { color: colors.textMuted }]}>{mode === "AUDIO" ? "Join Audio Call" : "Join Video Call"}</Text></Pressable>)}</View> : null}{availableCallModes(person).some(mode => !randomCallModes.includes(mode)) ? <Notice text={availableCallModes(person).filter(mode => !randomCallModes.includes(mode)).map(callerCallModeDisabledHint).join(" ")} /> : null}{friendsOverview?.friends.some(friend => friend.id === person.id) ? <Notice text="You're friends. Open Friends to start a private text conversation." /> : friendsOverview?.outgoing.some(request => request.user.id === person.id) ? <Notice text="Your friend request is pending." /> : <Button label="Add friend" icon="person-add-outline" variant="outline" onPress={() => void sendFriendRequest(person)} loading={busy} />}{person.presence === "BUSY" ? <Notice text="This person is busy and is not taking new calls." /> : null}<Button label="Report this person" icon="flag-outline" variant="outline" onPress={() => startReport(person)} /><Button label="Block this person" icon="ban-outline" variant="danger" onPress={() => block(person)} /></> : <Empty icon="person-outline" title="Profile unavailable" body="This suggestion is no longer available." action="Back to Connect" onPress={() => setScreen("discover")} />}</ScrollView>;
+  const currentFavouritePerson = personFromFavourite && person ? favouritesState.items.find(row => row.id === person.id) : undefined;
+  const displayPerson = currentFavouritePerson ?? person;
+  const personFresh = !personFromFavourite || Boolean(currentFavouritePerson && !favouritesState.error && favouritesState.loadedAt !== null && Date.now() - favouritesState.loadedAt <= HOME_FAVOURITES_MAX_AGE_MS && Date.now() >= favouritesState.loadedAt);
+  const personBlocked = Boolean(displayPerson && blockedAccounts.some(account => account.id === displayPerson.id));
+  const personPage = <PublicPersonProfile
+    profile={displayPerson}
+    fresh={personFresh}
+    blocked={personBlocked}
+    callerModes={randomCallModes}
+    busy={busy || matchingMode !== null || Boolean(call && ["QUEUED","RINGING","ACTIVE"].includes(call.status))}
+    favourite={Boolean(displayPerson && favouritesState.favouriteIds.has(displayPerson.id))}
+    favouriteReady={Boolean(session && displayPerson && favouritesState.loadedAt !== null && !favouritesState.error && !favouriteUpdatingId && !personBlocked)}
+    alreadyFriend={Boolean(displayPerson && friendsOverview?.friends.some(friend => friend.id === displayPerson.id))}
+    requestPending={Boolean(displayPerson && friendsOverview?.outgoing.some(request => request.user.id === displayPerson.id))}
+    notice={message} noticeError={error}
+    onBack={() => setScreen(personReturnScreen)}
+    onFavourite={() => { if (displayPerson) void toggleConnectFavourite(displayPerson); }}
+    onCall={mode => { if (displayPerson && personFresh && !personBlocked) void callProfile(displayPerson, mode); }}
+    onAddFriend={() => { if (displayPerson) void sendFriendRequest(displayPerson); }}
+    onReport={() => { if (displayPerson) startReport(displayPerson); }}
+    onBlock={() => { if (displayPerson) block(displayPerson); }}
+  />;
 
   const incomingRinging = Boolean(call && callDirection === "INCOMING" && call.status === "RINGING");
   const isCallEngaged = Boolean(call && ["QUEUED", "RINGING", "ACTIVE"].includes(call.status));
