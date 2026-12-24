@@ -10,7 +10,7 @@ const config = (...rows) => configuredQaSponsoredBanners(JSON.stringify(rows),no
 test("no configuration, disabled/unauthorized/inactive, future and expired campaigns hide", () => {
   assert.deepEqual(configuredQaSponsoredBanners(undefined,now),[]);
   assert.deepEqual(configuredQaSponsoredBanners("bad",now),[]);
-  for (const change of [{approved:false},{active:false},{startsAt:"2027-01-01"},{expiresAt:"2026-12-23"},{startsAt:"invalid"},{expiresAt:"invalid"}]) assert.deepEqual(config({...fixture,...change}),[]);
+  for (const change of [{approved:false},{active:false},{startsAt:"2027-01-01"},{expiresAt:"2026-12-23"},{startsAt:"invalid"},{startsAt:"2026-12-23"},{expiresAt:"invalid"},{expiresAt:"2026-12-25"}]) assert.deepEqual(config({...fixture,...change}),[]);
 });
 test("two explicit authorized placements return only safe text fields, never internal metadata", () => {
   const rows=config(fixture,{...fixture,placement:"BELOW_VIDEO"});
