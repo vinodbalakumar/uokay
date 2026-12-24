@@ -1,0 +1,42 @@
+appId: com.uokay.app
+---
+# Non-destructive signed-in navigation. No account reset, calls, spins, or writes.
+- launchApp:
+    appId: com.uokay.app
+    clearState: false
+- tapOn:
+    id: tab-home
+- assertVisible:
+    id: home-screen
+- tapOn:
+    id: tab-discover
+- assertVisible:
+    id: connect-people-heading
+- tapOn:
+    id: tab-friends
+- assertVisible:
+    id: uokay-community-screen
+- assertVisible:
+    id: uokay-nearby-section
+- tapOn:
+    id: nearby-filters-toggle
+- assertVisible:
+    id: nearby-filters-panel
+- tapOn:
+    id: nearby-filters-toggle
+- tapOn:
+    id: tab-history
+- assertVisible:
+    id: history-tab-recents
+- tapOn:
+    id: history-tab-favourites
+- assertVisible:
+    id: history-tab-favourites
+- tapOn:
+    id: history-tab-recents
+- assertVisible:
+    id: history-tab-recents
+- tapOn:
+    id: tab-home
+- assertVisible:
+    id: home-screen
