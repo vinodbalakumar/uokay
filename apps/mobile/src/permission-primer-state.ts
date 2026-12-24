@@ -19,3 +19,7 @@ export function permissionPrimerOutcome(permission: { granted: boolean; canAskAg
   if (permission.granted) return "granted";
   return permission.canAskAgain === false ? "settings_required" : "denied";
 }
+
+export function shouldStackPermissionChoices(width: number, fontScale: number): boolean {
+  return width <= 360 || fontScale >= 1.3;
+}

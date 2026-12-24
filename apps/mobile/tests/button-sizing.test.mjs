@@ -12,7 +12,7 @@ const wallet = readFileSync(new URL("../src/WalletAndGifts.tsx", import.meta.url
 const flow = readFileSync(new URL("../../../.maestro/flows/signed-in-home-profile-spin.yaml", import.meta.url), "utf8");
 
 test("shared touch and button targets are suitable for native controls", () => {
-  assert.equal(sizes.touchTarget, 44);
+  assert.equal(sizes.touchTarget, 48);
   assert.equal(sizes.button.minHeight, 48);
   assert.ok(sizes.button.minHeight >= sizes.touchTarget);
 });

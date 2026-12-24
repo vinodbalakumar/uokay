@@ -198,7 +198,7 @@ export const typography = {
 
 export const spacing = { xsmall: 4, small: 8, medium: 12, large: 16, xlarge: 24, xxlarge: 32 };
 export const radius = { small: 12, card: 22, large: 30, pill: 999 };
-export const sizes = { icon: { small: 16, medium: 20, large: 24 }, touchTarget: 44, button: { minHeight: 48 }, avatar: { small: 36, medium: 48, large: 72 } };
+export const sizes = { icon: { small: 16, medium: 20, large: 24 }, touchTarget: 48, button: { minHeight: 48 }, avatar: { small: 36, medium: 48, large: 72 } };
 export const shadows = {
   card: { shadowColor: colors.textPrimary, shadowOpacity: 0.06, shadowRadius: 12, shadowOffset: { width: 0, height: 5 }, elevation: 2 },
 };
