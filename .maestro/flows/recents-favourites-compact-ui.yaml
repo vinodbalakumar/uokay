@@ -5,9 +5,23 @@ appId: com.uokay.app
 - assertNotVisible:
     id: permission-primer-screen
 - tapOn:
-    id: tab-discover
+    id: tab-home
 - assertVisible:
+    id: home-spin-navigation
+- tapOn:
+    id: tab-discover
+- assertNotVisible:
     id: connect-spin-banner
+- assertVisible:
+    id: connect-title
+- assertVisible:
+    id: connect-customize
+- assertVisible:
+    id: connect-join-calls
+- assertVisible:
+    id: connect-random-audio
+- assertVisible:
+    id: connect-random-video
 - assertVisible:
     id: connect-people-heading
 - tapOn:

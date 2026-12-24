@@ -75,6 +75,16 @@ const messages: readonly Message[] = [
   ["No reward issued. Your UCoin balance is unchanged.", "कोई पुरस्कार नहीं दिया गया। आपका UCoin बैलेंस नहीं बदला।", "బహుమతి ఇవ్వలేదు. మీ UCoin బ్యాలెన్స్ మారలేదు."],
   ["Close Spin and Win", "Spin and Win बंद करें", "Spin and Win మూసివేయండి"],
   ["Close video", "वीडियो बंद करें", "వీడియో మూసివేయండి"],
+  ["Making Friends Connect Room", "दोस्ती का कनेक्ट रूम", "స్నేహితుల కోసం కనెక్ట్ రూమ్"],
+  ["Customize", "अनुकूलित करें", "అనుకూలీకరించండి"],
+  ["Categories", "श्रेणियाँ", "వర్గాలు"],
+  ["Join Calls", "कॉल में जुड़ें", "కాల్స్‌లో చేరండి"],
+  ["Join Audio Calls", "ऑडियो कॉल में जुड़ें", "ఆడియో కాల్స్‌లో చేరండి"],
+  ["Join Video Calls", "वीडियो कॉल में जुड़ें", "వీడియో కాల్స్‌లో చేరండి"],
+  ["Save preferences", "पसंद सहेजें", "ప్రాధాన్యతలు సేవ్ చేయండి"],
+  ["Random Audio", "रैंडम ऑडियो", "రాండమ్ ఆడియో"],
+  ["Random Video", "रैंडम वीडियो", "రాండమ్ వీడియో"],
+  ["Interest categories", "रुचि की श्रेणियाँ", "ఆసక్తి వర్గాలు"],
 ];
 
 const catalog: Record<UiLanguage, ReadonlyMap<string, string>> = {

@@ -23,7 +23,7 @@ import { clearPendingSpinClaim, executeRecoverableSpinClaim, readPendingSpinClai
 import { spinErrorMessage } from "./src/spin-error";
 import { LanguageProvider, LocalizedPressable as Pressable, LocalizedText as Text, LocalizedTextInput as TextInput } from "./src/localization";
 import { translateMessage } from "./src/localization-catalog";
-import { toggleFilterValue, type RecommendedFilters } from "./src/discovery-filters";
+import { createDiscoveryRequestGate, discoveryFilterKey, validDiscoverySelection, type RecommendedFilters } from "./src/discovery-filters";
 import { asOfflineProfiles } from "./src/discovery-fallback";
 import { ConversationGames } from "./src/ConversationGames";
 import { RoomTriviaGame } from "./src/RoomTriviaGame";
@@ -351,7 +351,9 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
   const [profilesLoading, setProfilesLoading] = useState(false);
   const [profilesLoadingMore, setProfilesLoadingMore] = useState(false);
   const [profilesHasMore, setProfilesHasMore] = useState(false);
-  const profilesFetchInFlightRef = useRef(false);
+  const discoveryRequestGate = useRef(createDiscoveryRequestGate()).current;
+  const discoveryAccountRef = useRef(session?.user.id);
+  discoveryAccountRef.current = session?.user.id;
   const [profilesError, setProfilesError] = useState("");
   const [homeCreators, setHomeCreators] = useState<CreatorDiscoveryProfile[]>([]);
   const homeCarouselRef = useRef<FlatList<UserProfile>>(null);
@@ -359,11 +361,6 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
   const [homeActiveIndex, setHomeActiveIndex] = useState(0);
   const knownProfilesRef = useRef<UserProfile[]>([]);
   const discoveryOffsetRef = useRef(0);
-  const discoveryLoadingMoreRef = useRef(false);
-  const [connectSearchOpen, setConnectSearchOpen] = useState(false);
-  const [connectSearch, setConnectSearch] = useState("");
-  const [connectModeFilter, setConnectModeFilter] = useState<"ALL" | "ONLINE" | "AUDIO" | "VIDEO">("ALL");
-  const [connectFiltersVisible, setConnectFiltersVisible] = useState(false);
   const [demoBalance, setDemoBalance] = useState<number | null>(null);
   const [balanceLoading, setBalanceLoading] = useState(false);
   const [balanceError, setBalanceError] = useState("");
@@ -388,8 +385,6 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
   const clearSpinAnimation = useCallback(() => {
     setSpinStage("result");
   }, []);
-  const [selectedDiscoveryLanguages, setSelectedDiscoveryLanguages] = useState<string[]>([]);
-  const [selectedDiscoveryTopics, setSelectedDiscoveryTopics] = useState<string[]>([]);
   const [appliedDiscoveryFilters, setAppliedDiscoveryFilters] = useState<RecommendedFilters>({});
   const [person, setPerson] = useState<UserProfile | null>(null);
   const [fullName, setFullName] = useState("");
@@ -782,11 +777,21 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
   };
 
   const loadProfiles = useCallback(async (filters: RecommendedFilters = {}, quiet = false) => {
-    if (!session || profilesFetchInFlightRef.current) return;
-    profilesFetchInFlightRef.current = true;
-    if (!quiet) { setBusy(true); setProfilesLoading(true); setProfilesError(""); setMessage(""); }
+    if (!session || !validDiscoverySelection(filters)) return;
+    const key = discoveryFilterKey(session.user.id,filters);
+    const request = discoveryRequestGate.beginFirst(key,quiet);
+    if (!request) return;
+    const current = () => discoveryAccountRef.current===session.user.id && discoveryRequestGate.isCurrent(request.token);
+    const foreground = !quiet || request.changed;
+    if (request.changed) {
+      setProfiles([]); setOfflineProfiles([]); knownProfilesRef.current=[];
+      discoveryOffsetRef.current=0; setProfilesHasMore(false);
+    }
+    setProfilesLoadingMore(false);
+    if (foreground) { setBusy(true); setProfilesLoading(true); setProfilesError(""); setMessage(""); }
     try {
       const page = await getRecommended(session, filters, CONNECT_PAGE_SIZE, 0);
+      if (!current()) return;
       const deduped = [...new Map(page.map(profile => [profile.id, profile])).values()];
       setProfiles(deduped);
       setOfflineProfiles([]);
@@ -794,7 +799,7 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
       discoveryOffsetRef.current = page.length;
       setProfilesHasMore(page.length === CONNECT_PAGE_SIZE && page.length < CONNECT_MAX_RESULTS);
     } catch (cause) {
-      if (quiet) return;
+      if (!current() || !foreground) return;
       const cached = asOfflineProfiles(knownProfilesRef.current);
       setProfiles([]);
       setOfflineProfiles(cached);
@@ -802,35 +807,36 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
       setProfilesHasMore(false);
       setProfilesError(errorText(cause));
     } finally {
-      profilesFetchInFlightRef.current = false;
-      if (!quiet) { setBusy(false); setProfilesLoading(false); }
+      if (current() && foreground) { setBusy(false); setProfilesLoading(false); }
+      discoveryRequestGate.finish(request.token);
     }
-  }, [session]);
+  }, [session,discoveryRequestGate]);
 
   const loadMoreProfiles = useCallback(async (filters: RecommendedFilters = {}) => {
-    if (!session || !profilesHasMore || discoveryLoadingMoreRef.current || discoveryOffsetRef.current >= CONNECT_MAX_RESULTS) return;
-    discoveryLoadingMoreRef.current = true;
+    if (!session || !profilesHasMore || discoveryOffsetRef.current >= CONNECT_MAX_RESULTS || !validDiscoverySelection(filters)) return;
+    const request=discoveryRequestGate.beginMore(discoveryFilterKey(session.user.id,filters));
+    if(!request) return;
+    const current=()=>discoveryAccountRef.current===session.user.id && discoveryRequestGate.isCurrent(request);
     setProfilesLoadingMore(true);
     setProfilesError("");
     const offset = discoveryOffsetRef.current;
     try {
       const page = await getRecommended(session, filters, CONNECT_PAGE_SIZE, offset);
+      if(!current()) return;
       discoveryOffsetRef.current = offset + page.length;
-      setProfiles(current => {
-        const byId = new Map(current.map(profile => [profile.id, profile]));
-        for (const profile of page) if (!byId.has(profile.id)) byId.set(profile.id, profile);
-        const next = [...byId.values()];
-        knownProfilesRef.current = next;
-        return next;
-      });
+      const byId = new Map(knownProfilesRef.current.map(profile => [profile.id, profile]));
+      for (const profile of page) if (!byId.has(profile.id)) byId.set(profile.id, profile);
+      const next = [...byId.values()];
+      knownProfilesRef.current = next;
+      setProfiles(next);
       setProfilesHasMore(page.length === CONNECT_PAGE_SIZE && discoveryOffsetRef.current < CONNECT_MAX_RESULTS);
     } catch (cause) {
-      setProfilesError(errorText(cause));
+      if(current()) setProfilesError(errorText(cause));
     } finally {
-      discoveryLoadingMoreRef.current = false;
-      setProfilesLoadingMore(false);
+      if(current()) setProfilesLoadingMore(false);
+      discoveryRequestGate.finish(request);
     }
-  }, [session, profilesHasMore]);
+  }, [session, profilesHasMore,discoveryRequestGate]);
   const loadDemoBalance = useCallback(async () => {
     if (!session) return;
     setBalanceLoading(true); setBalanceError("");
@@ -1035,8 +1041,9 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
   }, [session]);
 
   useEffect(() => {
-    if (screen === "home" || screen === "discover") void loadProfiles(appliedDiscoveryFilters);
-    if (screen === "home" || screen === "discover") { void loadSpinStatus(); void loadDemoBalance(); }
+    if (screen === "home" || screen === "discover") void loadProfiles(screen === "discover" ? appliedDiscoveryFilters : {});
+    if (screen === "home") void loadSpinStatus();
+    if (screen === "home" || screen === "discover") void loadDemoBalance();
     if (screen === "home") { void refreshSocial(); }
     if (screen === "spin") void loadSpinStatus();
     if (screen === "spin-history") void loadSpinHistory();
@@ -1052,8 +1059,9 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
   }, [screen, loadProfiles, appliedDiscoveryFilters, refreshSocial, refreshNearbyDiscovery, refreshRooms, refreshNotifications, refreshBlockedAccounts, loadDemoBalance, loadSpinStatus, loadSpinHistory, session]);
   useEffect(() => {
     if (!session || !appIsForeground || (screen !== "home" && screen !== "discover")) return;
-    void loadProfiles(appliedDiscoveryFilters, true);
-    const timer = setInterval(() => void loadProfiles(appliedDiscoveryFilters, true), 15_000);
+    const filters = screen === "discover" ? appliedDiscoveryFilters : {};
+    void loadProfiles(filters, true);
+    const timer = setInterval(() => void loadProfiles(filters, true), 15_000);
     return () => clearInterval(timer);
   }, [session, appIsForeground, screen, appliedDiscoveryFilters, loadProfiles]);
   useEffect(() => {
@@ -1173,7 +1181,7 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
 
   const completeOtpSignIn = async (next: AuthSession) => {
     setSession(next);
-    setSelectedDiscoveryLanguages([]); setSelectedDiscoveryTopics([]);
+    setAppliedDiscoveryFilters({});
     setFullName(next.user.fullName ?? ""); setName(next.user.nickname); setAvatarUrl(next.user.avatarUrl); setBio(next.user.bio ?? "");
     const status = await readOnboardingStatus(next);
     const needsOnboarding = status ? !status.onboardingCompleted : needsProfileOnboarding(next.user);
@@ -1667,7 +1675,7 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
     {returnableCall ? <Pressable accessibilityRole="button" onPress={() => { if (session) void reconcileCurrentCall(session, true); }} style={homeCallStyles.returnCall}><Ionicons name="call-outline" size={17} color={colors.white} /><Text style={homeCallStyles.returnCallText}>{callRecoveryLoading ? "Checking your call…" : "Return to Call"}</Text><Ionicons name="chevron-forward" size={17} color={colors.white} /></Pressable> : callRecoveryError ? <Pressable accessibilityRole="button" onPress={() => { if (session) void reconcileCurrentCall(session); }} style={homeCallStyles.callRecovery}><Ionicons name="refresh-outline" size={16} color={colors.secondary} /><Text style={s.small}>Could not verify your call. Tap to retry.</Text></Pressable> : null}
     <View style={s.sectionHeading}><View><Text style={s.sectionTitle}>UOkay Connect</Text><Text style={s.small}>{homeLanguageContext}</Text></View><Pressable testID="home-random-call" accessibilityRole="button" disabled={busy} onPress={selectRandomCallType} style={[s.randomButton, busy && s.disabled]}><Ionicons name="shuffle-outline" size={15} color={colors.primary} /><Text style={s.randomButtonLabel}>Random</Text></Pressable></View>
     {profilesLoading && homeProfiles.length === 0 ? <Loading label="Finding people to connect with…" /> : null}
-    {!profilesLoading && homeProfiles.length === 0 ? <View style={s.homeEmpty}><Ionicons name={profilesError ? "cloud-offline-outline" : "people-outline"} size={22} color={colors.primary} /><View style={{ flex: 1, minWidth: 0 }}><Text style={s.profileName}>{profilesError ? "Discovery unavailable" : "No profiles to show yet"}</Text><Text style={s.small}>{profilesError ? profilesError : "Try again later or explore more people."}</Text></View><Pressable accessibilityRole="button" accessibilityLabel="Retry discovery" onPress={() => void loadProfiles(appliedDiscoveryFilters)} style={s.homeEmptyAction}><Ionicons name="refresh-outline" size={16} color={colors.primary} /></Pressable><Pressable accessibilityRole="button" accessibilityLabel="Open Connect" onPress={() => setScreen("discover")} style={s.homeEmptyAction}><Ionicons name="chevron-forward" size={18} color={colors.primary} /></Pressable></View> : null}
+    {!profilesLoading && homeProfiles.length === 0 ? <View style={s.homeEmpty}><Ionicons name={profilesError ? "cloud-offline-outline" : "people-outline"} size={22} color={colors.primary} /><View style={{ flex: 1, minWidth: 0 }}><Text style={s.profileName}>{profilesError ? "Discovery unavailable" : "No profiles to show yet"}</Text><Text style={s.small}>{profilesError ? profilesError : "Try again later or explore more people."}</Text></View><Pressable accessibilityRole="button" accessibilityLabel="Retry discovery" onPress={() => void loadProfiles({})} style={s.homeEmptyAction}><Ionicons name="refresh-outline" size={16} color={colors.primary} /></Pressable><Pressable accessibilityRole="button" accessibilityLabel="Open Connect" onPress={() => setScreen("discover")} style={s.homeEmptyAction}><Ionicons name="chevron-forward" size={18} color={colors.primary} /></Pressable></View> : null}
     {homeProfiles.length > 0 ? <Animated.FlatList
       ref={homeCarouselRef}
       horizontal
@@ -1719,6 +1727,11 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
   </ScrollView>;
 
   const discover = session ? <ConnectScreen
+    session={session}
+    appliedFilters={appliedDiscoveryFilters}
+    onApplyFilters={filters => { if(validDiscoverySelection(filters)){setAppliedDiscoveryFilters(filters); void loadProfiles(filters);} }}
+    onOpenOwnProfile={openProfile}
+    onCallPreferencesSaved={updated=>setSession(current=>current?.user.id===updated.id?{...current,user:updated}:current)}
     profiles={profiles}
     loading={profilesLoading}
     loadingMore={profilesLoadingMore}
@@ -1729,7 +1742,6 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
     balanceError={balanceError}
     compactCoinHeader={compactHomeHeader}
     onRetryBalance={() => void loadDemoBalance()}
-    spinStatus={spinStatus}
     matchingMode={matchingMode}
     callBusy={busy}
     enabledMatchModes={randomCallModes}
@@ -1740,7 +1752,6 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
     onRefresh={() => void loadProfiles(appliedDiscoveryFilters)}
     onLoadMore={() => void loadMoreProfiles(appliedDiscoveryFilters)}
     onOpenWallet={openWallet}
-    onOpenSpin={() => setScreen("spin")}
     onOpenProfile={profile => { setPerson(profile); setScreen("person"); }}
     onCall={(profile, mode) => void callProfile(profile, mode)}
     onMatch={mode => void match(mode)}

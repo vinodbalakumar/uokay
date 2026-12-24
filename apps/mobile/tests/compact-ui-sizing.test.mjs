@@ -19,10 +19,13 @@ test("Recents and Favourites are equal compact segmented tabs with native access
   assert.doesNotMatch(sessions, /tabCard: \{[^\n]*height:/);
 });
 
-test("Connect banner and People heading are compact while preserving full-width navigation and touch targets", () => {
-  assert.match(connect, /testID="connect-spin-banner"/);
-  assert.match(connect, /spinBanner: \{ minHeight: sizes\.button\.minHeight/);
-  assert.match(connect, /spinIcon: \{ width: 36, height: 36/);
+test("Connect retains compact People heading and call touch targets without a Spin entry", () => {
+  assert.doesNotMatch(connect, /connect-spin-banner|onOpenSpin|spinStatus|Spin the Wheel/);
+  assert.doesNotMatch(app, /onOpenSpin=|spinStatus=\{spinStatus\}/);
+  assert.match(app, /<HomeSpinBanner subtitle=\{spinBannerSubtitle\}/);
+  assert.match(app, /const spinPage = <SpinWinScreen/);
+  assert.match(app, /onOpenWallet=\{openWallet\}/);
+  assert.match(connect, /accessibilityRole="header" style=\{styles.title\}>Making Friends Connect Room<\/Text>/);
   assert.match(connect, /testID="connect-people-heading"/);
   assert.match(connect, /feedTitle: \{[^\n]*fontSize: 18/);
   assert.match(connect, /callButton: \{[^\n]*minHeight: sizes\.touchTarget/);
@@ -52,9 +55,57 @@ test("bottom navigation retains existing route IDs and native tab state", () => 
 
 test("Maestro flow asserts the actual Connect and Recents/Favourites entry points", () => {
   assert.match(flow, /id: tab-discover/);
-  assert.match(flow, /id: connect-spin-banner/);
+  assert.match(flow, /assertNotVisible:\s+id: connect-spin-banner/);
+  assert.match(flow, /assertVisible:\s+id: home-spin-navigation/);
   assert.match(flow, /id: connect-people-heading/);
   assert.match(flow, /id: tab-history/);
   assert.match(flow, /id: history-tab-recents/);
   assert.match(flow, /id: history-tab-favourites/);
+});
+
+
+test("marked Connect header and pinned Random dock keep existing profiles/nav and use verified pricing",()=>{
+ assert.match(connect,/testID="connect-own-profile"/);
+ assert.match(connect,/testID="connect-hero"/);
+ assert.match(connect,/require\("\.\.\/assets\/rooms\/connect-rooms\.jpg"\)/);
+ assert.match(connect,/getRandomConnectPricing\(props.session\)/);
+ assert.match(connect,/pricing\?\.ratesPerMinute\[mode\]/);
+ assert.match(connect,/Boolean\(pricing && !pricing.billingEnabled\)/);
+ assert.match(connect,/testID=\{\`connect-random-\$\{mode.toLowerCase\(\)\}\`\}/);
+ assert.match(connect,/matchDock: \{ flexShrink:0/);
+ assert.doesNotMatch(connect,/matchDock: \{[^\n]*position:/);
+ assert.match(connect,/profileList:\{flex:1,minHeight:0\}/);
+ assert.match(connect,/onPress=\{\(\)=>props.onMatch\(mode\)\}/);
+});
+test("Customize is visible above People, uses master catalog and existing backend filters with safe clear",()=>{
+ assert.ok(connect.indexOf('testID="connect-customize"')<connect.indexOf('testID="connect-people-heading"'));
+ assert.match(connect,/getLanguageCatalogue\(props.session\),getInterestCatalogue\(props.session\)/);
+ assert.match(connect,/toggleDiscoveryCategory/);
+ assert.match(connect,/testID="connect-filters-apply"/);
+ assert.match(connect,/testID="connect-filters-clear"/);
+ assert.match(connect,/No matching profiles/);
+ assert.match(app,/getRecommended\(session, filters, CONNECT_PAGE_SIZE, 0\)/);
+ assert.match(app,/getRecommended\(session, filters, CONNECT_PAGE_SIZE, offset\)/);
+ assert.match(app,/discoveryRequestGate.isCurrent/);
+});
+
+
+test("top plus opens real call mode preferences, not coins; both modes have independent persisted switches",()=>{
+ const sheet=readFileSync(new URL("../src/ConnectCallPreferencesSheet.tsx",import.meta.url),"utf8");
+ const calls=readFileSync(new URL("../../api/src/calls.service.ts",import.meta.url),"utf8");
+ assert.match(connect,/testID="connect-join-calls"[\s\S]*?setCallPreferencesOpen\(true\)/);
+ assert.match(connect,/showAddIcon=\{false\}/);
+ assert.match(sheet,/Join Audio Calls/);
+ assert.match(sheet,/Join Video Calls/);
+ assert.match(sheet,/audioCallsEnabled/);
+ assert.match(sheet,/videoCallsEnabled/);
+ assert.match(sheet,/value=\{draft\[field\]\}/);
+ assert.match(sheet,/onValueChange=\{value=>setDraft/);
+ assert.match(sheet,/getV2Profile\(session\)/);
+ assert.match(sheet,/updateV2Preferences\(target,draft\)/);
+ assert.match(sheet,/getV2Profile\(target\)/);
+ assert.match(sheet,/setDraft\(confirmed\)/);
+ assert.doesNotMatch(sheet,/requestCallPermissions\(|startMatch\(|startDirectCall\(/);
+ assert.match(calls,/callModeAvailability\(preferences.mode\)/);
+ assert.match(calls,/mode === "AUDIO" \? \{ audioCallsEnabled: true \} : \{ videoCallsEnabled: true \}/);
 });

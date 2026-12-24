@@ -11,6 +11,7 @@ export type UCoinHeaderBadgeProps = {
   balanceError: string;
   compact: boolean;
   testID?: string;
+  showAddIcon?: boolean;
   onOpenWallet: () => void;
   onRetryBalance: () => void;
 };
@@ -20,27 +21,27 @@ function UCoinIcon({ size }: { size: number }) {
 }
 
 
-export function UCoinHeaderBadge({ balance, balanceLoading, balanceError, compact, testID, onOpenWallet, onRetryBalance }: UCoinHeaderBadgeProps) {
+export function UCoinHeaderBadge({ balance, balanceLoading, balanceError, compact, testID, showAddIcon = true, onOpenWallet, onRetryBalance }: UCoinHeaderBadgeProps) {
 
   const { fontScale } = useWindowDimensions();
-  const metrics = getUCoinHeaderMetrics(balance, balanceLoading, balanceError, compact, fontScale);
+  const metrics = getUCoinHeaderMetrics(balance, balanceLoading, balanceError, compact, fontScale, showAddIcon);
   const targetStyle = [styles.target, { width: metrics.badgeWidth }];
   const amount = <Text testID={testID ? `${testID}-balance` : undefined} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.85} maxFontSizeMultiplier={1.5} style={[styles.balanceAmount, compact && styles.compactBalanceAmount, { width: metrics.amountWidth }]}>{metrics.display}</Text>;
   const plus = <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.addCoinsButton}><Ionicons name="add" size={compact ? 19 : 20} color={colors.white} /></View>;
   const pillStyle = [styles.pill, compact && styles.compactPill];
   if (metrics.unavailable) return <View style={targetStyle}>
     <View style={pillStyle}>
-      <Pressable accessibilityRole="button" accessibilityLabel={balanceLoading ? "Loading UCoin balance" : "Retry UCoin balance"} accessibilityHint={balanceError || "UCoin balance is not available"} accessibilityState={{ disabled: balanceLoading }} disabled={balanceLoading} onPress={onRetryBalance} style={styles.balanceValue}>
+      <Pressable testID={showAddIcon ? undefined : testID} accessibilityRole="button" accessibilityLabel={balanceLoading ? "Loading UCoin balance" : "Retry UCoin balance"} accessibilityHint={balanceError || "UCoin balance is not available"} accessibilityState={{ disabled: balanceLoading }} disabled={balanceLoading} onPress={onRetryBalance} style={styles.balanceValue}>
         <Ionicons name={balanceLoading ? "time-outline" : "refresh-outline"} size={metrics.iconSize} color={balanceError ? colors.error : colors.textMuted} />
         {amount}
       </Pressable>
-      <Pressable testID={testID} accessibilityRole="button" accessibilityLabel="Open UCoin options" onPress={onOpenWallet} hitSlop={8}>{plus}</Pressable>
+      {showAddIcon ? <Pressable testID={testID} accessibilityRole="button" accessibilityLabel="Open UCoin options" onPress={onOpenWallet} hitSlop={8}>{plus}</Pressable> : null}
     </View>
   </View>;
   return <Pressable testID={testID} accessibilityRole="button" accessibilityLabel={`Open UCoin options. Balance: ${metrics.exact} UCoins, no cash value.`} onPress={onOpenWallet} style={targetStyle}>
     <View style={pillStyle}>
       <View style={styles.balanceValue}><UCoinIcon size={metrics.iconSize} />{amount}</View>
-      {plus}
+      {showAddIcon ? plus : null}
     </View>
   </Pressable>;
 }

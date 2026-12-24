@@ -1,5 +1,5 @@
 /** Shared header geometry is deterministic; a constrained parent must not measure a collapsed balance. */
-export function getUCoinHeaderMetrics(balance: number | null, loading: boolean, error: string, compact: boolean, fontScale = 1) {
+export function getUCoinHeaderMetrics(balance: number | null, loading: boolean, error: string, compact: boolean, fontScale = 1, showAddIcon = true) {
   const exact = balance !== null && Number.isFinite(balance) ? balance.toLocaleString() : null;
   const unavailable = Boolean(error) || exact === null;
   const display = unavailable ? (loading ? "…" : "—") : compact || exact.length > 7
@@ -9,7 +9,7 @@ export function getUCoinHeaderMetrics(balance: number | null, loading: boolean, 
   const scale = Math.max(1, Math.min(1.5, fontScale));
   const amountWidth = Math.ceil(Math.max(28, [...display].length * 9 * scale + 4));
   const iconSize = compact ? 14 : 16;
-  const badgeWidth = (compact ? 5 : 7) + 4 + iconSize + 3 + amountWidth + (compact ? 4 : 3) + 26;
+  const badgeWidth = (compact ? 5 : 7) + 4 + iconSize + 3 + amountWidth + (showAddIcon ? (compact ? 4 : 3) + 26 : 0);
   return { unavailable, exact, display, amountWidth, iconSize, badgeWidth };
 }
 
