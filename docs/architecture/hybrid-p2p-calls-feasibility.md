@@ -59,6 +59,6 @@ Keep the existing LiveKit implementation and rollback path. Any P2P rollout must
 ## Current blockers
 
 - No P2P application signaling, consent schema, UI disclosure, or route-selection implementation is included here.
-- The owner reports a trusted certificate was issued for the local QA hostname on 2026-12-23, but the local PFX contents have not been independently checked or installed and no trusted TLS/WSS route or device DNS route exists yet. This P2P design does not resolve those blockers.
+- The owner-reported certificate metadata now matches the protected PFX, and a loopback-only HTTPS probe validated its hostname and chain. No LiveKit WSS/media service or device DNS route is installed yet. This P2P design does not resolve those blockers.
 - No actual mobile P2P or LiveKit call was made as part of this design review.
 - The design and loopback Pion transport test are in `origin/develop`; there is still no UOkay P2P signaling, consent, UI disclosure, or device-level implementation.

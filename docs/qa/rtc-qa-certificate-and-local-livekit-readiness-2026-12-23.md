@@ -6,13 +6,13 @@ Checked 2026-12-23. Scope is Windows development/SAME-LAN QA only. This runbook 
 
 Owner-reported: a Let's Encrypt YR2 certificate for `rtc-qa.vinodbalakumar.com` was issued after manual DNS-01 on 2026-12-23. The owner reports two authoritative nameservers and two public resolvers agreed before validation and the challenge TXT was deleted after issuance. Reported expiry is 2027-03-23; reported thumbprint is `54712F426A8795CDEB543444884831C93BEF36C9`. Challenge contents are intentionally omitted.
 
-Metadata-only local recheck on 2026-12-23:
+Local recheck on 2026-12-23:
 
 - The owner-local PFX path exists under `%LOCALAPPDATA%\UOkayQA\rtc-acme\certificate\rtc-qa.vinodbalakumar.com.pfx`.
 - The PFX ACL contains one access rule and no broad Users, Authenticated Users, or Everyone read ACE. The PFX was not opened, decrypted, exported, hashed, copied, or mounted.
-- The reported thumbprint was not found in LocalMachine My/WebHosting or CurrentUser My stores. `wacs.exe` is not installed and no usual ProgramData win-acme state files were present.
+- `Get-PfxData` matched the reported thumbprint and returned CN/SAN `rtc-qa.vinodbalakumar.com`, issuer `CN=YR2, O=Let's Encrypt, C=US`, validity `2026-12-24T01:30:16Z` to `2027-03-24T01:30:15Z`, and `HasPrivateKey=true`. The thumbprint was not found in LocalMachine My/WebHosting or CurrentUser My stores. `wacs.exe` is not installed and no usual ProgramData win-acme state files were present.
 - Public DNS checks currently return zero A, AAAA, and `_acme-challenge.rtc-qa.vinodbalakumar.com` TXT records. Public NS responses were Cloudflare nameservers.
-- Because the PFX was not decrypted and no matching certificate is in a Windows certificate store, subject, issuer, chain, validity window, and thumbprint remain owner-reported rather than independently verified in this check.
+- A temporary Node HTTPS probe loaded the existing PFX with a per-process OpenSSL legacy provider, bound only to `127.0.0.1:19443`, and served a synthetic health response. `curl --resolve rtc-qa.vinodbalakumar.com:19443:127.0.0.1 https://rtc-qa.vinodbalakumar.com:19443/health` returned HTTP 200 with TLS verify result 0; hostname verification remained enabled and no host/public DNS was changed. The process and temporary script were removed. This verifies the certificate for local HTTPS only, not LiveKit WebSocket or media.
 
 ## Verified ACME client artifact
 
@@ -32,7 +32,7 @@ The development API still reports `RTC_PROVIDER=local`. The existing LiveKit ser
 
 Public A/AAAA for the QA hostname are absent. Devices on the same LAN will require a split-horizon DNS answer mapping `rtc-qa.vinodbalakumar.com` to the Windows host's private interface address. The address and QA subnet were intentionally not recorded here. No DNS override or hosts entry was changed. Any future inbound firewall rule must be restricted to the verified QA subnet and exact ports. No router forwarding is required for same-LAN routing.
 
-No WSS listener, certificate mount, or TLS staging endpoint was started. The PFX password was not supplied to the operator process, so no conversion/export was attempted. Do not put a PFX password in CLI arguments, environment variables, source, logs, or chat. If conversion is required, the owner must enter it through a local secure prompt into a protected staging process; the resulting key file must have restrictive ACLs and be removed when the temporary QA service is removed.
+No LiveKit WSS listener, certificate mount, or TLS media endpoint was started. The PFX password was not supplied to the operator process, so no conversion/export was attempted. Do not put a PFX password in CLI arguments, environment variables, source, logs, or chat. If conversion is required, the owner must enter it through a local secure prompt into a protected staging process; the resulting key file must have restrictive ACLs and be removed when the temporary QA service is removed.
 
 ## Isolated QA configuration plan
 
@@ -48,4 +48,4 @@ Rollback for an isolated service attempt: remove only the new QA container, its 
 
 ## What is still unverified
 
-This check did not validate PFX contents, independently verify certificate chain/expiry/thumbprint, export the key, start a new TLS service, set split DNS, change Windows Firewall, test WSS using this certificate, or reach Android/iOS. The previous synthetic result only proves synthetic RTP delivery through an isolated SFU.
+This check verified PFX certificate metadata and a loopback HTTPS hostname handshake. It did not export the key, start LiveKit, test LiveKit WSS/media through this certificate, set split DNS, change Windows Firewall, or reach Android/iOS. Available RAM at the check was about 2.1 GiB, so a new LiveKit container was not started. The previous synthetic result only proves synthetic RTP delivery through an isolated SFU.
