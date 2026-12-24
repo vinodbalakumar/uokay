@@ -5,6 +5,7 @@ import { AccessToken, RoomServiceClient, TrackSource, WebhookReceiver, type Webh
 import { closeLiveKitCallRooms, liveKitCallMediaConfigured, terminateCallsAndCollectMedia, type CallMediaRoom } from "./call-media-rtc.js";
 import { applyProviderPresenceEvent, classifyCallMediaWebhook, summarizeCallMediaStatus, type ProviderPresenceState } from "./call-media-webhook.js";
 import { configuration } from "./config.js";
+import { qaRtcPairAllowed } from "./qa-rtc-pair.js";
 import { PrismaService } from "./prisma.service.js";
 import { calculateAge, toUserProfile } from "./users.js";
 
@@ -64,7 +65,7 @@ export class CallsService {
     if (await hasEngagedCall(tx, participantId)) throw new ConflictException({ code: "PARTICIPANT_UNAVAILABLE", message: "This person is already in a call." });
     const blocked = await tx.userBlock.findFirst({ where: { OR: [{ blockerId: userId, blockedId: participantId }, { blockerId: participantId, blockedId: userId }] }, select: { id: true } });
     if (blocked) throw new ForbiddenException({ code: "PARTICIPANT_UNAVAILABLE", message: "This person is unavailable." });
-    const call = await tx.callSession.create({ data: { initiatorId: userId, receiverId: participantId, mode: mode as CallMode, status: CallStatus.RINGING, provider: rtcProvider() }, include: { receiver: true } });
+    const call = await tx.callSession.create({ data: { initiatorId: userId, receiverId: participantId, mode: mode as CallMode, status: CallStatus.RINGING, provider: await rtcProviderForDirectPair(tx, userId, participantId, now) }, include: { receiver: true } });
     return this.toWire(call, call.receiver);
   }
 
@@ -367,7 +368,7 @@ export class CallsService {
       where: { id: roomName },
       select: { id: true, provider: true, status: true, mode: true, initiatorId: true, receiverId: true },
     });
-    if (!call) throw new ForbiddenException({ code: "RTC_WEBHOOK_INVALID", message: "Provider notification could not be verified." });
+    if (!call || (configuration.livekitQaPairEnabled && !await qaRtcPairAllowed(this.prisma, call.initiatorId, call.receiverId))) throw new ForbiddenException({ code: "RTC_WEBHOOK_INVALID", message: "Provider notification could not be verified." });
     const allowedTrackSources = call.mode === CallMode.VIDEO ? [TrackSource.MICROPHONE, TrackSource.CAMERA] : [TrackSource.MICROPHONE];
     const action = classifyCallMediaWebhook(event, call, allowedTrackSources);
     if (!action) throw new ForbiddenException({ code: "RTC_WEBHOOK_INVALID", message: "Provider notification could not be verified." });
@@ -466,7 +467,8 @@ export class CallsService {
     });
     if (!call) throw new NotFoundException({ code: "CALL_NOT_FOUND", message: "Call not found." });
     if ((call.initiatorId !== userId && call.receiverId !== userId) || call.status !== "ACTIVE"
-      || call.provider !== "LIVEKIT_LOCAL" || call.lastActivityAt.getTime() <= Date.now() - ACTIVE_CALL_ACTIVITY_TTL_MS) {
+      || call.provider !== "LIVEKIT_LOCAL" || call.lastActivityAt.getTime() <= Date.now() - ACTIVE_CALL_ACTIVITY_TTL_MS
+      || (configuration.livekitQaPairEnabled && !await qaRtcPairAllowed(this.prisma, call.initiatorId, call.receiverId))) {
       throw new ForbiddenException({ code: "RTC_NOT_ALLOWED", message: "Only participants in an active call can join its media session." });
     }
     // Provision the exact two-person room explicitly. The recommended secure
@@ -479,8 +481,9 @@ export class CallsService {
       throw new ServiceUnavailableException({ code: "RTC_UNAVAILABLE", message: "The call media service is unavailable. Please retry." });
     }
     // A call may have ended or been blocked while room provisioning was in flight.
-    const current = await this.prisma.callSession.findUnique({ where: { id: callId }, select: { status: true, lastActivityAt: true } });
-    if (!current || current.status !== "ACTIVE" || current.lastActivityAt.getTime() <= Date.now() - ACTIVE_CALL_ACTIVITY_TTL_MS) {
+    const current = await this.prisma.callSession.findUnique({ where: { id: callId }, select: { status: true, lastActivityAt: true, initiatorId: true, receiverId: true, provider: true } });
+    if (!current || current.status !== "ACTIVE" || current.lastActivityAt.getTime() <= Date.now() - ACTIVE_CALL_ACTIVITY_TTL_MS
+      || (configuration.livekitQaPairEnabled && (current.provider !== "LIVEKIT_LOCAL" || current.initiatorId !== call.initiatorId || current.receiverId !== call.receiverId || !await qaRtcPairAllowed(this.prisma, current.initiatorId, current.receiverId)))) {
       await closeLiveKitCallRooms([{ ...call, id: callId }]);
       throw new ForbiddenException({ code: "RTC_NOT_ALLOWED", message: "This call is no longer active." });
     }
@@ -531,7 +534,8 @@ export class CallsService {
       }
       const changed = await tx.callSession.updateMany({
         where: { id: callId, receiverId: userId, status: "RINGING" },
-        data: { status: "ACTIVE", startedAt: now, lastActivityAt: now },
+        data: { status: "ACTIVE", startedAt: now, lastActivityAt: now,
+          ...(configuration.livekitQaPairEnabled && call.provider === "LIVEKIT_LOCAL" && !await qaRtcPairAllowed(tx, call.initiatorId, call.receiverId, now) ? { provider: "LOCAL_SIMULATION" } : {}) },
       });
       if (changed.count !== 1) {
         throw new ForbiddenException({ code: "CALL_NOT_ACCEPTABLE", message: "This call can no longer be accepted." });
@@ -725,7 +729,14 @@ export class CallsService {
   }
 }
 
+async function rtcProviderForDirectPair(tx: Prisma.TransactionClient, initiator: string, receiver: string, now: Date): Promise<string> {
+  if (configuration.livekitQaPairEnabled) return await qaRtcPairAllowed(tx, initiator, receiver, now) ? "LIVEKIT_LOCAL" : "LOCAL_SIMULATION";
+  return rtcProvider();
+}
+
 function rtcProvider(): string {
+  // Random/match calls must stay signaling-only when the dedicated QA pair is enabled.
+  if (configuration.livekitQaPairEnabled) return "LOCAL_SIMULATION";
   return configuration.livekitCallRoomsExplicitOnly && liveKitCallMediaConfigured() ? "LIVEKIT_LOCAL" : "LOCAL_SIMULATION";
 }
 

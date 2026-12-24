@@ -2,12 +2,22 @@ import { Logger } from "@nestjs/common";
 import type { Prisma } from "@prisma/client";
 import { RoomServiceClient } from "livekit-server-sdk";
 import { configuration } from "./config.js";
+import { configuredQaRtcPair } from "./qa-rtc-pair.js";
 
 export type CallMediaRoom = { id: string; provider: string; initiatorId: string; receiverId: string | null };
 const roomSelect = { id: true, provider: true, initiatorId: true, receiverId: true } as const;
 const logger = new Logger("CallMediaCleanup");
 
+function isManagedLiveKitRoom(room: CallMediaRoom): boolean {
+  if (room.provider !== "LIVEKIT_LOCAL") return false;
+  if (!configuration.livekitQaPairEnabled) return true;
+  const pair = configuredQaRtcPair();
+  return Boolean(pair && room.receiverId && room.initiatorId !== room.receiverId
+    && pair.includes(room.initiatorId) && pair.includes(room.receiverId));
+}
+
 export function liveKitCallMediaConfigured(): boolean {
+  if (configuration.livekitQaPairEnabled) return configuredQaRtcPair() !== null;
   return configuration.rtcProvider === "livekit-local" && Boolean(configuration.livekitUrl && configuration.livekitApiKey && configuration.livekitApiSecret);
 }
 
@@ -25,7 +35,7 @@ export async function terminateCallsAndCollectMedia(
     return [];
   }
   const changed = await tx.callSession.updateManyAndReturn({ where, data: updateData, select: roomSelect });
-  return changed.filter((row) => row.provider === "LIVEKIT_LOCAL");
+  return changed.filter(isManagedLiveKitRoom);
 }
 
 /**
@@ -38,7 +48,7 @@ export async function closeLiveKitCallRooms(rooms: CallMediaRoom[]): Promise<voi
   if (!rooms.length || !liveKitCallMediaConfigured()) return;
   const url = configuration.livekitUrl!.replace(/^wss:/i, "https:").replace(/^ws:/i, "http:");
   const service = new RoomServiceClient(url, configuration.livekitApiKey, configuration.livekitApiSecret, { requestTimeout: 3 });
-  await Promise.all([...new Map(rooms.filter((row) => row.provider === "LIVEKIT_LOCAL").map((row) => [row.id, row])).values()].map(async (room) => {
+  await Promise.all([...new Map(rooms.filter(isManagedLiveKitRoom).map((row) => [row.id, row])).values()].map(async (room) => {
     const revokeTokenTs = BigInt(Math.floor(Date.now() / 1000) + 1);
     await Promise.allSettled([room.initiatorId, room.receiverId].filter((id): id is string => id !== null).map((identity) =>
       service.removeParticipant(room.id, identity, { revokeTokenTs }),

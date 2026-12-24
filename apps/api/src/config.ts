@@ -47,6 +47,8 @@ export const configuration = {
   matrimonyEnabled: process.env.MATRIMONY_ENABLED?.trim().toLowerCase() === "true",
   // Operator opt-in after proving server room.auto_create=false and explicit room provisioning.
   livekitCallRoomsExplicitOnly: process.env.LIVEKIT_CALL_ROOMS_EXPLICIT_ONLY?.trim().toLowerCase() === "true",
+  livekitQaPairEnabled: process.env.LIVEKIT_QA_PAIR_ENABLED?.trim().toLowerCase() === "true",
+  livekitQaPairUserIds: (process.env.LIVEKIT_QA_PAIR_USER_IDS ?? "").split(",").map(value => value.trim()).filter(Boolean),
   livekitUrl: process.env.LIVEKIT_URL?.trim(),
   livekitApiKey: process.env.LIVEKIT_API_KEY?.trim(),
   livekitApiSecret: process.env.LIVEKIT_API_SECRET,
@@ -74,6 +76,9 @@ export function assertDevelopmentOnlyConfiguration(): void {
 
   if (configuration.rtcProvider === "livekit-local" && (!configuration.livekitUrl || !configuration.livekitApiKey || !configuration.livekitApiSecret)) {
     throw new Error("LiveKit local mode requires LIVEKIT_URL, LIVEKIT_API_KEY, and LIVEKIT_API_SECRET.");
+  }
+  if (configuration.livekitQaPairEnabled && (configuration.nodeEnv !== "development" || configuration.rtcProvider !== "local" || configuration.livekitPublicMediaReady)) {
+    throw new Error("QA pair RTC requires development, RTC_PROVIDER=local, and public media disabled.");
   }
   if (configuration.rtcProvider !== "local" && configuration.rtcProvider !== "livekit-local") {
     throw new Error("RTC_PROVIDER must be local or livekit-local in this development build.");
