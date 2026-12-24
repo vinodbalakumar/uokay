@@ -869,3 +869,32 @@ export type QaSpinVideoMetadata = {
 };
 export type QaSpinVideoAttempt = { id: string; expiresAt: string };
 export type { FeedCard, FeedPage, FeedQaSubmission } from "./feed.js";
+
+export type SpinSponsoredPlacement = "ABOVE_VIDEO" | "BELOW_VIDEO";
+export type SpinSponsoredBanner = {
+  placement: SpinSponsoredPlacement;
+  campaignId: string;
+  advertiser: string;
+  headline: string;
+  description: string;
+  expiresAt: string;
+};
+export const SPIN_SPONSORED_ROUTE = "/api/v1/spin/qa/sponsored-banners";
+
+const cleanText = (value: unknown, max: number) => typeof value === "string" && value.trim() === value && value.length > 0 && value.length <= max && !/[\u0000-\u001f\u007f]/.test(value);
+export function parseSpinSponsoredBanner(value: unknown, now: number): SpinSponsoredBanner | null {
+  if (!value || typeof value !== "object") return null;
+  const x = value as Record<string, unknown>;
+  if ((x.placement !== "ABOVE_VIDEO" && x.placement !== "BELOW_VIDEO") ||
+      typeof x.campaignId !== "string" || !/^[a-zA-Z0-9_-]{1,64}$/.test(x.campaignId) ||
+      !cleanText(x.advertiser, 64) || !cleanText(x.headline, 90) || !cleanText(x.description, 160) ||
+      typeof x.expiresAt !== "string" || !Number.isFinite(Date.parse(x.expiresAt)) || Date.parse(x.expiresAt) <= now) return null;
+  return { placement: x.placement, campaignId: x.campaignId, advertiser: x.advertiser as string, headline: x.headline as string, description: x.description as string, expiresAt: x.expiresAt };
+}
+export function uniqueSpinSponsoredBanners(value: unknown, now: number): SpinSponsoredBanner[] {
+  if (!Array.isArray(value) || value.length > 2) return [];
+  const rows = value.map(x => parseSpinSponsoredBanner(x, now));
+  if (rows.some(x => !x)) return [];
+  const banners = rows as SpinSponsoredBanner[];
+  return new Set(banners.map(x => x.placement)).size === banners.length ? banners : [];
+}

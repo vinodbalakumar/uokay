@@ -39,6 +39,7 @@ import { MasterDataController } from "./master-data.controller.js";
 import { MasterDataService } from "./master-data.service.js";
 import { OnboardingController } from "./onboarding.controller.js";
 import { OnboardingService } from "./onboarding.service.js";
+import { SpinSponsoredController } from "./spin-sponsored.controller.js";
 import { SpinController } from "./spin.controller.js";
 import { SpinService } from "./spin.service.js";
 import { SpinQaVideoService } from "./spin-qa-video.service.js";
@@ -87,6 +88,7 @@ import { CallRecordingConsentService } from "./call-recording-consent.service.js
     MasterDataController,
     OnboardingController,
     SpinController,
+    SpinSponsoredController,
     SpinAdminController,
     QaAdAnalyticsController,
     MatrimonyController,

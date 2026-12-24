@@ -56,7 +56,7 @@ import type {
   UserDataExport,
 } from "@uokay/contracts";
 import { Alert, AppState } from "react-native";
-import { API_ROUTES, QA_SPIN_VIDEO_BYTES, QA_SPIN_VIDEO_CONTENT_TYPE, QA_SPIN_VIDEO_SHA256, type QaSpinVideoAttempt, type QaSpinVideoMetadata } from "@uokay/contracts";
+import { API_ROUTES, SPIN_SPONSORED_ROUTE, QA_SPIN_VIDEO_BYTES, QA_SPIN_VIDEO_CONTENT_TYPE, QA_SPIN_VIDEO_SHA256, type QaSpinVideoAttempt, type QaSpinVideoMetadata } from "@uokay/contracts";
 import { SESSION_REPLACED_MESSAGE } from "../session-switch-copy";
 import Constants from "expo-constants";
 import * as SecureStore from "expo-secure-store";
@@ -588,6 +588,10 @@ function qaOwnerToken(session: AuthSession, generation = sessionGeneration.captu
     throw new ApiRequestError({ statusCode: 401, code: "UNAUTHENTICATED", message: "Please sign in again." });
   return memorySession.accessToken;
 }
+export function getQaSpinSponsoredBanners(session: AuthSession) {
+  return request<unknown>(SPIN_SPONSORED_ROUTE, { headers: { "Cache-Control": "no-cache, no-store", Pragma: "no-cache" } }, accessToken(session));
+}
+
 export function getQaSpinStatus(session: AuthSession) {
   return request<QaSpinStatus>(API_ROUTES.spinQa, { headers: { "Cache-Control": "no-store" } }, qaOwnerToken(session));
 }
