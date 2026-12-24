@@ -1,24 +1,13 @@
 import React from "react";
-import { StyleSheet, useWindowDimensions, View } from "react-native";
+import { Image, StyleSheet, useWindowDimensions, View } from "react-native";
 import Svg, { Circle, Defs, Ellipse, LinearGradient, Path, Stop } from "react-native-svg";
 import { LocalizedPressable as Pressable, LocalizedText as Text } from "./localization";
 import { colors } from "./theme";
 
-const wheelFills = [colors.primary, colors.secondary, colors.coins, colors.accent, colors.spinSegmentRose, colors.secondaryPressed, colors.spinGoldLight, colors.primaryButton];
-const point = (angle: number) => ({ x: 29 + 22 * Math.cos(angle * Math.PI / 180), y: 29 + 22 * Math.sin(angle * Math.PI / 180) });
-
-// Compact decorative wheel only: no prize denomination or promise.
+// Exact owner-supplied decorative artwork: not the interactive outcome wheel.
 function RewardWheelArt() {
   return <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.art}>
-    <Svg width={58} height={58} viewBox="0 0 58 58">
-      <Defs><LinearGradient id="home-reward-rim" x1="0" y1="0" x2="1" y2="1"><Stop offset="0" stopColor={colors.spinGoldHighlight} /><Stop offset=".5" stopColor={colors.coins} /><Stop offset="1" stopColor={colors.spinGoldDark} /></LinearGradient></Defs>
-      <Circle cx={29} cy={30} r={26} fill={colors.primaryButton} opacity={0.14} />
-      <Circle cx={29} cy={29} r={25} fill={colors.white} stroke="url(#home-reward-rim)" strokeWidth={3} />
-      {wheelFills.map((fill, i) => { const a = point(-90 + i * 45), b = point(-90 + (i + 1) * 45); return <Path key={i} d={`M29 29L${a.x} ${a.y}A22 22 0 0 1 ${b.x} ${b.y}Z`} fill={fill} stroke={colors.white} strokeWidth={1.1} />; })}
-      <Circle cx={29} cy={29} r={7} fill={colors.white} stroke={colors.spinGold} strokeWidth={1.5} />
-      <Path d="M29 24 L30.5 27.5 L34 29 L30.5 30.5 L29 34 L27.5 30.5 L24 29 L27.5 27.5Z" fill={colors.primary} />
-      <Path d="M23 2 Q29 0 35 2 L29 13Z" fill={colors.primaryButton} stroke={colors.white} strokeWidth={1.2} strokeLinejoin="round" />
-    </Svg>
+    <Image source={require("../assets/home-spin-wheel.png")} resizeMode="contain" accessible={false} style={styles.wheelImage} />
   </View>;
 }
 
@@ -73,6 +62,7 @@ export function HomeSpinBanner({ subtitle, actionLabel, onOpen }: { subtitle: st
 const styles = StyleSheet.create({
   banner: { width: "100%", minHeight: 82, flexDirection: "row", alignItems: "center", gap: 9, paddingHorizontal: 12, paddingVertical: 10, borderRadius: 18, backgroundColor: colors.pinkSurface },
   art: { width: 58, height: 58, alignItems: "center", justifyContent: "center", borderRadius: 29, backgroundColor: colors.white },
+  wheelImage: { width: 58, height: 58 },
   copy: { flex: 1, minWidth: 0, gap: 3 },
   title: { color: colors.textPrimary, fontSize: 16, fontWeight: "800" },
   subtitle: { color: colors.textMuted, fontSize: 12, lineHeight: 17 },

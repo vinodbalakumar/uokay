@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
 import test from "node:test";
 const read = path => readFileSync(new URL(path, import.meta.url), "utf8");
 const app = read("../App.tsx");
@@ -42,7 +43,14 @@ test("premium Home Spin banner uses one theme-based motif and preserves real ava
   assert.match(banner, /compactRewardArt: \{ width: 48, height: 46/);
   assert.match(banner, /rewardArt: \{ width: 74, height: 64/);
   assert.match(banner, /numberOfLines=\{1\} style=\{styles.subtitle\}/);
-  assert.match(banner, /colors\.primary, colors\.secondary, colors\.coins, colors\.accent/);
+  assert.match(banner, /source=\{require\("\.\.\/assets\/home-spin-wheel\.png"\)\} resizeMode="contain" accessible=\{false\}/);
+  assert.match(banner, /wheelImage: \{ width: 58, height: 58 \}/);
+  const artwork=readFileSync(new URL("../assets/home-spin-wheel.png",import.meta.url));
+  assert.equal(artwork.length,1811134);
+  assert.equal(createHash("sha256").update(artwork).digest("hex"),"858a46627c4bb62c7f8ddac7956c45c900ace1ffb2aeb2fc53706d331da07232");
+  assert.equal(artwork.readUInt32BE(16),1254);
+  assert.equal(artwork.readUInt32BE(20),1254);
+  assert.equal(artwork[25],6, "PNG preserves RGBA alpha channel");
   assert.equal((banner.match(/<Pressable\b/g) ?? []).length, 1, "whole card remains the accessible touch target");
   for (const viewport of [320, 360, 390, 430, 768, 1024]) {
     const card = Math.min(viewport, viewport >= 840 ? 760 : 600) - 36;
@@ -50,7 +58,6 @@ test("premium Home Spin banner uses one theme-based motif and preserves real ava
     const copyWidth = card - 24 - 58 - (gift ? 27 : 18) - gift - 84;
     assert.ok(copyWidth > 60, "previous row elements retain positive copy width");
   }
-  assert.match(banner, /colors\.spinGold/);
   assert.doesNotMatch(banner, /MiniRewardArt|1000 UCoins|guarantee/i);
   assert.doesNotMatch(app, /MiniRewardArt|MiniSpinWheel/);
 });
