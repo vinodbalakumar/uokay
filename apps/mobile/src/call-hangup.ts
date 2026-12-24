@@ -25,3 +25,14 @@ export async function stopMediaBeforeCallSignal<T>(options: {
     if (options.isCurrent()) options.onFailure(error);
   }
 }
+
+/** Bound a pending cancellation's UI wait. The late network operation may still
+ * complete: server cancellation is idempotent, and polling reconciles its state. */
+export async function withCallSignalDeadline<T>(signal: () => Promise<T>, timeoutMs = 12_000): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([signal(), new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error("Call cancellation confirmation timed out.")), timeoutMs);
+    })]);
+  } finally { if (timer) clearTimeout(timer); }
+}

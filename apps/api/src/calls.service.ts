@@ -628,25 +628,27 @@ export class CallsService {
   }
 
   async cancel(userId: string, callId: string): Promise<CallSession> {
-    const call = await this.prisma.callSession.findUnique({
-      where: { id: callId }, include: { initiator: true, receiver: true },
-    });
-    if (!call) throw new NotFoundException({ code: "CALL_NOT_FOUND", message: "Call not found." });
-    if (call.initiatorId !== userId || (call.status !== "QUEUED" && call.status !== "RINGING")) {
-      throw new ForbiddenException({ code: "CALL_NOT_CANCELLABLE", message: "This call cannot be cancelled." });
+    // Compare-and-set distinguishes cancel-before-answer from a concurrent
+    // accept. A retry of an already terminal call returns that same receipt.
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const call = await this.prisma.callSession.findUnique({
+        where: { id: callId }, include: { initiator: true, receiver: true },
+      });
+      if (!call) throw new NotFoundException({ code: "CALL_NOT_FOUND", message: "Call not found." });
+      if (call.initiatorId !== userId) throw new ForbiddenException({ code: "CALL_NOT_CANCELLABLE", message: "This call cannot be cancelled by this account." });
+      if (!["QUEUED", "RINGING", "ACTIVE"].includes(call.status)) return this.toWire(call, call.receiver);
+      const wasActive = call.status === "ACTIVE";
+      const changed = await this.prisma.callSession.updateMany({
+        where: { id: callId, initiatorId: userId, status: wasActive ? "ACTIVE" : { in: ["QUEUED", "RINGING"] } },
+        data: { status: wasActive ? "ENDED" : "CANCELLED", endedAt: new Date(), initiatorProviderPresent: false, receiverProviderPresent: false },
+      });
+      if (changed.count !== 1) continue;
+      if (wasActive) await closeLiveKitCallRooms([call]);
+      const updated = await this.prisma.callSession.findUnique({ where: { id: callId }, include: { initiator: true, receiver: true } });
+      if (!updated) throw new NotFoundException({ code: "CALL_NOT_FOUND", message: "Call not found." });
+      return this.toWire(updated, updated.receiver);
     }
-    const changed = await this.prisma.callSession.updateMany({
-      where: { id: callId, initiatorId: userId, status: { in: ["QUEUED", "RINGING"] } },
-      data: { status: "CANCELLED", endedAt: new Date() },
-    });
-    if (changed.count !== 1) {
-      throw new ForbiddenException({ code: "CALL_NOT_CANCELLABLE", message: "This call can no longer be cancelled." });
-    }
-    const updated = await this.prisma.callSession.findUnique({
-      where: { id: callId }, include: { initiator: true, receiver: true },
-    });
-    if (!updated) throw new NotFoundException({ code: "CALL_NOT_FOUND", message: "Call not found." });
-    return this.toWire(updated, updated.receiver);
+    throw new ConflictException({ code: "CALL_NOT_CANCELLABLE", message: "Could not confirm call cancellation. Retry." });
   }
 
   async decline(userId: string, callId: string): Promise<CallSession> {

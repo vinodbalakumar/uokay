@@ -273,6 +273,29 @@ describe("CallsService state transitions", () => {
     expect(updateMany).not.toHaveBeenCalled();
   });
 
+  it("cancels unanswered calls once and returns the same terminal receipt on retry", async()=>{
+    const ringing={...call(viewerId,otherId,"RINGING"),startedAt:null,endedAt:null};
+    const terminated={...ringing,status:"CANCELLED" as const,endedAt:new Date()};
+    let current:typeof ringing|typeof terminated=ringing;
+    const updateMany=jest.fn(async()=>{current=terminated;return {count:1};});
+    const svc=new CallsService({callSession:{findUnique:async()=>current,updateMany}} as unknown as PrismaService);
+    await expect(svc.cancel(viewerId,ringing.id)).resolves.toMatchObject({status:"CANCELLED",startedAt:null});
+    await expect(svc.cancel(viewerId,ringing.id)).resolves.toMatchObject({status:"CANCELLED",startedAt:null});
+    expect(updateMany).toHaveBeenCalledTimes(1);
+    await expect(svc.cancel(otherId,ringing.id)).rejects.toMatchObject({response:{code:"CALL_NOT_CANCELLABLE"}});
+  });
+
+  it("ends an accepted race instead of leaving a call ringing after cancel", async()=>{
+    const ringing={...call(viewerId,otherId,"RINGING"),startedAt:null,endedAt:null};
+    const active={...ringing,status:"ACTIVE" as const,startedAt:new Date()};
+    const ended={...active,status:"ENDED" as const,endedAt:new Date()};
+    let current:typeof ringing|typeof active|typeof ended=ringing;
+    const updateMany=jest.fn(async()=>{if(current.status==="RINGING"){current=active;return {count:0};}current=ended;return {count:1};});
+    const svc=new CallsService({callSession:{findUnique:async()=>current,updateMany}} as unknown as PrismaService);
+    await expect(svc.cancel(viewerId,ringing.id)).resolves.toMatchObject({status:"ENDED"});
+    expect(updateMany).toHaveBeenCalledTimes(2);
+  });
+
   it("rejects cancellation if the call stopped being queued or ringing", async () => {
     const ringing = call(viewerId, otherId, "RINGING");
     const updateMany = jest.fn<() => Promise<{ count: number }>>().mockResolvedValue({ count: 0 });

@@ -29,9 +29,9 @@ test("call content alone scrolls beneath a safe-area root and all call actions s
 test("pinned controls preserve call-stage actions, busy guards, media status, and recording consent", () => {
   assert.match(page, /call\?\.status === "ENDED"[\s\S]*?<CallFeedbackScreen/);
   assert.match(page, /incomingRinging \? <>[\s\S]*?testID="call-accept"[^\n]*disabled=\{busy\}[^\n]*onPress=\{\(\) => void acceptIncomingCall\(\)\}/);
-  assert.match(page, /call.status === "ACTIVE" \? <Pressable testID="call-end-conversation"[^\n]*disabled=\{busy\}[^\n]*onPress=\{\(\) => void stopCall\(\)\}/);
+  assert.match(page, /call.status === "ACTIVE" \? <View testID="call-active-controls"[\s\S]*?<Pressable testID="call-end-conversation"[^\n]*disabled=\{busy\}[^\n]*onPress=\{\(\) => void stopCall\(\)\}/);
   assert.match(page, /testID="call-decline"[^\n]*disabled=\{busy\}[^\n]*onPress=\{\(\) => void stopCall\(\)\}/);
-  assert.match(page, /testID="call-cancel"[^\n]*disabled=\{busy\}[^\n]*onPress=\{\(\) => void stopCall\(\)\}/);
+  assert.match(page, /testID="call-cancel"[^\n]*disabled=\{endingCallId === call.id\}[^\n]*onPress=\{\(\) => void stopCall\(\)\}/);
   assert.match(page, /call\.status === "ACTIVE" && call\.provider === "LIVEKIT_LOCAL"[\s\S]*?localMediaStoppedCallId !== call\.id[\s\S]*?<LiveMediaCall/);
   assert.match(page, /This call is using local signaling only/);
   assert.match(page, /<CallRecordingStatusNotice session=\{session\} callId=\{call\.id\}/);

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { callHangupAction, stopMediaBeforeCallSignal } from "../src/call-hangup.ts";
+import { callHangupAction, stopMediaBeforeCallSignal, withCallSignalDeadline } from "../src/call-hangup.ts";
 
 function deferred() {
   let resolve;
@@ -87,4 +87,27 @@ test("hangup prevents a later call poll from mounting local media again", async 
   assert.match(app, /localMediaStoppedCallId !== call\.id/);
   assert.match(app, /stopMediaBeforeCallSignal\(/);
   assert.match(media, /registerLocalStop\(mediaLifecycle\.cleanup\)/);
+});
+
+test("pending cancellation deadline releases UI for idempotent retry", async () => {
+  const late = deferred();
+  await assert.rejects(withCallSignalDeadline(() => late.promise, 5), /timed out/);
+  late.resolve({status:"CANCELLED"});
+  assert.deepEqual(await withCallSignalDeadline(async()=>({status:"CANCELLED"}),50),{status:"CANCELLED"});
+});
+test("ringing cancel skips stale media cleanup and terminal states stop peer ring", async () => {
+  const {readFile} = await import("node:fs/promises");
+  const app = await readFile(new URL("../App.tsx",import.meta.url),"utf8");
+  assert.match(app,/endingCall.status === "ACTIVE" \? callMediaStopRef.current : null/);
+  assert.match(app,/withCallSignalDeadline\(\(\) => cancelCall/);
+  assert.match(app,/\["ENDED", "CANCELLED", "DECLINED", "MISSED", "FAILED"\]\.includes\(latest.status\)/);
+  assert.match(app,/testID="call-cancel"[^\n]*disabled=\{endingCallId === call.id\}/);
+});
+
+test("terminal MISSED cannot display accepted status or offer Cancel",async()=>{
+ const {readFile}=await import("node:fs/promises");
+ const app=await readFile(new URL("../App.tsx",import.meta.url),"utf8");
+ assert.match(app,/call.status === "MISSED" \? "Call missed"/);
+ assert.match(app,/isCallEngaged \? <Pressable testID="call-cancel"/);
+ assert.match(app,/!isCallEngaged \? "Call closed"/);
 });

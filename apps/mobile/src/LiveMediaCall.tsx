@@ -1,1 +1,1 @@
-export { LiveMediaCall } from "./LiveMediaCall.native";
+export { LiveMediaCall, type CallFooterMediaControls } from "./LiveMediaCall.native";

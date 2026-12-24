@@ -52,6 +52,8 @@ import type { NearbyDiscoveryResponse } from "./src/nearby-discovery";
 import { getNearbyDiscovery } from "./src/services/api";
 import { MomentsScreen, canShowMoments, momentsQaEnabled } from "./src/MomentsScreen";
 import { favouritesStore, useFavouritesStore } from "./src/favourites-store";
+import { formatCallDuration } from "./src/call-feedback";
+import { CallGiftTray } from "./src/CallGiftTray";
 import { CallFeedbackScreen } from "./src/CallFeedbackScreen";
 import { canApplyCallRecovery } from "./src/call-recovery-guard";
 import { LiveMediaRoom } from "./src/LiveMediaRoom.native";
@@ -67,9 +69,9 @@ import { ReleaseNotesScreen } from "./src/ReleaseNotesScreen";
 import { ProfileSettingsScreens, type ProfileSettingsView } from "./src/ProfileSettingsScreens";
 import { PROFILE_CHILD_ROUTES, routeForProfileAction, type ProfileAction } from "./src/profile-navigation";
 import { UOkayLogo } from "./src/UOkayLogo";
-import { LiveMediaCall } from "./src/LiveMediaCall";
+import { LiveMediaCall, type CallFooterMediaControls } from "./src/LiveMediaCall";
 import { CallRecordingStatusNotice } from "./src/CallRecordingConsentControl";
-import { callHangupAction, stopMediaBeforeCallSignal } from "./src/call-hangup";
+import { callHangupAction, stopMediaBeforeCallSignal, withCallSignalDeadline } from "./src/call-hangup";
 import { DEFAULT_LANGUAGE_PREFERENCES, UI_LANGUAGE_OPTIONS, CONVERSATION_LANGUAGE_OPTIONS, getSettingsCopy, mergeConversationLanguage, type LanguagePreferences, type UiLanguage } from "./src/language-preferences";
 import { loadLanguagePreferences, saveLanguagePreferences } from "./src/language-preference-storage";
 import { acceptCall, acceptFriendRequest, ApiRequestError, blockUser, cancelCall, claimSpinReward, clearSession, confirmSessionSwitch, consumeSessionReplacedNotice, createConversation, createFriendRequest, createLiveRoom, disconnectPresence, endCall, endLiveRoom, getBlockedAccounts, getCall, getCurrentCall, getConversationMessages, getConversations, getCreatorApplication, getCreatorDiscovery, getDemoWallet, getFriends, getLiveRoom, getLiveRooms, getNotifications, getOnboardingStatus, getRandomConnectPricing, getRecommended, getSpinHistory, getSpinStatus, joinLiveRoom, joinLiveRoomWithConsent, leaveLiveRoom, markAllNotificationsRead as markAllNotificationsReadApi, markNotificationRead, promoteLiveRoomSpeaker, refreshPresence, revalidateSession, removeFriendRequest, requestOtp, restoreSession, sendConversationMessage, startDirectCall, startMatch, submitReport, subscribeSessionInvalidated, unblockUser, updateProfile, verifyOtp } from "./src/services/api";
@@ -394,6 +396,13 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
   const [bio, setBio] = useState("");
   const [languagePreferences, setLanguagePreferences] = useState<LanguagePreferences>(DEFAULT_LANGUAGE_PREFERENCES);
   const [call, setCall] = useState<CallSession | null>(null);
+  const [endingCallId, setEndingCallId] = useState<string | null>(null);
+  const [activeMediaControls, setActiveMediaControls] = useState<{callId: string; controls: CallFooterMediaControls} | null>(null);
+  const registerActiveMediaControls = useCallback((callId: string, controls: CallFooterMediaControls) => {
+    const entry = { callId, controls };
+    setActiveMediaControls(entry);
+    return () => setActiveMediaControls(current => current === entry ? null : current);
+  }, []);
   const [localMediaStoppedCallId, setLocalMediaStoppedCallId] = useState<string | null>(null);
   const [callDirection, setCallDirection] = useState<CallHistoryItem["direction"]>("OUTGOING");
   const [callRecoveryLoading, setCallRecoveryLoading] = useState(false);
@@ -1097,10 +1106,10 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
       try {
         const latest = await getCall(session, call.id);
         if (!mounted || userEndedCallIdRef.current === call.id || sessionRef.current?.user.id !== session.user.id || callRef.current?.id !== call.id || terminalCallKeysRef.current.has(callKey(session.user.id, call.id))) return;
-        if (latest.status === "ENDED" || latest.status === "CANCELLED") terminalCallKeysRef.current.add(callKey(session.user.id, latest.id));
+        if (["ENDED", "CANCELLED", "DECLINED", "MISSED", "FAILED"].includes(latest.status)) terminalCallKeysRef.current.add(callKey(session.user.id, latest.id));
         callRef.current = latest;
         setCall(latest);
-        const neverConnected = !latest.startedAt && (latest.status === "ENDED" || latest.status === "CANCELLED");
+        const neverConnected = !latest.startedAt && ["ENDED", "CANCELLED", "DECLINED", "MISSED", "FAILED"].includes(latest.status);
         if (neverConnected) {
           callRef.current = null;
           setCall(null);
@@ -1375,15 +1384,15 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
   };
 
   const stopCall = async () => {
-    if (!session || !call || userEndedCallIdRef.current === call.id) return; userEndedCallIdRef.current = call.id; stopIncomingRing(); setBusy(true);
+    if (!session || !call || userEndedCallIdRef.current === call.id) return; userEndedCallIdRef.current = call.id; stopIncomingRing(); setEndingCallId(call.id); setBusy(true);
     const endingCall = call;
     const endingSessionUserId = session.user.id;
     const attempt = ++callEndAttemptRef.current;
-    const stopLocalMedia = callMediaStopRef.current;
+    const stopLocalMedia = endingCall.status === "ACTIVE" ? callMediaStopRef.current : null;
     setLocalMediaStoppedCallId(endingCall.id);
     const shouldRateCompletedCall = call.status === "ACTIVE" && Boolean(call.startedAt && call.participant);
     const signal = callHangupAction(call.status, callDirection) === "cancel"
-      ? () => cancelCall(session, endingCall.id)
+      ? () => withCallSignalDeadline(() => cancelCall(session, endingCall.id))
       : () => endCall(session, endingCall.id);
     try {
       await stopMediaBeforeCallSignal({
@@ -1391,17 +1400,21 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
         signal,
         isCurrent: () => callEndAttemptRef.current === attempt && sessionRef.current?.user.id === endingSessionUserId && callRef.current?.id === endingCall.id,
         onEnded: finished => {
-          if (finished.status === "ENDED" || finished.status === "CANCELLED") terminalCallKeysRef.current.add(callKey(endingSessionUserId, finished.id));
-          callRef.current = finished;
-          setCall(finished);
-          setScreen(shouldRateCompletedCall && finished.status === "ENDED" ? "call" : "history");
+          if (["ENDED", "CANCELLED", "DECLINED", "MISSED", "FAILED"].includes(finished.status)) terminalCallKeysRef.current.add(callKey(endingSessionUserId, finished.id));
+          if (!finished.startedAt) {
+            callRef.current = null; setCall(null); setScreen("home");
+            notify("Call closed.");
+          } else {
+            callRef.current = finished; setCall(finished);
+            setScreen(shouldRateCompletedCall && finished.status === "ENDED" ? "call" : "history");
+          }
         },
         onFailure: cause => {
           userEndedCallIdRef.current = null;
-          notify(`Your local call media is stopped, but the call did not end on the server. Tap End conversation to retry. ${errorText(cause)}`, true);
+          notify(`Could not confirm the call ended. Tap ${endingCall.status === "ACTIVE" ? "End call" : "Cancel call"} to retry. ${errorText(cause)}`, true);
         },
       });
-    } finally { setBusy(false); }
+    } finally { if (callEndAttemptRef.current === attempt) { setEndingCallId(null); setBusy(false); } }
   };
 
   const acceptIncomingCall = async () => {
@@ -2114,6 +2127,9 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
   const personPage = <ScrollView contentContainerStyle={[s.page, centered]}><Pressable accessibilityRole="button" accessibilityLabel="Back to Connect" onPress={() => setScreen("discover")} style={s.back}><Ionicons name="chevron-back" size={24} color={colors.textPrimary} /></Pressable>{person ? <><View style={s.personHead}><Avatar profile={person} size={106} /><Text style={s.heading}>{person.nickname}</Text><Text style={person.presence === "AVAILABLE" ? s.online : person.presence === "BUSY" ? { color: colors.warning, fontSize: 12, fontWeight: "700" } : s.offline}>{profilePresenceCopy(person)}</Text></View><Card><Text style={s.eyebrow}>ABOUT</Text><Text style={s.body}>{person.bio || "Open to a friendly conversation."}</Text><View style={s.chips}>{[...person.languages, ...person.interests].map((x, i) => <Text key={`${x}${i}`} style={[s.chip, i >= person.languages.length && s.chipViolet]}>{x}</Text>)}</View></Card>{availableCallModes(person).length ? <View style={s.connectActions}>{availableCallModes(person).map(mode => <Pressable key={mode} accessibilityRole="button" accessibilityLabel={`${mode === "AUDIO" ? "Join Audio Call" : "Join Video Call"}${randomCallModes.includes(mode) ? "" : ", unavailable in your Call Settings"}`} accessibilityHint={randomCallModes.includes(mode) ? undefined : callerCallModeDisabledHint(mode)} accessibilityState={{ disabled: busy || !randomCallModes.includes(mode) }} disabled={busy || !randomCallModes.includes(mode)} onPress={() => void callProfile(person, mode)} style={[mode === "AUDIO" ? s.connectModeAudio : s.connectModeVideo, (busy || !randomCallModes.includes(mode)) && s.disabled, !randomCallModes.includes(mode) && { backgroundColor: colors.offlineSurface }]}><Ionicons name={mode === "AUDIO" ? "call-outline" : "videocam-outline"} size={17} color={randomCallModes.includes(mode) ? colors.white : colors.textMuted} /><Text style={[s.connectModeText, !randomCallModes.includes(mode) && { color: colors.textMuted }]}>{mode === "AUDIO" ? "Join Audio Call" : "Join Video Call"}</Text></Pressable>)}</View> : null}{availableCallModes(person).some(mode => !randomCallModes.includes(mode)) ? <Notice text={availableCallModes(person).filter(mode => !randomCallModes.includes(mode)).map(callerCallModeDisabledHint).join(" ")} /> : null}{friendsOverview?.friends.some(friend => friend.id === person.id) ? <Notice text="You're friends. Open Friends to start a private text conversation." /> : friendsOverview?.outgoing.some(request => request.user.id === person.id) ? <Notice text="Your friend request is pending." /> : <Button label="Add friend" icon="person-add-outline" variant="outline" onPress={() => void sendFriendRequest(person)} loading={busy} />}{person.presence === "BUSY" ? <Notice text="This person is busy and is not taking new calls." /> : null}<Button label="Report this person" icon="flag-outline" variant="outline" onPress={() => startReport(person)} /><Button label="Block this person" icon="ban-outline" variant="danger" onPress={() => block(person)} /></> : <Empty icon="person-outline" title="Profile unavailable" body="This suggestion is no longer available." action="Back to Connect" onPress={() => setScreen("discover")} />}</ScrollView>;
 
   const incomingRinging = Boolean(call && callDirection === "INCOMING" && call.status === "RINGING");
+  const isCallEngaged = Boolean(call && ["QUEUED", "RINGING", "ACTIVE"].includes(call.status));
+  const mediaFooter = call?.status === "ACTIVE" && call.provider === "LIVEKIT_LOCAL" && localMediaStoppedCallId !== call.id && activeMediaControls?.callId === call.id ? activeMediaControls.controls : null;
+  const activeVideoSurface = Boolean(call?.status === "ACTIVE" && call.mode === "VIDEO" && call.provider === "LIVEKIT_LOCAL" && session && localMediaStoppedCallId !== call.id);
   const callPage = call?.status === "ENDED" && call.startedAt && call.participant && session
     ? <CallFeedbackScreen key={call.id} session={session} call={call} onDone={() => {
       if (sessionRef.current?.user.id !== session.user.id || (callRef.current && callRef.current.id !== call.id)) return;
@@ -2131,35 +2147,36 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
         <View style={callStyles.header}>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={call.status === "ACTIVE" ? "Return to Home" : incomingRinging ? "Decline incoming call" : "Cancel call request"}
+            accessibilityLabel={!isCallEngaged || call.status === "ACTIVE" ? "Return to Home" : incomingRinging ? "Decline incoming call" : "Cancel call request"}
             disabled={busy && call.status !== "ACTIVE"}
             accessibilityState={{ disabled: busy && call.status !== "ACTIVE" }}
-            onPress={() => call.status === "ACTIVE" ? setScreen("home") : void stopCall()}
+            onPress={() => !isCallEngaged || call.status === "ACTIVE" ? setScreen("home") : void stopCall()}
             style={callStyles.backButton}
           ><Ionicons name={call.status === "ACTIVE" ? "chevron-back" : "close"} size={21} color={colors.textPrimary} /></Pressable>
-          <Text style={callStyles.headerTitle}>{call.status === "ACTIVE" ? "Call accepted" : incomingRinging ? "Incoming call" : "Calling"}</Text>
-          <View style={callStyles.secureTag}><Ionicons name="lock-closed" size={12} color={colors.textSecondary} /><Text style={callStyles.secureTagText}>PRIVATE</Text></View>
+          <Text style={callStyles.headerTitle}>{!isCallEngaged ? "Call closed" : call.status === "ACTIVE" ? "Call accepted" : incomingRinging ? "Incoming call" : "Calling"}</Text>
+          {call.status === "ACTIVE" && call.provider === "LIVEKIT_LOCAL" && call.participant ? <View accessibilityLabel="Private call" style={callStyles.secureTag}><Ionicons name="lock-closed" size={13} color={colors.success} /><Text style={callStyles.secureTagText}>Private call</Text></View> : <View style={{ width: 48 }} />}
         </View>
-        <View style={callStyles.stageBadge}>
+        {!activeVideoSurface && isCallEngaged ? <View style={callStyles.stageBadge}>
           <View style={[callStyles.stageDot, call.status === "ACTIVE" && callStyles.stageDotActive]} />
           <Ionicons name={call.mode === "AUDIO" ? "call" : "videocam"} size={14} color={call.mode === "VIDEO" ? colors.secondary : colors.primaryButton} />
           <Text style={callStyles.stageBadgeText}>{call.mode === "AUDIO" ? "AUDIO CALL" : "VIDEO CALL"}</Text>
           <Text style={callStyles.stageDivider}>·</Text>
           <Text style={callStyles.stageBadgeText}>{call.status === "ACTIVE" ? "ACCEPTED" : incomingRinging ? "INCOMING" : "OUTGOING"}</Text>
-        </View>
-        <View style={callStyles.hero}>
+        </View> : null}
+        {!activeVideoSurface ? <View style={callStyles.hero}>
           <CallStageHalos enabled={appIsForeground && (call.status === "QUEUED" || call.status === "RINGING")} />
           <View style={callStyles.avatarFrame}><Avatar profile={call.participant} size={118} /></View>
           <View style={[callStyles.modeBadge, call.mode === "VIDEO" && callStyles.modeBadgeVideo]}>
             <Ionicons name={call.mode === "AUDIO" ? "call" : "videocam"} size={18} color={colors.white} />
           </View>
-        </View>
+        </View> : null}
         <View style={callStyles.identity}>
           <Text numberOfLines={1} style={callStyles.name}>{incomingRinging ? `${call.participant?.nickname ?? "A UOkay member"} is calling` : call.participant?.nickname ?? "Finding someone to talk to"}</Text>
-          <Text style={callStyles.statusTitle}>{call.status === "QUEUED" ? "Connecting you…" : call.status === "RINGING" ? incomingRinging ? "Ready when you are" : "Ringing…" : "Call accepted"}</Text>
-          <Text style={callStyles.statusCopy}>{incomingRinging ? "Accept to start your private conversation." : call.status === "QUEUED" ? "We’re finding someone available for a conversation." : call.status === "RINGING" ? `Waiting for ${call.participant?.nickname ?? "them"} to answer.` : "The other person accepted. Check the media status below before speaking."}</Text>
+          <Text style={callStyles.statusTitle}>{call.status === "MISSED" ? "Call missed" : call.status === "CANCELLED" ? "Call cancelled" : call.status === "DECLINED" ? "Call declined" : call.status === "FAILED" ? "Call unavailable" : call.status === "ENDED" ? "Call ended" : call.status === "QUEUED" ? "Connecting you." : call.status === "RINGING" ? incomingRinging ? "Ready when you are" : "Ringing." : "Call accepted"}</Text>
+          {call.status === "ACTIVE" && call.startedAt ? <CallElapsed startedAt={call.startedAt} /> : null}
+          {!activeVideoSurface && isCallEngaged ? <Text style={callStyles.statusCopy}>{incomingRinging ? "Accept to start your private conversation." : call.status === "QUEUED" ? "We’re finding someone available for a conversation." : call.status === "RINGING" ? `Waiting for ${call.participant?.nickname ?? "them"} to answer.` : "The other person accepted. Check the media status below before speaking."}</Text> : null}
         </View>
-        {call.status === "ACTIVE" && call.provider === "LIVEKIT_LOCAL" && session && localMediaStoppedCallId !== call.id ? <View style={callStyles.media}><LiveMediaCall session={session} callId={call.id} mode={call.mode} registerLocalStop={registerCallMediaStop} /></View> : call.status === "ACTIVE" && localMediaStoppedCallId !== call.id ? <Notice text="This call is using local signaling only. Start the local media service to enable audio and video." /> : null}
+        {call.status === "ACTIVE" && call.provider === "LIVEKIT_LOCAL" && session && localMediaStoppedCallId !== call.id ? <View style={[callStyles.media, activeVideoSurface && callStyles.videoMedia]}><LiveMediaCall session={session} callId={call.id} mode={call.mode} registerLocalStop={registerCallMediaStop} registerControls={registerActiveMediaControls} /></View> : call.status === "ACTIVE" && localMediaStoppedCallId !== call.id ? <Notice text="This call is using local signaling only. Start the local media service to enable audio and video." /> : null}
         {call.status === "ACTIVE" && session ? <CallRecordingStatusNotice session={session} callId={call.id} /> : null}
         {call.status === "ACTIVE" ? <View style={callStyles.actions}><Button label="Report this person" icon="flag-outline" variant="outline" onPress={() => startReport(call.participant)} /></View> : null}
         <Text style={callStyles.footerNote}>You can leave the call at any time.</Text>
@@ -2167,6 +2184,7 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
       </ScrollView>
       {call ? <View testID="call-action-footer" style={callStyles.actionFooter}>
         <View style={callStyles.footerActions}>
+          {call.status === "ACTIVE" && session && call.participant && call.participant.id !== session.user.id ? <CallGiftTray key={session.user.id + ":" + call.id} session={session} callId={call.id} peerId={call.participant.id} balance={demoBalance} onBalanceChanged={() => void loadDemoBalance()} /> : null}
           {incomingRinging ? <>
             <Pressable testID="call-accept" accessibilityRole="button" accessibilityState={{ disabled: busy }} disabled={busy} onPress={() => void acceptIncomingCall()} style={[callStyles.primaryAction, call.mode === "VIDEO" && callStyles.primaryVideo, busy && s.disabled]}>
               <Ionicons name={call.mode === "VIDEO" ? "videocam" : "call"} size={19} color={colors.white} /><Text style={callStyles.primaryActionText}>{call.mode === "VIDEO" ? "Accept video" : "Accept audio"}</Text>
@@ -2174,11 +2192,24 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
             <Pressable testID="call-decline" accessibilityRole="button" accessibilityState={{ disabled: busy }} disabled={busy} onPress={() => void stopCall()} style={[callStyles.secondaryAction, busy && s.disabled]}>
               <Ionicons name="close" size={18} color={colors.error} /><Text style={callStyles.secondaryActionText}>Decline</Text>
             </Pressable>
-          </> : call.status === "ACTIVE" ? <Pressable testID="call-end-conversation" accessibilityRole="button" accessibilityLabel="End conversation" accessibilityState={{ disabled: busy }} disabled={busy} onPress={() => void stopCall()} style={[callStyles.endAction, busy && s.disabled]}>
-            <Ionicons name="call" size={18} color={colors.white} /><Text style={callStyles.primaryActionText}>End conversation</Text>
-          </Pressable> : <Pressable testID="call-cancel" accessibilityRole="button" accessibilityLabel="Cancel call request" accessibilityState={{ disabled: busy }} disabled={busy} onPress={() => void stopCall()} style={[callStyles.cancelAction, busy && s.disabled]}>
-            <Ionicons name="close-circle-outline" size={19} color={colors.error} /><Text style={callStyles.cancelActionText}>{busy ? "Cancelling…" : "Cancel call"}</Text>
-          </Pressable>}
+          </> : call.status === "ACTIVE" ? <View testID="call-active-controls" style={callStyles.activeControls}>
+            {call.provider === "LIVEKIT_LOCAL" && localMediaStoppedCallId !== call.id ? <>
+              <Pressable testID="call-microphone-control" accessibilityRole="button" accessibilityLabel={mediaFooter ? mediaFooter.microphoneEnabled ? "Mute microphone" : "Unmute microphone" : "Microphone unavailable"} accessibilityState={{ disabled: busy || !mediaFooter || mediaFooter.disabled, selected: Boolean(mediaFooter && !mediaFooter.microphoneEnabled) }} disabled={busy || !mediaFooter || mediaFooter.disabled} onPress={() => mediaFooter?.toggleMicrophone()} style={[callStyles.mediaAction, mediaFooter && !mediaFooter.microphoneEnabled && callStyles.mediaActionOff, (busy || !mediaFooter || mediaFooter.disabled) && s.disabled]}>
+                <View style={[callStyles.controlCircle, mediaFooter && !mediaFooter.microphoneEnabled && callStyles.controlCircleOff]}><Ionicons name={mediaFooter?.microphoneEnabled ? "mic-outline" : "mic-off-outline"} size={24} color={colors.textPrimary} /></View>
+                <Text style={callStyles.mediaActionText}>{mediaFooter ? mediaFooter.microphoneEnabled ? "Mute" : "Unmute" : "Mic"}</Text>
+              </Pressable>
+              <Pressable testID="call-audio-output-control" accessibilityRole="button" accessibilityLabel="Choose audio output" accessibilityState={{ disabled: busy || !mediaFooter || mediaFooter.disabled }} disabled={busy || !mediaFooter || mediaFooter.disabled} onPress={() => mediaFooter?.chooseAudioOutput()} style={[callStyles.mediaAction, (busy || !mediaFooter || mediaFooter.disabled) && s.disabled]}><View style={callStyles.controlCircle}><Ionicons name="volume-high-outline" size={23} color={colors.textPrimary}/></View><Text style={callStyles.mediaActionText}>Speaker</Text></Pressable>
+              {call.mode === "VIDEO" ? <Pressable testID="call-camera-control" accessibilityRole="button" accessibilityLabel={mediaFooter ? mediaFooter.cameraEnabled ? "Turn camera off" : "Turn camera on" : "Camera unavailable"} accessibilityState={{ disabled: busy || !mediaFooter || mediaFooter.disabled, selected: Boolean(mediaFooter && !mediaFooter.cameraEnabled) }} disabled={busy || !mediaFooter || mediaFooter.disabled} onPress={() => mediaFooter?.toggleCamera()} style={[callStyles.mediaAction, mediaFooter && !mediaFooter.cameraEnabled && callStyles.mediaActionOff, (busy || !mediaFooter || mediaFooter.disabled) && s.disabled]}>
+                <View style={[callStyles.controlCircle, mediaFooter && !mediaFooter.cameraEnabled && callStyles.controlCircleOff]}><Ionicons name={mediaFooter?.cameraEnabled ? "videocam-outline" : "videocam-off-outline"} size={24} color={colors.textPrimary} /></View>
+                <Text style={callStyles.mediaActionText}>{mediaFooter ? mediaFooter.cameraEnabled ? "Camera off" : "Camera on" : "Camera"}</Text>
+              </Pressable> : null}
+            </> : null}
+            <Pressable testID="call-end-conversation" accessibilityRole="button" accessibilityLabel="End conversation" accessibilityState={{ disabled: busy }} disabled={busy} onPress={() => void stopCall()} style={[callStyles.endAction, callStyles.endCompact, busy && s.disabled]}>
+              <View style={callStyles.endCircle}><Ionicons name="call" size={24} color={colors.white} /></View><Text style={callStyles.endCompactText}>End call</Text>
+            </Pressable>
+          </View> : isCallEngaged ? <Pressable testID="call-cancel" accessibilityRole="button" accessibilityLabel="Cancel call request" accessibilityState={{ disabled: endingCallId === call.id, busy: endingCallId === call.id }} disabled={endingCallId === call.id} onPress={() => void stopCall()} style={[callStyles.cancelAction, endingCallId === call.id && s.disabled]}>
+            <Ionicons name="close-circle-outline" size={19} color={colors.error} /><Text style={callStyles.cancelActionText}>{endingCallId === call.id ? "Cancelling." : "Cancel call"}</Text>
+          </Pressable> : <Pressable accessibilityRole="button" accessibilityLabel="Back to Recents" onPress={() => { callRef.current = null; setCall(null); setScreen("history"); }} style={callStyles.primaryAction}><Text style={callStyles.primaryActionText}>Back to Recents</Text></Pressable>}
         </View>
       </View> : null}
     </View>;
@@ -2410,32 +2441,40 @@ function CallStageHalos({ enabled }: { enabled: boolean }) {
   </>;
 }
 
+function CallElapsed({ startedAt }: { startedAt: string }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => { const timer = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(timer); }, [startedAt]);
+  return <Text accessibilityLabel="Call elapsed time" style={callStyles.elapsed}>{formatCallDuration(startedAt, new Date(now).toISOString())}</Text>;
+}
+
 const callStyles = StyleSheet.create({
   frame: { flex: 1, minHeight: 0, width: "100%", backgroundColor: colors.background },
   scroll: { flex: 1, minHeight: 0, width: "100%" },
   actionFooter: { flexShrink: 0, width: "100%", alignItems: "center", paddingHorizontal: 22, paddingTop: 10, paddingBottom: 10, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border, backgroundColor: colors.surface },
   footerActions: { width: "100%", maxWidth: 460, gap: 8 },
-  page: { flexGrow: 1, width: "100%", alignItems: "center", paddingHorizontal: 22, paddingTop: 12, paddingBottom: 16, gap: 18, backgroundColor: colors.background },
+  page: { flexGrow: 1, width: "100%", alignItems: "center", paddingHorizontal: 22, paddingTop: 12, paddingBottom: 16, gap: 12, backgroundColor: colors.background },
   header: { width: "100%", maxWidth: 520, minHeight: 48, flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   backButton: { width: sizes.touchTarget, height: sizes.touchTarget, alignItems: "center", justifyContent: "center", borderRadius: 22, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white },
   headerTitle: { flexShrink: 1, minWidth: 0, color: colors.textPrimary, fontSize: 15, fontWeight: "800", textAlign: "center" },
-  secureTag: { flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 9, paddingVertical: 7, borderRadius: 20, backgroundColor: colors.white, borderWidth: 1, borderColor: colors.border },
-  secureTagText: { color: colors.textSecondary, fontSize: 8, fontWeight: "900", letterSpacing: 0.65 },
+  secureTag: { flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 8, paddingVertical: 5, borderRadius: 20, backgroundColor: colors.successSurface },
+  secureTagText: { color: colors.success, fontSize: 10, fontWeight: "700" },
   stageBadge: { maxWidth: "100%", flexDirection: "row", flexWrap: "wrap", justifyContent: "center", alignItems: "center", gap: 7, paddingHorizontal: 14, paddingVertical: 9, borderRadius: 24, borderWidth: 1, borderColor: colors.callStageBadgeBorder, backgroundColor: colors.pinkSurface },
   stageDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: colors.primary },
   stageDotActive: { backgroundColor: colors.success },
   stageBadgeText: { color: colors.primaryButton, fontSize: 9, fontWeight: "900", letterSpacing: 0.65 },
   stageDivider: { color: colors.textMuted, fontSize: 13 },
-  hero: { width: 276, maxWidth: "100%", height: 276, alignItems: "center", justifyContent: "center", marginTop: 3 },
-  heroHaloOuter: { position: "absolute", width: 276, maxWidth: "100%", height: 276, borderRadius: 138, backgroundColor: colors.pinkSurface },
-  heroHaloInner: { position: "absolute", width: 222, height: 222, borderRadius: 111, borderWidth: 1, borderColor: colors.callHeroHaloBorder, backgroundColor: colors.callHeroHaloSurface },
+  hero: { width: 230, maxWidth: "100%", height: 230, alignItems: "center", justifyContent: "center", marginTop: 3 },
+  heroHaloOuter: { position: "absolute", width: 230, maxWidth: "100%", height: 230, borderRadius: 115, backgroundColor: colors.pinkSurface },
+  heroHaloInner: { position: "absolute", width: 184, height: 184, borderRadius: 92, borderWidth: 1, borderColor: colors.callHeroHaloBorder, backgroundColor: colors.callHeroHaloSurface },
   avatarFrame: { width: 138, height: 138, alignItems: "center", justifyContent: "center", borderRadius: 70, borderWidth: 5, borderColor: colors.white, backgroundColor: colors.white, shadowColor: colors.primaryButton, shadowOpacity: 0.12, shadowRadius: 18, shadowOffset: { width: 0, height: 7 }, elevation: 4 },
-  modeBadge: { position: "absolute", right: 57, top: 54, width: 43, height: 43, alignItems: "center", justifyContent: "center", borderRadius: 22, borderWidth: 3, borderColor: colors.white, backgroundColor: colors.primaryButton },
+  modeBadge: { position: "absolute", right: 40, top: 40, width: 43, height: 43, alignItems: "center", justifyContent: "center", borderRadius: 22, borderWidth: 3, borderColor: colors.white, backgroundColor: colors.primaryButton },
   modeBadgeVideo: { backgroundColor: colors.secondary },
   identity: { width: "100%", maxWidth: 480, alignItems: "center", gap: 7 },
-  name: { maxWidth: "100%", color: colors.textPrimary, fontSize: 27, fontWeight: "800", letterSpacing: -0.5, textAlign: "center" },
+  name: { maxWidth: "100%", color: colors.textPrimary, fontSize: 23, fontWeight: "800", letterSpacing: -0.5, textAlign: "center" },
   statusTitle: { color: colors.primaryButton, fontSize: 17, fontWeight: "800", textAlign: "center" },
   statusCopy: { maxWidth: 340, color: colors.textSecondary, fontSize: 13, lineHeight: 19, textAlign: "center" },
+  elapsed: { color: colors.textSecondary, fontSize: 14, fontWeight: "700", fontVariant: ["tabular-nums"] },
+  videoMedia: { flexGrow: 1, minHeight: 300, maxWidth: "100%", padding: 0, borderWidth: 0, backgroundColor: colors.background },
   media: { width: "100%", maxWidth: 520, padding: 15, borderRadius: 22, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white },
   actions: { width: "100%", maxWidth: 460, gap: 10, marginTop: 3 },
   primaryAction: { width: "100%", minHeight: Math.max(54, sizes.touchTarget), paddingVertical: 8, paddingHorizontal: 12, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 9, borderRadius: 17, backgroundColor: colors.primaryButton, shadowColor: colors.primaryButton, shadowOpacity: 0.16, shadowRadius: 12, shadowOffset: { width: 0, height: 5 }, elevation: 3 },
@@ -2445,6 +2484,15 @@ const callStyles = StyleSheet.create({
   secondaryActionText: { flexShrink: 1, textAlign: "center", color: colors.error, fontSize: 14, fontWeight: "800" },
   cancelAction: { width: "100%", maxWidth: 460, minHeight: Math.max(52, sizes.touchTarget), paddingVertical: 8, paddingHorizontal: 12, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, marginTop: 4, borderRadius: 16, borderWidth: 1, borderColor: colors.errorBorder, backgroundColor: colors.callCancelSurface },
   cancelActionText: { flexShrink: 1, textAlign: "center", color: colors.error, fontSize: 14, fontWeight: "800" },
+  activeControls: { width: "100%", flexDirection: "row", flexWrap: "wrap", alignItems: "stretch", justifyContent: "center", gap: 10 },
+  mediaAction: { flex: 1, minWidth: 58, minHeight: Math.max(68, sizes.touchTarget), alignItems: "center", justifyContent: "center", paddingVertical: 4, paddingHorizontal: 2, gap: 4 },
+  mediaActionOff: { opacity: 1 },
+  controlCircle: { width: 48, height: 48, borderRadius: 24, alignItems: "center", justifyContent: "center", backgroundColor: colors.white, borderWidth: 1, borderColor: colors.border },
+  controlCircleOff: { backgroundColor: colors.pinkSurface, borderColor: colors.pinkBorder },
+  endCircle: { width: 52, height: 52, borderRadius: 26, alignItems: "center", justifyContent: "center", backgroundColor: colors.error },
+  mediaActionText: { color: colors.textPrimary, fontSize: 12, fontWeight: "800", textAlign: "center" },
+  endCompact: { width: "auto", flex: 1, minWidth: 72, minHeight: Math.max(68, sizes.touchTarget), flexDirection: "column", gap: 4, paddingVertical: 2, paddingHorizontal: 2, backgroundColor: colors.surface },
+  endCompactText: { color: colors.error, fontSize: 12, fontWeight: "900", textAlign: "center" },
   endAction: { width: "100%", minHeight: Math.max(54, sizes.touchTarget), paddingVertical: 8, paddingHorizontal: 12, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 9, borderRadius: 17, backgroundColor: colors.error },
   footerNote: { color: colors.textMuted, fontSize: 11, textAlign: "center" },
 });

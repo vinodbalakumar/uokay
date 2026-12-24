@@ -56,6 +56,7 @@ import type {
   UserProfile,
   UserDataExport,
 } from "@uokay/contracts";
+import type { CallGiftCatalog, CallGiftReceipt, PendingCallGift } from "../call-gifts";
 import { Alert, AppState } from "react-native";
 import { API_ROUTES, SPIN_SPONSORED_ROUTE, QA_SPIN_VIDEO_BYTES, QA_SPIN_VIDEO_CONTENT_TYPE, QA_SPIN_VIDEO_SHA256, type QaSpinVideoAttempt, type QaSpinVideoMetadata } from "@uokay/contracts";
 import { SESSION_REPLACED_MESSAGE } from "../session-switch-copy";
@@ -778,6 +779,18 @@ export function renewCallWaitingRoom(session: AuthSession, id: string) {
 
 export function leaveCallWaitingRoom(session: AuthSession, id: string) {
   return request<{ left: true }>(API_ROUTES.waitingCallLease(id), { method: "DELETE" }, accessToken(session));
+}
+
+export function getCallGiftCatalog(session: AuthSession, callId: string) {
+  return request<CallGiftCatalog>(API_ROUTES.call(callId) + "/gifts/catalog", {}, accessToken(session));
+}
+
+export function getCallGifts(session: AuthSession, callId: string) {
+  return request<CallGiftReceipt[]>(API_ROUTES.call(callId) + "/gifts", {}, accessToken(session));
+}
+
+export function sendCallGift(session: AuthSession, callId: string, payload: PendingCallGift) {
+  return request<CallGiftReceipt>(API_ROUTES.call(callId) + "/gifts", { method: "POST", body: JSON.stringify(payload) }, accessToken(session));
 }
 
 export function getCallMediaToken(session: AuthSession, id: string) {
