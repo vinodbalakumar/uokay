@@ -104,6 +104,19 @@ try {
     $resolvedConfigJson = & pnpm exec expo config --json | Out-String
     if ($LASTEXITCODE -ne 0) { throw 'Could not resolve Expo Android configuration.' }
     try { $resolvedConfig = $resolvedConfigJson | ConvertFrom-Json -ErrorAction Stop } catch { throw 'Resolved Expo configuration was not valid JSON.' }
+    # FCM client setup is optional and restricted to the owner's approved QA
+    # project. Prepared stages must not silently retain or omit its native file.
+    $generatedFcm = 'android\app\google-services.json'
+    $expectedFcm = [string]$resolvedConfig.android.googleServicesFile
+    if ($expectedFcm) {
+      if (-not (Test-Path -LiteralPath $generatedFcm -PathType Leaf)) { throw 'QA Firebase native config missing; regenerate the Android stage with the approved QA client configuration.' }
+      $expectedFcmHash = (Get-FileHash -LiteralPath $expectedFcm -Algorithm SHA256).Hash
+      $generatedFcmHash = (Get-FileHash -LiteralPath $generatedFcm -Algorithm SHA256).Hash
+      if ($expectedFcmHash -cne $generatedFcmHash) { throw 'QA Firebase native config does not match resolved Expo config; regenerate the Android stage.' }
+      Add-Content -LiteralPath (Join-Path $out 'release-note.txt') -Value "FCM client configuration: approved QA project (SHA-256 $generatedFcmHash); live delivery not verified."
+    } elseif (Test-Path -LiteralPath $generatedFcm -PathType Leaf) {
+      throw 'Prepared stage contains Firebase client settings but QA FCM was not enabled; regenerate the Android stage.'
+    }
     $admobPackagePath = Join-Path (Get-Location).Path 'node_modules\react-native-google-mobile-ads\package.json'
     if (-not (Test-Path -LiteralPath $admobPackagePath)) { throw 'Locked Google Mobile Ads package is missing after installation.' }
     $admobPackage = Get-Content -LiteralPath $admobPackagePath -Raw | ConvertFrom-Json
