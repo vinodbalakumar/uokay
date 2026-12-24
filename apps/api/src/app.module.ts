@@ -27,6 +27,8 @@ import { RoomsService } from "./rooms.service.js";
 import { RoomGamesService } from "./room-games.service.js";
 import { RoomChatService } from "./room-chat.service.js";
 import { RoomGiftsController, WalletController } from "./wallet.controller.js";
+import { CallGiftsController } from "./call-gifts.controller.js";
+import { CallGiftsService } from "./call-gifts.service.js";
 import { WalletService } from "./wallet.service.js";
 import { CreatorsController } from "./creators.controller.js";
 import { CreatorService } from "./creator.service.js";
@@ -81,6 +83,7 @@ import { CallRecordingConsentService } from "./call-recording-consent.service.js
     RoomsController,
     WalletController,
     RoomGiftsController,
+    CallGiftsController,
     StorePurchaseController,
     CreatorsController,
     NotificationsController,
@@ -116,6 +119,7 @@ import { CallRecordingConsentService } from "./call-recording-consent.service.js
     RoomGamesService,
     RoomChatService,
     WalletService,
+    CallGiftsService,
     StorePurchaseService,
     { provide: STORE_PURCHASE_VERIFIER, useClass: UnavailableStorePurchaseVerifier },
     CreatorService,
