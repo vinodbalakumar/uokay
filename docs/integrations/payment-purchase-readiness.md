@@ -4,7 +4,7 @@ Audit date: 2026-12-23. This note describes source readiness only. No provider a
 
 ## Current product baseline
 
-Owner direction for an India pilot, including the first-ten recharge promotion, distinct earned Flowers liability, call rates, ₹100 withdrawal threshold, unresolved mixed-balance policy, and illustrative economics is recorded separately in the [India monetization model](india-monetization-model.md). That model is planning-only and does not activate checkout, metering, earning, or payout.
+Owner direction for an India pilot, including the first-ten recharge promotion, distinct earned Diamonds liability, call rates, ₹100 withdrawal threshold, unresolved mixed-balance policy, and illustrative economics is recorded separately in the [India monetization model](india-monetization-model.md). That model is planning-only and does not activate checkout, metering, earning, or payout.
 
 - The wallet is an authenticated, persisted **demo ledger** (`DEMO_UCOINS`). Its balance is calculated from ledger entries; it is not a payment wallet, cash balance, redeemable credit, or proof of purchase.
 - The ordinary wallet has no purchase adapter. Its optional `qa-purchase` route is a private QA simulation: development-only feature flag, exact enrolled QA account, accepted terms/privacy, server-owned sample package catalog, row lock, idempotency replay/conflict checks, and a three-per-24-hour limit. It writes a `QA_TEST_COIN_PURCHASE` demo ledger entry and returns non-purchasable/non-redeemable flags. Prices are illustrative test metadata only.

@@ -1,5 +1,7 @@
 # India pilot monetization model and decision record
 
+**Owner correction (Dec 23, 2026):** Diamonds supersede the earlier Flowers terminology. Only eligible earned Diamonds may be withdrawn; purchased and promotional UCoins remain non-cashable. The rate and INR 100 threshold are unchanged.
+
 **Status:** Product decision record and planning model only. No real billing, purchase, earnings, or payout is enabled by this document.
 
 This note records the owner's current India-pilot direction and separates it from assumptions that still need confirmation. Amounts below are illustrations, not a price sheet, earnings promise, tax determination, or profit forecast.
@@ -7,9 +9,9 @@ This note records the owner's current India-pilot direction and separates it fro
 ## Owner-confirmed pilot direction
 
 - Pilot market: India.
-- Proposed service compensation: an eligible opposite-gender recipient earns **one Flower (INR 1) for each three completed, verified connected call minutes**. It is not one Flower per minute. Only the eligible recipient earns this compensation; an eligible call must satisfy server-verifiable connected-media and completion rules.
-- Minimum withdrawal: **100 Flowers = INR 100**, corresponding to **300 eligible connected minutes** at the proposed rate.
-- Earned service compensation is a separate liability ledger from purchased UCoins and promotional/free-spin UCoins. Purchased and promotional UCoins cannot be cashed out. Do not silently convert coin balances to Flowers.
+- Proposed service compensation: an eligible opposite-gender recipient earns **one Diamond (INR 1) for each three completed, verified connected call minutes**. It is not one Diamond per minute. Only the eligible recipient earns this compensation; an eligible call must satisfy server-verifiable connected-media and completion rules.
+- Minimum withdrawal: **100 Diamonds = INR 100**, corresponding to **300 eligible connected minutes** at the proposed rate.
+- Earned service compensation is a separate liability ledger from purchased UCoins and promotional/free-spin UCoins. Purchased and promotional UCoins cannot be cashed out. Do not silently convert coin balances to Diamonds.
 - Before cash-out, require identity, PAN and bank verification, plus provider, legal, tax, fraud, and applicable storefront-policy readiness. None of these gates is evidence of actual approval or current payout availability.
 - Existing Random Connect rates are configured at **10 UCoins/min for audio** and **60 UCoins/min for video**. Real billing remains disabled until verified media connection and metering exist. Current rates must come from the backend pricing contract, not client constants.
 - Initial recharge promotion direction: the **first 10 recharges** receive **2 UCoins per INR 1**. The owner is willing to accept a lower margin for the first three months, but not a loss.
@@ -21,7 +23,7 @@ These are proposals/questions, not approved configuration:
 1. What counts as one of the first ten recharges: globally, per account, per verified person, or another eligibility scope? Can the promotion combine with coupons, store offers, or other discounts?
 2. When does the promotion start and end? Is it ten recharges per user, ten total, or ten per account in a fixed launch window? Define timezone, cutoff, retries, refunds, and abuse exclusions.
 3. Proposed post-promotion rate: **1 UCoin per INR 1**. Owner confirmation and SKU/storefront pricing review are still required.
-4. Decide how calls funded by mixed purchased and promotional balances affect recipient Flowers. Options include no earnings on promotional-funded minutes, proportional attribution, or another rule. Do not enable earnings until one rule is approved, disclosed, and testable.
+4. Decide how calls funded by mixed purchased and promotional balances affect recipient Diamonds. Options include no earnings on promotional-funded minutes, proportional attribution, or another rule. Do not enable earnings until one rule is approved, disclosed, and testable.
 5. Define the exact opposite-gender eligibility rule, identity/age assurance, recipient enrollment/consent, call exclusions, rounding, disconnect and refund treatment, and when a completed minute is final.
 6. Confirm payout cadence, fees, tax withholding/reporting, failed/returned bank transfer behavior, dormant balances, account closure, disputes, appeals, and audit retention with the provider and qualified India counsel/tax advisors.
 
@@ -36,14 +38,14 @@ At the proposed 2 UCoins per INR 1 promotion:
 | Recipient liability | 20 / 3 = **INR 6.67** | Prorated illustration at INR 1 per three completed eligible minutes. Decide whether balances accrue fractionally or round only at a defined settlement boundary. |
 | Hypothetical net after fees/taxes | INR 100 - 30% (INR 30) - INR 6.67 = **INR 63.33** | Before infrastructure, support, refunds/chargebacks, moderation, fraud, payout fees, and other costs. This is not profit. The 30% is a hypothetical scenario, not a confirmed fee or tax rate. |
 | Video usage | 200 / 60 = **3 1/3 minutes** | Illustrative at configured 60 UCoins/minute; actual billing is disabled. |
-| Minimum payout threshold | 100 Flowers x INR 1 = **INR 100**; 100 x 3 = **300 eligible minutes** | This is a threshold calculation, not a guaranteed payout. |
+| Minimum payout threshold | 100 Diamonds x INR 1 = **INR 100**; 100 x 3 = **300 eligible minutes** | This is a threshold calculation, not a guaranteed payout. |
 
 The simple example uses the INR 100 recharge as gross customer payment, assumes all 200 promotional UCoins are spent on eligible audio calls, and uses only the hypothetical 30% deduction. It omits all remaining costs and assumes a confirmed coin-to-call attribution rule that does not yet exist. It must not be used to promise margin or creator earnings.
 
 ## Ledger and consent boundaries
 
-- Keep at least three non-interchangeable accounting domains: purchased UCoins, promotional/free-spin UCoins, and earned Flowers/service compensation. Maintain immutable movement records and source references for audit and reversal.
-- Do not let paid or promotional UCoins become withdrawable. Do not credit Flowers from call intent, ringing, signaling-only sessions, failed calls, disconnected time, or unverified media.
+- Keep at least three non-interchangeable accounting domains: purchased UCoins, promotional/free-spin UCoins, and earned Diamonds/service compensation. Maintain immutable movement records and source references for audit and reversal.
+- Do not let paid or promotional UCoins become withdrawable. Do not credit Diamonds from call intent, ringing, signaling-only sessions, failed calls, disconnected time, or unverified media.
 - Before any paid call, disclose the applicable rate and whether the call can generate eligible recipient compensation. Obtain clear opt-in from the payer for the relevant funding class and clear participation/earnings consent from the recipient. Revoke/decline must prevent the relevant call or earnings path. Record consent version and timestamp without exposing one participant's private financial balance to the other.
 - Mixed-balance calls remain blocked from earnings until the owner chooses and publishes a deterministic allocation rule. The server must enforce the rule from verified spend lots, not trust client-selected labels.
 - Call metering must be server-reconciled against verified media-connected intervals, with idempotent finalization, rate snapshots, pause/disconnect handling, and auditable disputes. A media session that is merely signaling or locally simulated is never billable.
@@ -60,9 +62,9 @@ The simple example uses the INR 100 recharge as gross customer payment, assumes 
 
 - Verify purchaser and earning-recipient identity with a reviewed provider flow. Bind store transactions to one account and make claims/refunds/revocations idempotent. Detect duplicate, refunded, shared, or chargeback-linked transactions.
 - Enforce account eligibility and call limits on the server. Flag collusion, repeated short calls, self-dealing, device/account farms, abnormal payer-recipient pairs, replayed media events, and suspicious rapid balance accumulation for review. Do not automatically confiscate legitimate earnings without a documented appeal path.
-- Reconcile provider transactions, store notifications, purchased lots, call-metering events, Flower accruals, payout requests, bank/provider confirmations, reversals, and manual adjustments. Require immutable audit entries, dual review for sensitive adjustments, and daily exception reports before any payout operation.
-- Prevent duplicate payout through a unique payout request/provider reference, pre-submit balance reservation, idempotent retries, and confirmed terminal states. A failed/returned payout must restore the exact reserved Flowers once. Keep payout provider keys and bank data out of logs.
-- Require a verified balance of at least 100 Flowers, identity/PAN/bank checks, eligible account status, no unresolved fraud hold, and a configured, approved payout route. State clearly if fees, tax deductions, or timing change the recipient net amount.
+- Reconcile provider transactions, store notifications, purchased lots, call-metering events, Diamond accruals, payout requests, bank/provider confirmations, reversals, and manual adjustments. Require immutable audit entries, dual review for sensitive adjustments, and daily exception reports before any payout operation.
+- Prevent duplicate payout through a unique payout request/provider reference, pre-submit balance reservation, idempotent retries, and confirmed terminal states. A failed/returned payout must restore the exact reserved Diamonds once. Keep payout provider keys and bank data out of logs.
+- Require a verified balance of at least 100 Diamonds, identity/PAN/bank checks, eligible account status, no unresolved fraud hold, and a configured, approved payout route. State clearly if fees, tax deductions, or timing change the recipient net amount.
 
 ## Store, provider, and policy launch gates
 
@@ -76,13 +78,13 @@ The simple example uses the INR 100 recharge as gross customer payment, assumes 
 
 Before activation, automated tests should prove:
 
-1. Exactly 3 verified eligible connected minutes accrue 1 Flower; 2:59 does not; a signaling-only or failed call accrues zero.
-2. Duplicate finalization, reconnect/retry, or replayed media events cannot double-accrue call time or Flowers; disconnected gaps are excluded.
-3. Audio/video rates are read from backend configuration; with billing disabled, no UCoins are debited and no Flowers accrue.
+1. Exactly 3 verified eligible connected minutes accrue 1 Diamond; 2:59 does not; a signaling-only or failed call accrues zero.
+2. Duplicate finalization, reconnect/retry, or replayed media events cannot double-accrue call time or Diamonds; disconnected gaps are excluded.
+3. Audio/video rates are read from backend configuration; with billing disabled, no UCoins are debited and no Diamonds accrue.
 4. Purchased, promotional, and spin-granted balances remain distinct; no source can cash out directly.
 5. A mixed-balance call cannot earn until the allocation rule is approved; after approval, server-derived attribution follows exact rounding tests.
 6. First-ten-recharge boundary, competing retries, refund/revocation, duplicate transaction across accounts, and promotion-expiry cases follow the approved scope without duplicate credits.
-7. At 99 Flowers a payout is blocked; at 100 it is only eligible for a guarded request, not automatically sent. Duplicate payout retries do not send twice; failed/returned transfers restore a reserved balance exactly once.
+7. At 99 Diamonds a payout is blocked; at 100 it is only eligible for a guarded request, not automatically sent. Duplicate payout retries do not send twice; failed/returned transfers restore a reserved balance exactly once.
 8. Missing KYC/PAN/bank verification, provider outage, stale or invalid evidence, fraud hold, blocked account, or unverified media all fail closed.
 9. Consent decline/revoke blocks the relevant call/earnings path; disclosure versions and payout state are auditable without revealing another user's balance.
 
