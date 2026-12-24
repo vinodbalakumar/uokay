@@ -30,8 +30,24 @@ test("premium Home Spin banner uses one theme-based motif and preserves real ava
   assert.match(banner, /<RewardWheelArt \/>/);
   assert.match(banner, /\{subtitle\}/);
   assert.match(banner, /\{actionLabel\}/);
-  assert.match(banner, /minHeight: sizes\.touchTarget/);
-  assert.match(banner, /flexWrap: "wrap"/);
+  assert.doesNotMatch(banner, /flexWrap: "wrap"|DAILY REWARDS|chevron-forward/);
+  // Restore exact pre-artwork-change row geometry, including the optional original gift art.
+  assert.match(banner, /banner: \{ width: "100%", minHeight: 82, flexDirection: "row", alignItems: "center", gap: 9, paddingHorizontal: 12, paddingVertical: 10, borderRadius: 18, backgroundColor: colors\.pinkSurface/);
+  assert.match(banner, /art: \{ width: 58, height: 58, alignItems: "center", justifyContent: "center", borderRadius: 29, backgroundColor: colors\.white/);
+  assert.match(banner, /copy: \{ flex: 1, minWidth: 0, gap: 3/);
+  assert.match(banner, /action: \{ minHeight: 44, alignItems: "center", justifyContent: "center", paddingHorizontal: 14, borderRadius: 14, backgroundColor: colors\.primary/);
+  assert.match(banner, /width >= 350 \? <RewardGiftArt compact=\{width < 390\}/);
+  assert.match(banner, /compactRewardArt: \{ width: 48, height: 46/);
+  assert.match(banner, /rewardArt: \{ width: 74, height: 64/);
+  assert.match(banner, /numberOfLines=\{1\} style=\{styles.subtitle\}/);
+  assert.match(banner, /colors\.primary, colors\.secondary, colors\.coins, colors\.accent/);
+  assert.equal((banner.match(/<Pressable\b/g) ?? []).length, 1, "whole card remains the accessible touch target");
+  for (const viewport of [320, 360, 390, 430, 768, 1024]) {
+    const card = Math.min(viewport, viewport >= 840 ? 760 : 600) - 36;
+    const gift = viewport < 350 ? 0 : viewport < 390 ? 48 : 74;
+    const copyWidth = card - 24 - 58 - (gift ? 27 : 18) - gift - 84;
+    assert.ok(copyWidth > 60, "previous row elements retain positive copy width");
+  }
   assert.match(banner, /colors\.spinGold/);
   assert.doesNotMatch(banner, /MiniRewardArt|1000 UCoins|guarantee/i);
   assert.doesNotMatch(app, /MiniRewardArt|MiniSpinWheel/);
