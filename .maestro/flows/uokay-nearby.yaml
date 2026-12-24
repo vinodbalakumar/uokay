@@ -1,9 +1,7 @@
 appId: com.uokay.app
 ---
-# Existing signed-in QA session; exercises the user-facing middle UOkay tab.
-- launchApp:
-    appId: com.uokay.app
-    clearState: false
+# Existing signed-in QA session, already launched by adb/simctl without changing OS permissions.
+# Maestro launchApp may implicitly grant permissions; do not add it to this flow.
 - tapOn:
     id: tab-friends
 - assertVisible:
@@ -14,6 +12,18 @@ appId: com.uokay.app
     id: nearby-friends-screen
 - assertVisible:
     id: nearby-filters-toggle
+- assertVisible:
+    id: nearby-open-wallet
+- assertVisible:
+    id: nearby-refresh
+- tapOn:
+    id: nearby-filters-toggle
+- assertVisible:
+    id: nearby-filters-panel
+- tapOn:
+    id: nearby-filters-toggle
+- assertNotVisible:
+    id: nearby-filters-panel
 - scrollUntilVisible:
     element:
       id: friends-and-chats-section

@@ -1,7 +1,7 @@
 import { Ionicons } from "@expo/vector-icons";
 import type { CallMode, UserProfile } from "@uokay/contracts";
 import React, { useState, type ReactNode } from "react";
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from "react-native";
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { LocalizedText as Text } from "./localization";
 import { ProfileAvatar } from "./ProfileAvatar";
 import { UOkayLogo } from "./UOkayLogo";
@@ -33,22 +33,19 @@ type Props = {
 };
 
 export function NearbyFriendsScreen(props: Props) {
-  const { width } = useWindowDimensions();
-  const parentMaxWidth = width >= 840 ? 760 : 600;
-  const cardWidth = Math.min(width, parentMaxWidth) - 42;
   const [filtersOpen, setFiltersOpen] = useState(false);
   const matches = props.response?.matches ?? [];
   const fallback = props.response?.languageFallback ?? [];
 
   return <View testID="uokay-community-screen" style={styles.root}>
-    <View style={[styles.content, { width: cardWidth }]}>
+    <View style={styles.content}>
       <View style={styles.topbar}>
         <UOkayLogo width={92} height={44} />
         <View style={styles.topbarActions}>
           <View accessibilityLabel={`Demo UCoin balance: ${props.balance === null ? "not available" : props.balance.toLocaleString()}`} accessibilityRole="text" style={styles.balancePill}>
             <Ionicons name="ellipse" size={16} color={colors.coins} />
             <Text numberOfLines={1} style={styles.balanceText}>{props.balanceLoading ? "Loading" : props.balance === null ? "Unavailable" : props.balance.toLocaleString()}</Text>
-            <Text style={styles.balanceUnit}>Demo UCoins</Text>
+            <Text numberOfLines={1} style={styles.balanceUnit}>Demo UCoins</Text>
           </View>
           <Pressable testID="nearby-open-wallet" accessibilityRole="button" accessibilityLabel="Open UCoin options" onPress={props.onWallet} style={styles.walletAction}>
             <Ionicons name="add" size={20} color={colors.white} />
@@ -195,21 +192,22 @@ function ModeButton({ testID, mode, enabled, onPress }: { testID: string; mode: 
 }
 
 const styles = StyleSheet.create({
-  root: { width: "100%", alignItems: "center" },
-  content: { flex: 1, minHeight: 0, maxWidth: 840, gap: spacing.medium, paddingBottom: spacing.small },
-  topbar: { minHeight: 50, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: spacing.small },
-  topbarActions: { flexDirection: "row", alignItems: "center", gap: spacing.xsmall },
-  balancePill: { minHeight: sizes.touchTarget, maxWidth: 200, flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 9, borderRadius: radius.pill, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white },
+  // The parent tab is flex-bounded; pass that height through to the nested ScrollView.
+  root: { flex: 1, minHeight: 0, width: "100%", alignItems: "center" },
+  content: { flex: 1, minHeight: 0, width: "100%", maxWidth: 840, gap: spacing.medium, paddingBottom: spacing.small },
+  topbar: { flexShrink: 0, minHeight: 50, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: spacing.small },
+  topbarActions: { flexShrink: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: spacing.xsmall },
+  balancePill: { flexShrink: 1, minWidth: 0, minHeight: sizes.touchTarget, maxWidth: 200, flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 9, borderRadius: radius.pill, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white },
   balanceText: { maxWidth: 60, color: colors.textPrimary, fontSize: 12, fontWeight: "800", flexShrink: 1 },
-  balanceUnit: { color: colors.textSecondary, fontSize: 9, fontWeight: "700" },
-  walletAction: { width: sizes.touchTarget, height: sizes.touchTarget, alignItems: "center", justifyContent: "center", borderRadius: radius.pill, backgroundColor: colors.primaryButton },
-  titleRow: { flexDirection: "row", alignItems: "center", gap: spacing.small },
+  balanceUnit: { flexShrink: 1, color: colors.textSecondary, fontSize: 9, fontWeight: "700" },
+  walletAction: { flexShrink: 0, width: sizes.touchTarget, height: sizes.touchTarget, alignItems: "center", justifyContent: "center", borderRadius: radius.pill, backgroundColor: colors.primaryButton },
+  titleRow: { flexShrink: 0, flexDirection: "row", alignItems: "center", gap: spacing.small },
   titleCopy: { flex: 1, minWidth: 0, gap: 3 },
   eyebrow: { color: colors.primaryButton, fontSize: 10, fontWeight: "800", letterSpacing: 1.1 },
   title: { color: colors.textPrimary, fontSize: 24, lineHeight: 30, fontWeight: "800" },
   subtitle: { color: colors.textSecondary, fontSize: 12, lineHeight: 18 },
-  refresh: { width: sizes.touchTarget, height: sizes.touchTarget, alignItems: "center", justifyContent: "center", borderRadius: 14, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white },
-  sectionSwitch: { flexDirection: "row", gap: spacing.xsmall, padding: spacing.xsmall, borderRadius: radius.pill, backgroundColor: colors.pinkSurfaceSoft },
+  refresh: { flexShrink: 0, width: sizes.touchTarget, height: sizes.touchTarget, alignItems: "center", justifyContent: "center", borderRadius: 14, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white },
+  sectionSwitch: { flexShrink: 0, flexDirection: "row", gap: spacing.xsmall, padding: spacing.xsmall, borderRadius: radius.pill, backgroundColor: colors.pinkSurfaceSoft },
   sectionTab: { flex: 1, minHeight: sizes.touchTarget, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, paddingHorizontal: spacing.small, borderRadius: radius.pill, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white },
   sectionTabActive: { borderColor: colors.primaryButton, backgroundColor: colors.primaryButton },
   sectionTabText: { color: colors.textMuted, fontSize: 12, fontWeight: "700" },

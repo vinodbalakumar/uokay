@@ -32,6 +32,31 @@ test("Nearby and QA gated Moments use compact native sections and keep the exist
   assert.match(screen, /modeButton: \{ width: sizes\.touchTarget, minHeight: sizes\.touchTarget/);
 });
 
+test("Nearby layout fills the bounded tab and leaves a scrollable body below distinct header controls", () => {
+  // Regression: the unbounded outer View measured only 22 px in native Android QA;
+  // its flex:1 content and nested ScrollView could not receive the parent's height.
+  const app = readFileSync(new URL("../App.tsx", import.meta.url), "utf8");
+  assert.match(app, /const friendsPage = <View style=\{\[s\.page, centered, \{ flex: 1, minHeight: 0 \}\]\}>/);
+  assert.match(screen, /root: \{ flex: 1, minHeight: 0, width: "100%"/);
+  assert.match(screen, /content: \{ flex: 1, minHeight: 0, width: "100%"/);
+  assert.match(screen, /nearbyScroll: \{ flex: 1, minHeight: 0 \}/);
+  assert.match(screen, /momentsContainer: \{ flex: 1, minHeight: 0, width: "100%"/);
+  assert.doesNotMatch(screen, /cardWidth|useWindowDimensions/);
+  for (const style of ["topbar", "titleRow", "sectionSwitch"]) {
+    assert.match(screen, new RegExp(`${style}: \\{ flexShrink: 0,`));
+  }
+  for (const style of ["walletAction", "refresh"]) {
+    assert.match(screen, new RegExp(`${style}: \\{ flexShrink: 0, width: sizes\\.touchTarget, height: sizes\\.touchTarget`));
+  }
+  assert.match(screen, /topbarActions: \{ flexShrink: 1, minWidth: 0/);
+  assert.match(screen, /balancePill: \{ flexShrink: 1, minWidth: 0/);
+  assert.match(screen, /numberOfLines=\{1\} style=\{styles\.balanceUnit\}/);
+  assert.match(appFlow, /id: nearby-open-wallet/);
+  assert.match(appFlow, /id: nearby-refresh/);
+  assert.match(appFlow, /id: nearby-filters-panel/);
+  assert.doesNotMatch(appFlow, /launchApp:/);
+});
+
 test("UOkay tab offers only the synthetic QA gated Moments endpoint and removes blocked creators", () => {
   const app = readFileSync(new URL("../App.tsx", import.meta.url), "utf8");
   const moments = readFileSync(new URL("../src/MomentsScreen.tsx", import.meta.url), "utf8");
