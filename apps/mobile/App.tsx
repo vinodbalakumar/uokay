@@ -2077,12 +2077,16 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
   const incomingRinging = Boolean(call && callDirection === "INCOMING" && call.status === "RINGING");
   const callPage = call?.status === "ENDED" && call.startedAt && call.participant && session
     ? <CallFeedbackScreen session={session} call={call} onDone={() => setScreen("history")} onReport={() => startReport(call.participant)} onBlock={() => call.participant && block(call.participant)} />
-    : <ScrollView contentContainerStyle={[callStyles.page, centered]} showsVerticalScrollIndicator={false}>
+    : <View testID="call-stage-screen" style={callStyles.frame}>
+      {/* The enclosing SafeAreaView supplies system insets. Only call content scrolls. */}
+      <ScrollView testID="call-stage-scroll" style={callStyles.scroll} contentContainerStyle={[callStyles.page, centered]} showsVerticalScrollIndicator={false}>
       {call ? <>
         <View style={callStyles.header}>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={call.status === "ACTIVE" ? "Return to Home" : incomingRinging ? "Decline incoming call" : "Cancel call request"}
+            disabled={busy && call.status !== "ACTIVE"}
+            accessibilityState={{ disabled: busy && call.status !== "ACTIVE" }}
             onPress={() => call.status === "ACTIVE" ? setScreen("home") : void stopCall()}
             style={callStyles.backButton}
           ><Ionicons name={call.status === "ACTIVE" ? "chevron-back" : "close"} size={21} color={colors.textPrimary} /></Pressable>
@@ -2111,24 +2115,27 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
         </View>
         {call.status === "ACTIVE" && call.provider === "LIVEKIT_LOCAL" && session && localMediaStoppedCallId !== call.id ? <View style={callStyles.media}><LiveMediaCall session={session} callId={call.id} mode={call.mode} registerLocalStop={registerCallMediaStop} /></View> : call.status === "ACTIVE" && localMediaStoppedCallId !== call.id ? <Notice text="This call is using local signaling only. Start the local media service to enable audio and video." /> : null}
         {call.status === "ACTIVE" && session ? <CallRecordingStatusNotice session={session} callId={call.id} /> : null}
-        {incomingRinging ? <View style={callStyles.actions}>
-          <Pressable accessibilityRole="button" disabled={busy} onPress={() => void acceptIncomingCall()} style={[callStyles.primaryAction, call.mode === "VIDEO" && callStyles.primaryVideo, busy && s.disabled]}>
-            <Ionicons name={call.mode === "VIDEO" ? "videocam" : "call"} size={19} color={colors.white} /><Text style={callStyles.primaryActionText}>{call.mode === "VIDEO" ? "Accept video" : "Accept audio"}</Text>
-          </Pressable>
-          <Pressable accessibilityRole="button" disabled={busy} onPress={() => void stopCall()} style={[callStyles.secondaryAction, busy && s.disabled]}>
-            <Ionicons name="close" size={18} color={colors.error} /><Text style={callStyles.secondaryActionText}>Decline</Text>
-          </Pressable>
-        </View> : call.status === "ACTIVE" ? <View style={callStyles.actions}>
-          <Pressable accessibilityRole="button" disabled={busy} onPress={() => void stopCall()} style={[callStyles.endAction, busy && s.disabled]}>
-            <Ionicons name="call" size={18} color={colors.white} /><Text style={callStyles.primaryActionText}>End conversation</Text>
-          </Pressable>
-          <Button label="Report this person" icon="flag-outline" variant="outline" onPress={() => startReport(call.participant)} />
-        </View> : <Pressable accessibilityRole="button" accessibilityLabel="Cancel call request" disabled={busy} onPress={() => void stopCall()} style={[callStyles.cancelAction, busy && s.disabled]}>
-          <Ionicons name="close-circle-outline" size={19} color={colors.error} /><Text style={callStyles.cancelActionText}>{busy ? "Cancelling…" : "Cancel call"}</Text>
-        </Pressable>}
+        {call.status === "ACTIVE" ? <View style={callStyles.actions}><Button label="Report this person" icon="flag-outline" variant="outline" onPress={() => startReport(call.participant)} /></View> : null}
         <Text style={callStyles.footerNote}>You can leave the call at any time.</Text>
       </> : <Empty icon="call-outline" title="No active call" body="Start a call from Home or Connect." action="Go home" onPress={() => setScreen("home")} />}
-    </ScrollView>;
+      </ScrollView>
+      {call ? <View testID="call-action-footer" style={callStyles.actionFooter}>
+        <View style={callStyles.footerActions}>
+          {incomingRinging ? <>
+            <Pressable testID="call-accept" accessibilityRole="button" accessibilityState={{ disabled: busy }} disabled={busy} onPress={() => void acceptIncomingCall()} style={[callStyles.primaryAction, call.mode === "VIDEO" && callStyles.primaryVideo, busy && s.disabled]}>
+              <Ionicons name={call.mode === "VIDEO" ? "videocam" : "call"} size={19} color={colors.white} /><Text style={callStyles.primaryActionText}>{call.mode === "VIDEO" ? "Accept video" : "Accept audio"}</Text>
+            </Pressable>
+            <Pressable testID="call-decline" accessibilityRole="button" accessibilityState={{ disabled: busy }} disabled={busy} onPress={() => void stopCall()} style={[callStyles.secondaryAction, busy && s.disabled]}>
+              <Ionicons name="close" size={18} color={colors.error} /><Text style={callStyles.secondaryActionText}>Decline</Text>
+            </Pressable>
+          </> : call.status === "ACTIVE" ? <Pressable testID="call-end-conversation" accessibilityRole="button" accessibilityLabel="End conversation" accessibilityState={{ disabled: busy }} disabled={busy} onPress={() => void stopCall()} style={[callStyles.endAction, busy && s.disabled]}>
+            <Ionicons name="call" size={18} color={colors.white} /><Text style={callStyles.primaryActionText}>End conversation</Text>
+          </Pressable> : <Pressable testID="call-cancel" accessibilityRole="button" accessibilityLabel="Cancel call request" accessibilityState={{ disabled: busy }} disabled={busy} onPress={() => void stopCall()} style={[callStyles.cancelAction, busy && s.disabled]}>
+            <Ionicons name="close-circle-outline" size={19} color={colors.error} /><Text style={callStyles.cancelActionText}>{busy ? "Cancelling…" : "Cancel call"}</Text>
+          </Pressable>}
+        </View>
+      </View> : null}
+    </View>;
 
   const reportPage = <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}><ScrollView contentContainerStyle={[s.page, centered]} keyboardShouldPersistTaps="handled"><Pressable accessibilityRole="button" onPress={() => setScreen(reportReturn)} style={s.back}><Ionicons name="chevron-back" size={24} color={colors.textPrimary} /></Pressable><Text style={s.eyebrow}>COMMUNITY SAFETY</Text><Text style={s.title}>Report a concern.</Text><Text style={s.body}>Choose the closest reason. Details are optional.</Text><Card><Text style={s.fieldLabel}>Reason</Text><View style={s.chips}>{(["HARASSMENT", "INAPPROPRIATE_CONTENT", "UNDERAGE", "SPAM", "OTHER"] as const).map(item => <Pressable accessibilityRole="radio" accessibilityState={{ checked: reportCategory === item }} key={item} onPress={() => setReportCategory(item)} style={[s.reasonChip, reportCategory === item && s.reasonSelected]}><Text style={s.reasonText}>{item.replaceAll("_", " ")}</Text></Pressable>)}</View><Field label="Details (optional)" value={reportDetails} onChangeText={setReportDetails} placeholder="What happened?" multiline />{message ? <Notice text={message} error={error} /> : null}<Button label="Submit report" icon="flag-outline" variant="danger" onPress={() => void sendReport()} loading={busy} /></Card></ScrollView></KeyboardAvoidingView>;
 
@@ -2323,19 +2330,23 @@ const referenceScreenStyles = StyleSheet.create({
 });
 
 const callStyles = StyleSheet.create({
-  page: { flexGrow: 1, width: "100%", alignItems: "center", paddingHorizontal: 22, paddingTop: 12, paddingBottom: 30, gap: 18, backgroundColor: colors.background },
+  frame: { flex: 1, minHeight: 0, width: "100%", backgroundColor: colors.background },
+  scroll: { flex: 1, minHeight: 0, width: "100%" },
+  actionFooter: { flexShrink: 0, width: "100%", alignItems: "center", paddingHorizontal: 22, paddingTop: 10, paddingBottom: 10, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border, backgroundColor: colors.surface },
+  footerActions: { width: "100%", maxWidth: 460, gap: 8 },
+  page: { flexGrow: 1, width: "100%", alignItems: "center", paddingHorizontal: 22, paddingTop: 12, paddingBottom: 16, gap: 18, backgroundColor: colors.background },
   header: { width: "100%", maxWidth: 520, minHeight: 48, flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   backButton: { width: sizes.touchTarget, height: sizes.touchTarget, alignItems: "center", justifyContent: "center", borderRadius: 22, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white },
-  headerTitle: { color: colors.textPrimary, fontSize: 15, fontWeight: "800" },
+  headerTitle: { flexShrink: 1, minWidth: 0, color: colors.textPrimary, fontSize: 15, fontWeight: "800", textAlign: "center" },
   secureTag: { flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 9, paddingVertical: 7, borderRadius: 20, backgroundColor: colors.white, borderWidth: 1, borderColor: colors.border },
   secureTagText: { color: colors.textSecondary, fontSize: 8, fontWeight: "900", letterSpacing: 0.65 },
-  stageBadge: { flexDirection: "row", alignItems: "center", gap: 7, paddingHorizontal: 14, paddingVertical: 9, borderRadius: 24, borderWidth: 1, borderColor: colors.callStageBadgeBorder, backgroundColor: colors.pinkSurface },
+  stageBadge: { maxWidth: "100%", flexDirection: "row", flexWrap: "wrap", justifyContent: "center", alignItems: "center", gap: 7, paddingHorizontal: 14, paddingVertical: 9, borderRadius: 24, borderWidth: 1, borderColor: colors.callStageBadgeBorder, backgroundColor: colors.pinkSurface },
   stageDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: colors.primary },
   stageDotActive: { backgroundColor: colors.success },
   stageBadgeText: { color: colors.primaryButton, fontSize: 9, fontWeight: "900", letterSpacing: 0.65 },
   stageDivider: { color: colors.textMuted, fontSize: 13 },
-  hero: { width: 276, height: 276, alignItems: "center", justifyContent: "center", marginTop: 3 },
-  heroHaloOuter: { position: "absolute", width: 276, height: 276, borderRadius: 138, backgroundColor: colors.pinkSurface },
+  hero: { width: 276, maxWidth: "100%", height: 276, alignItems: "center", justifyContent: "center", marginTop: 3 },
+  heroHaloOuter: { position: "absolute", width: 276, maxWidth: "100%", height: 276, borderRadius: 138, backgroundColor: colors.pinkSurface },
   heroHaloInner: { position: "absolute", width: 222, height: 222, borderRadius: 111, borderWidth: 1, borderColor: colors.callHeroHaloBorder, backgroundColor: colors.callHeroHaloSurface },
   avatarFrame: { width: 138, height: 138, alignItems: "center", justifyContent: "center", borderRadius: 70, borderWidth: 5, borderColor: colors.white, backgroundColor: colors.white, shadowColor: colors.primaryButton, shadowOpacity: 0.12, shadowRadius: 18, shadowOffset: { width: 0, height: 7 }, elevation: 4 },
   modeBadge: { position: "absolute", right: 57, top: 54, width: 43, height: 43, alignItems: "center", justifyContent: "center", borderRadius: 22, borderWidth: 3, borderColor: colors.white, backgroundColor: colors.primaryButton },
@@ -2346,14 +2357,14 @@ const callStyles = StyleSheet.create({
   statusCopy: { maxWidth: 340, color: colors.textSecondary, fontSize: 13, lineHeight: 19, textAlign: "center" },
   media: { width: "100%", maxWidth: 520, padding: 15, borderRadius: 22, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white },
   actions: { width: "100%", maxWidth: 460, gap: 10, marginTop: 3 },
-  primaryAction: { width: "100%", minHeight: 54, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 9, borderRadius: 17, backgroundColor: colors.primaryButton, shadowColor: colors.primaryButton, shadowOpacity: 0.16, shadowRadius: 12, shadowOffset: { width: 0, height: 5 }, elevation: 3 },
+  primaryAction: { width: "100%", minHeight: Math.max(54, sizes.touchTarget), paddingVertical: 8, paddingHorizontal: 12, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 9, borderRadius: 17, backgroundColor: colors.primaryButton, shadowColor: colors.primaryButton, shadowOpacity: 0.16, shadowRadius: 12, shadowOffset: { width: 0, height: 5 }, elevation: 3 },
   primaryVideo: { backgroundColor: colors.secondary, shadowColor: colors.secondary },
-  primaryActionText: { color: colors.white, fontSize: 15, fontWeight: "800" },
-  secondaryAction: { width: "100%", minHeight: 50, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, borderRadius: 16, borderWidth: 1, borderColor: colors.errorBorder, backgroundColor: colors.white },
-  secondaryActionText: { color: colors.error, fontSize: 14, fontWeight: "800" },
-  cancelAction: { width: "100%", maxWidth: 460, minHeight: 52, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, marginTop: 4, borderRadius: 16, borderWidth: 1, borderColor: colors.errorBorder, backgroundColor: colors.callCancelSurface },
-  cancelActionText: { color: colors.error, fontSize: 14, fontWeight: "800" },
-  endAction: { width: "100%", minHeight: 54, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 9, borderRadius: 17, backgroundColor: colors.error },
+  primaryActionText: { flexShrink: 1, textAlign: "center", color: colors.white, fontSize: 15, fontWeight: "800" },
+  secondaryAction: { width: "100%", minHeight: Math.max(50, sizes.touchTarget), paddingVertical: 8, paddingHorizontal: 12, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, borderRadius: 16, borderWidth: 1, borderColor: colors.errorBorder, backgroundColor: colors.white },
+  secondaryActionText: { flexShrink: 1, textAlign: "center", color: colors.error, fontSize: 14, fontWeight: "800" },
+  cancelAction: { width: "100%", maxWidth: 460, minHeight: Math.max(52, sizes.touchTarget), paddingVertical: 8, paddingHorizontal: 12, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, marginTop: 4, borderRadius: 16, borderWidth: 1, borderColor: colors.errorBorder, backgroundColor: colors.callCancelSurface },
+  cancelActionText: { flexShrink: 1, textAlign: "center", color: colors.error, fontSize: 14, fontWeight: "800" },
+  endAction: { width: "100%", minHeight: Math.max(54, sizes.touchTarget), paddingVertical: 8, paddingHorizontal: 12, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 9, borderRadius: 17, backgroundColor: colors.error },
   footerNote: { color: colors.textMuted, fontSize: 11, textAlign: "center" },
 });
 
