@@ -38,12 +38,23 @@ function fixture() {
         return [{available:BigInt(ordered.reduce((sum,row)=>Math.max(0,sum+row.delta),0)),ads:BigInt(ordered.filter(row=>row.kind==="AD_TEST"&&row.createdAt>=Date.now()-86_400_000).length)}];
       }
       if(query.sql.includes("SELECT id, detail")) return operations.filter(op=>op.userId===query.values[0]&&op.kind===query.values[1]&&op.key===query.values[2]);
+      if(query.sql.includes("SELECT count(*) AS count FROM spin_ad_grants"))
+        return [{count:BigInt(grants.filter(g=>g.userId===query.values[0]&&g.grantedAt.getTime()>=Date.now()-3600000&&g.grantedAt.getTime()<=Date.now()).length)}];
+      if(query.sql.includes("INSERT INTO spin_ad_grants")) {
+        const [id,owner,key,lifetime]=query.values as [string,string,string,number];
+        const grant={id,userId:owner,idempotencyKey:key,adUnit:null,grantedAt:new Date(),expiresAt:new Date(Date.now()+lifetime),verifiedAt:null,providerEventId:null};
+        grants.push(grant); return [{id,expires_at_ms:BigInt(grant.expiresAt.getTime())}];
+      }
       if(query.sql.includes("FROM spin_ad_grants WHERE id")) {
-        const grant=grants.find(g=>g.id===query.values[0]); return grant ? [{granted_at_ms:BigInt(grant.grantedAt.getTime()),expires_at_ms:BigInt(grant.expiresAt.getTime())}] : [];
+        const grant=grants.find(g=>g.id===query.values[0]); return grant ? [{granted_at_ms:BigInt(grant.grantedAt.getTime()),expires_at_ms:BigInt(grant.expiresAt.getTime()),now_ms:BigInt(Date.now())}] : [];
       }
       return [{id:userId}];
     }),
     $executeRaw: jest.fn(async (query:Query) => {
+      if(query.sql.includes("UPDATE spin_ad_grants")) {
+        const matches=grants.filter(g=>query.sql.includes("WHERE id") ? g.id===query.values[0]&&(!query.values[1]||g.userId===query.values[1]) : g.userId===query.values[0]);
+        matches.forEach(g=>{g.expiresAt=new Date();}); return matches.length;
+      }
       const [id,owner,kind,key,detail,delta]=query.values as [string,string,string,string,string,number];
       operations.push({id,userId:owner,kind,key,detail,delta,createdAt:Date.now()}); return 1;
     }),
@@ -71,7 +82,7 @@ describe("private QA video spin reward and repeat playback", () => {
     const [first, replay]=await Promise.all([service.startQaVideo(userId,"qa-start-request-01"),service.startQaVideo(userId,"qa-start-request-01")]);
     expect(first).toEqual(replay);
     expect(grants).toHaveLength(1);
-    expect(tx.spinAdGrant.create).toHaveBeenCalledWith(expect.objectContaining({data:expect.objectContaining({idempotencyKey:"qa-video:qa-start-request-01",adUnit:null})}));
+    expect(tx.$queryRaw).toHaveBeenCalledWith(expect.objectContaining({sql:expect.stringContaining("statement_timestamp()+?*interval"),values:[first.id,userId,"qa-video:qa-start-request-01",900000]}));
   });
 
   it("first completed video grants one spin; replay does not increment, and second video works", async () => {
@@ -98,6 +109,23 @@ describe("private QA video spin reward and repeat playback", () => {
     await expect(service.completeQaVideo(otherId,next.id)).rejects.toMatchObject({response:{code:"QA_SPIN_DISABLED"}});
     jest.advanceTimersByTime(165_000);
     await expect(service.completeQaVideo(userId,next.id)).resolves.toMatchObject({availableTestSpins:1,sampleViewsRemaining:9});
+    expect(operations).toHaveLength(1);
+  });
+
+  it("rejects a legacy Phoenix-offset future grant, then replaces it with a database-clock attempt", async () => {
+    const { service, grants, operations } = fixture();
+    const old=await service.startQaVideo(userId,"qa-start-request-01");
+    grants[0]!.grantedAt=new Date(Date.now()+7*3600000);
+    grants[0]!.expiresAt=new Date(Date.now()+7*3600000+900000);
+    jest.advanceTimersByTime(240000);
+    await expect(service.completeQaVideo(userId,old.id)).rejects.toMatchObject({response:{code:"SPIN_AD_INVALID_ATTEMPT"}});
+    await expect(service.startQaVideo(userId,"qa-start-request-01")).rejects.toMatchObject({response:{code:"SPIN_AD_INVALID_ATTEMPT"}});
+    const fresh=await service.startQaVideo(userId,"qa-start-request-02");
+    expect(new Date(fresh.expiresAt).getTime()-Date.now()).toBe(900000);
+    jest.advanceTimersByTime(159999);
+    await expect(service.completeQaVideo(userId,fresh.id)).rejects.toMatchObject({response:{code:"QA_VIDEO_NOT_COMPLETE"}});
+    jest.advanceTimersByTime(1);
+    await expect(service.completeQaVideo(userId,fresh.id)).resolves.toMatchObject({availableTestSpins:1});
     expect(operations).toHaveLength(1);
   });
 

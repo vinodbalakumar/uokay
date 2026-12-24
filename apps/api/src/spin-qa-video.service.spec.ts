@@ -8,15 +8,15 @@ const approvedUser = { phoneE164: "+16786971680", qaTestAccount: true, status: "
 
 describe("private QA Spin video", () => {
   const findUser = jest.fn(async () => approvedUser);
-  const findGrant = jest.fn(async (_query: unknown): Promise<{id:string}|null> => null);
-  const service = new SpinQaVideoService({ user: { findUnique: findUser }, spinAdGrant: { findFirst: findGrant } } as unknown as PrismaService);
+  const findGrant = jest.fn(async (_query: unknown): Promise<Array<{id:string}>> => []);
+  const service = new SpinQaVideoService({ user: { findUnique: findUser }, $queryRaw: findGrant } as unknown as PrismaService);
 
   beforeEach(() => {
     process.env.NODE_ENV = "development";
     process.env.QA_SPIN_SIMULATION_ENABLED = "true";
     findUser.mockClear();
     findGrant.mockClear();
-    findGrant.mockResolvedValue(null);
+    findGrant.mockResolvedValue([]);
     findUser.mockResolvedValue(approvedUser);
   });
   afterEach(() => {
@@ -48,8 +48,9 @@ describe("private QA Spin video", () => {
     await expect(service.download("user-id", "../../private")).rejects.toMatchObject({ status: 404 });
     expect(findGrant).not.toHaveBeenCalled();
     await expect(service.download("user-id", attemptId)).rejects.toMatchObject({ status: 404 });
-    expect(findGrant).toHaveBeenCalledWith({ where: { id: attemptId, userId: "user-id", idempotencyKey: { startsWith: "qa-video:" },
-      adUnit: null, verifiedAt: null, providerEventId: null, expiresAt: { gt: expect.any(Date) } }, select: { id: true } });
+    expect(findGrant).toHaveBeenCalledWith(expect.objectContaining({
+      sql: expect.stringContaining("granted_at<=now() AND expires_at>now()"), values: [attemptId, "user-id"],
+    }));
     expect(findUser).not.toHaveBeenCalled();
   });
 
@@ -59,7 +60,7 @@ describe("private QA Spin video", () => {
     await expect(service.download("user-id", attemptId)).rejects.toMatchObject({ status: 404 });
     expect(findGrant).not.toHaveBeenCalled();
     process.env.QA_SPIN_SIMULATION_ENABLED = "true";
-    findGrant.mockResolvedValue({ id: attemptId });
+    findGrant.mockResolvedValue([{ id: attemptId }]);
     findUser.mockResolvedValue({ ...approvedUser, qaTestAccount: false });
     await expect(service.download("user-id", attemptId)).rejects.toMatchObject({ status: 404 });
     expect(findUser).toHaveBeenCalledTimes(1);

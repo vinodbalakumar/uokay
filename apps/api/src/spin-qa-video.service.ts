@@ -4,6 +4,7 @@ import { readFile } from "node:fs/promises";
 import { Injectable, NotFoundException } from "@nestjs/common";
 import { QA_SPIN_VIDEO_BYTES, QA_SPIN_VIDEO_CONTENT_TYPE, QA_SPIN_VIDEO_SHA256, type QaSpinVideoMetadata } from "@uokay/contracts";
 import { eligibleQaDemoAccount, qaDemoEnabled } from "./qa-demo-eligibility.js";
+import { Prisma } from "@prisma/client";
 import { PrismaService } from "./prisma.service.js";
 import { recordQaAdMediaRequest } from "./qa-ad-analytics.js";
 
@@ -59,11 +60,10 @@ export class SpinQaVideoService {
   }
 
   private async assertOpenDownloadGrant(userId: string, attemptId: string) {
-    const grant = await this.prisma.spinAdGrant.findFirst({
-      where: { id: attemptId, userId, idempotencyKey: { startsWith: "qa-video:" }, adUnit: null,
-        verifiedAt: null, providerEventId: null, expiresAt: { gt: new Date() } },
-      select: { id: true },
-    });
+    const [grant] = await this.prisma.$queryRaw<Array<{ id: string }>>(Prisma.sql`
+      SELECT id FROM spin_ad_grants WHERE id=${attemptId}::uuid AND user_id=${userId}::uuid
+        AND idempotency_key LIKE 'qa-video:%' AND ad_unit IS NULL AND verified_at IS NULL
+        AND provider_event_id IS NULL AND granted_at<=now() AND expires_at>now()`);
     if (!grant) throw privateVideoUnavailable();
   }
 

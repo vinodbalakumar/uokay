@@ -94,29 +94,35 @@ export class SpinService {
       await this.lockUser(tx, userId);
       await this.assertQaSpin(tx, userId);
       if ((await this.qaCounts(tx, userId)).ads >= 10) throw limitAd();
-      const now = new Date();
       const idempotencyKey = `qa-video:${requestKey ?? randomUUID()}`;
       if (requestKey !== undefined) {
         const replay = await tx.spinAdGrant.findUnique({ where: { userId_idempotencyKey: { userId, idempotencyKey } } });
         if (replay) {
           const times = await this.attemptTimes(tx, replay.id);
-          if (replay.adUnit !== null || replay.verifiedAt || replay.providerEventId || !times || times.expiresAtMs <= now.getTime()) throw expiredAd();
+          if (replay.adUnit !== null || replay.verifiedAt || replay.providerEventId || !times ||
+              times.grantedAtMs > times.nowMs || times.expiresAtMs <= times.nowMs) throw expiredAd();
           return { id: replay.id, expiresAt: new Date(times.expiresAtMs).toISOString() };
         }
       }
-      const attempts = await tx.spinAdGrant.count({ where: { userId, idempotencyKey: { startsWith: "qa-video:" }, grantedAt: { gte: new Date(now.getTime() - 60 * 60 * 1000) } } });
-      if (attempts >= 30) throw new ConflictException({ code: "SPIN_AD_ATTEMPT_LIMIT", message: "Too many video attempts. Try again later." });
-      // A deliberate new Watch Video replaces an abandoned attempt atomically.
-      // Same-key retries keep their original ID; stale callbacks can never
-      // complete the superseded attempt or create a second reward.
-      await tx.spinAdGrant.updateMany({
-        where: { userId, idempotencyKey: { startsWith: "qa-video:" }, adUnit: null, verifiedAt: null, providerEventId: null, expiresAt: { gt: now } },
-        data: { expiresAt: now },
-      });
-      const expiresAt = new Date(now.getTime() + AD_ATTEMPT_MS);
-      const attempt = await tx.spinAdGrant.create({ data: { userId, idempotencyKey, adUnit: null, grantedAt: now, expiresAt } });
+      // Prisma Date parameters may be interpreted in the PostgreSQL session
+      // timezone. Use database timestamptz expressions for the entire QA clock.
+      const [attemptCount] = await tx.$queryRaw<Array<{ count: bigint }>>(Prisma.sql`
+        SELECT count(*) AS count FROM spin_ad_grants
+        WHERE user_id=${userId}::uuid AND idempotency_key LIKE 'qa-video:%'
+          AND granted_at>=statement_timestamp()-interval '1 hour' AND granted_at<=statement_timestamp()`);
+      if (Number(attemptCount?.count ?? 0) >= 30) throw new ConflictException({ code: "SPIN_AD_ATTEMPT_LIMIT", message: "Too many video attempts. Try again later." });
+      // Close even legacy future-dated attempts, without crediting them.
+      await tx.$executeRaw(Prisma.sql`
+        UPDATE spin_ad_grants SET expires_at=statement_timestamp()
+        WHERE user_id=${userId}::uuid AND idempotency_key LIKE 'qa-video:%'
+          AND ad_unit IS NULL AND verified_at IS NULL AND provider_event_id IS NULL AND expires_at>statement_timestamp()`);
+      const [attempt] = await tx.$queryRaw<Array<{ id: string; expires_at_ms: bigint }>>(Prisma.sql`
+        INSERT INTO spin_ad_grants(id,user_id,idempotency_key,granted_at,expires_at)
+        VALUES (${randomUUID()}::uuid,${userId}::uuid,${idempotencyKey},statement_timestamp(),statement_timestamp()+${AD_ATTEMPT_MS}*interval '1 millisecond')
+        RETURNING id,(extract(epoch FROM expires_at)*1000)::bigint AS expires_at_ms`);
+      if (!attempt) throw expiredAd();
       await recordQaAdAttempt(tx, attempt.id);
-      return { id: attempt.id, expiresAt: expiresAt.toISOString() };
+      return { id: attempt.id, expiresAt: new Date(Number(attempt.expires_at_ms)).toISOString() };
     }, { isolationLevel: "ReadCommitted" });
   }
 
@@ -130,11 +136,11 @@ export class SpinService {
       const attempt = await tx.spinAdGrant.findUnique({ where: { id: attemptId } });
       const times = await this.attemptTimes(tx, attemptId);
       if (!attempt || attempt.userId !== userId || !attempt.idempotencyKey.startsWith("qa-video:") || attempt.adUnit !== null || attempt.verifiedAt || attempt.providerEventId ||
-        !times || times.expiresAtMs <= Date.now()) throw expiredAd();
-      if (Date.now() - times.grantedAtMs < QA_PRIVATE_VIDEO_MIN_ELAPSED_MS) throw new ConflictException({ code: "QA_VIDEO_NOT_COMPLETE", message: "Watch the whole video before claiming a video spin." });
+        !times || times.grantedAtMs > times.nowMs || times.expiresAtMs <= times.nowMs) throw expiredAd();
+      if (times.nowMs - times.grantedAtMs < QA_PRIVATE_VIDEO_MIN_ELAPSED_MS) throw new ConflictException({ code: "QA_VIDEO_NOT_COMPLETE", message: "Watch the whole video before claiming a video spin." });
       if ((await this.qaCounts(tx, userId)).ads >= 10) throw limitAd();
       await this.qaAppend(tx, userId, "AD_TEST", attemptId, "PRIVATE_VIDEO_COMPLETED", 1);
-      await tx.spinAdGrant.update({ where: { id: attemptId }, data: { expiresAt: new Date() } });
+      await tx.$executeRaw(Prisma.sql`UPDATE spin_ad_grants SET expires_at=statement_timestamp() WHERE id=${attemptId}::uuid`);
       return this.qaView(tx, userId);
     }, { isolationLevel: "ReadCommitted" });
   }
@@ -144,10 +150,10 @@ export class SpinService {
     return this.prisma.$transaction(async tx => {
       await this.lockUser(tx, userId);
       await this.assertQaSpin(tx, userId);
-      await tx.spinAdGrant.updateMany({
-        where: { id: attemptId, userId, idempotencyKey: { startsWith: "qa-video:" }, verifiedAt: null, providerEventId: null, expiresAt: { gt: new Date() } },
-        data: { expiresAt: new Date() },
-      });
+      await tx.$executeRaw(Prisma.sql`
+        UPDATE spin_ad_grants SET expires_at=statement_timestamp()
+        WHERE id=${attemptId}::uuid AND user_id=${userId}::uuid AND idempotency_key LIKE 'qa-video:%'
+          AND verified_at IS NULL AND provider_event_id IS NULL AND expires_at>statement_timestamp()`);
     });
   }
 
@@ -321,13 +327,14 @@ export class SpinService {
   }
 
   private async attemptTimes(tx: Prisma.TransactionClient, id: string) {
-    const rows = await tx.$queryRaw<Array<{ granted_at_ms: bigint; expires_at_ms: bigint | null }>>(Prisma.sql`
+    const rows = await tx.$queryRaw<Array<{ granted_at_ms: bigint; expires_at_ms: bigint | null; now_ms: bigint }>>(Prisma.sql`
       SELECT (extract(epoch FROM granted_at)*1000)::bigint AS granted_at_ms,
-             (extract(epoch FROM expires_at)*1000)::bigint AS expires_at_ms
+             (extract(epoch FROM expires_at)*1000)::bigint AS expires_at_ms,
+             (extract(epoch FROM clock_timestamp())*1000)::bigint AS now_ms
       FROM spin_ad_grants WHERE id = ${id}::uuid
     `);
     const row = rows[0];
-    return row?.expires_at_ms == null ? null : { grantedAtMs: Number(row.granted_at_ms), expiresAtMs: Number(row.expires_at_ms) };
+    return row?.expires_at_ms == null ? null : { grantedAtMs: Number(row.granted_at_ms), expiresAtMs: Number(row.expires_at_ms), nowMs: Number(row.now_ms) };
   }
 
   private async isQaAdAccount(tx: Prisma.TransactionClient, userId: string): Promise<boolean> {
