@@ -9,6 +9,6 @@ export function callMediaStatusLabel(
   if (connection === "reconnecting" || connection === "signalReconnecting") return "Reconnecting call media…";
   if (connection !== "connected") return "Connecting call media…";
   if (!remoteAudioSubscribed) return "Waiting for the other person’s audio…";
-  if (mode === "AUDIO") return "Audio connected";
-  return remoteVideoSubscribed ? "Audio and video connected" : "Audio connected · waiting for video…";
+  if (mode === "AUDIO") return "Remote audio track ready";
+  return remoteVideoSubscribed ? "Remote audio and video tracks ready" : "Remote audio track ready; waiting for video.";
 }

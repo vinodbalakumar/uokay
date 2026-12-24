@@ -53,6 +53,7 @@ import { getNearbyDiscovery } from "./src/services/api";
 import { MomentsScreen, canShowMoments, momentsQaEnabled } from "./src/MomentsScreen";
 import { favouritesStore, useFavouritesStore } from "./src/favourites-store";
 import { CallFeedbackScreen } from "./src/CallFeedbackScreen";
+import { canApplyCallRecovery } from "./src/call-recovery-guard";
 import { LiveMediaRoom } from "./src/LiveMediaRoom.native";
 import { uconnectCardPresenceCopy } from "./src/uconnect-card-presence";
 import { SpinHistoryScreen } from "./src/SpinHistoryScreen";
@@ -403,6 +404,9 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
   const matchAttemptRef = useRef(0);
   const cancelledMatchCallIdsRef = useRef(new Set<string>());
   const userEndedCallIdRef = useRef<string | null>(null);
+  const terminalCallKeysRef = useRef(new Set<string>());
+  const callRecoveryRequestRef = useRef(0);
+  const callKey = (userId: string, callId: string) => userId + ":" + callId;
   const callRef = useRef<CallSession | null>(null);
   const callMediaStopRef = useRef<(() => Promise<void>) | null>(null);
   const callEndAttemptRef = useRef(0);
@@ -461,9 +465,18 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
   const centered = useMemo(() => ({ width: "100%" as const, maxWidth, alignSelf: "center" as const }), [maxWidth]);
 
   const reconcileCurrentCall = useCallback(async (targetSession: AuthSession, enterCall = false) => {
+    const request = ++callRecoveryRequestRef.current;
+    const before = callRef.current;
     setCallRecoveryLoading(true);
     try {
       const current = await getCurrentCall(targetSession);
+      if (!canApplyCallRecovery({
+        request, latestRequest: callRecoveryRequestRef.current,
+        requestedUserId: targetSession.user.id, activeUserId: sessionRef.current?.user.id,
+        sameSnapshot: callRef.current === before, currentCallId: current?.id,
+        locallyEndingId: userEndedCallIdRef.current, terminalKeys: terminalCallKeysRef.current,
+        previousEnded: before?.status === "ENDED",
+      })) return null;
       callRef.current = current;
       setCall(current);
       setCallRecoveryError("");
@@ -473,9 +486,9 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
       }
       return current;
     } catch (e) {
-      setCallRecoveryError(errorText(e));
+      if (request === callRecoveryRequestRef.current) setCallRecoveryError(errorText(e));
       return null;
-    } finally { setCallRecoveryLoading(false); }
+    } finally { if (request === callRecoveryRequestRef.current) setCallRecoveryLoading(false); }
   }, []);
 
   useEffect(() => {
@@ -656,11 +669,11 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
 
   const applySavedSession = useCallback(async (saved: AuthSession | null) => {
     if (!saved) {
-      setSession(null);
-      callRef.current = null; setCall(null); setCallRecoveryError("");
+      sessionRef.current = null; setSession(null);
+      callRecoveryRequestRef.current += 1; callRef.current = null; setCall(null); setCallRecoveryError("");
       return "welcome" as const;
     }
-    setSession(saved); setFullName(saved.user.fullName ?? ""); setName(saved.user.nickname); setAvatarUrl(saved.user.avatarUrl); setBio(saved.user.bio ?? "");
+    sessionRef.current = saved; setSession(saved); setFullName(saved.user.fullName ?? ""); setName(saved.user.nickname); setAvatarUrl(saved.user.avatarUrl); setBio(saved.user.bio ?? "");
     void reconcileCurrentCall(saved);
     const status = await readOnboardingStatus(saved);
     return status ? (status.onboardingCompleted ? "home" as const : "onboarding" as const) : (needsProfileOnboarding(saved.user) ? "onboarding" as const : "home" as const);
@@ -1083,7 +1096,8 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
       inFlight = true;
       try {
         const latest = await getCall(session, call.id);
-        if (!mounted || userEndedCallIdRef.current === call.id) return;
+        if (!mounted || userEndedCallIdRef.current === call.id || sessionRef.current?.user.id !== session.user.id || callRef.current?.id !== call.id || terminalCallKeysRef.current.has(callKey(session.user.id, call.id))) return;
+        if (latest.status === "ENDED" || latest.status === "CANCELLED") terminalCallKeysRef.current.add(callKey(session.user.id, latest.id));
         callRef.current = latest;
         setCall(latest);
         const neverConnected = !latest.startedAt && (latest.status === "ENDED" || latest.status === "CANCELLED");
@@ -1099,7 +1113,6 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
     const timer = setInterval(() => void pollCallState(), 2000);
     return () => { mounted = false; clearInterval(timer); };
   }, [session, call?.id, call?.status, callDirection, notify]);
-  useEffect(() => { callRef.current = call; }, [call]);
   useEffect(() => {
     if (!session || !appIsForeground) return;
     let mounted = true;
@@ -1144,7 +1157,7 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
         if (!mounted || callStartingRef.current || sessionRef.current?.user.id !== session.user.id) return;
         const latestCall = callRef.current;
         if (latestCall && ["QUEUED", "RINGING", "ACTIVE"].includes(latestCall.status)) return;
-        if (!current || !["QUEUED", "RINGING", "ACTIVE"].includes(current.status) || userEndedCallIdRef.current === current.id) return;
+        if (!current || !["QUEUED", "RINGING", "ACTIVE"].includes(current.status) || userEndedCallIdRef.current === current.id || terminalCallKeysRef.current.has(callKey(session.user.id, current.id))) return;
         callRef.current = current;
         setCallDirection(current.direction ?? "OUTGOING");
         setCall(current);
@@ -1378,6 +1391,7 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
         signal,
         isCurrent: () => callEndAttemptRef.current === attempt && sessionRef.current?.user.id === endingSessionUserId && callRef.current?.id === endingCall.id,
         onEnded: finished => {
+          if (finished.status === "ENDED" || finished.status === "CANCELLED") terminalCallKeysRef.current.add(callKey(endingSessionUserId, finished.id));
           callRef.current = finished;
           setCall(finished);
           setScreen(shouldRateCompletedCall && finished.status === "ENDED" ? "call" : "history");
@@ -1392,9 +1406,13 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
 
   const acceptIncomingCall = async () => {
     if (!session || !call || callDirection !== "INCOMING" || call.status !== "RINGING") return;
+    const requestedCallId = call.id;
+    if (!await requestCallPermissions(call.mode)) return;
+    if (sessionRef.current?.user.id !== session.user.id || callRef.current?.id !== requestedCallId || callRef.current.status !== "RINGING") return;
     stopIncomingRing(); setBusy(true); setMessage("");
     try {
       const accepted = await acceptCall(session, call.id);
+      if (sessionRef.current?.user.id !== session.user.id || callRef.current?.id !== requestedCallId || terminalCallKeysRef.current.has(callKey(session.user.id, requestedCallId))) return;
       callRef.current = accepted; setCall(accepted); setScreen("call");
       notify("Call accepted. Connecting your audio session…");
     } catch (e) { notify(errorText(e), true); }
@@ -1548,8 +1566,8 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
     const userId = sessionRef.current?.user.id;
     if (userId) void clearPendingSpinClaim(SecureStore, userId).catch(() => undefined);
     resetAuthForm();
-    setSession(null);
-    setCall(null);
+    sessionRef.current = null; setSession(null);
+    callRecoveryRequestRef.current += 1; callRef.current = null; setCall(null);
     setScreen("welcome");
     onAccountCleared();
   }), [onAccountCleared, resetAuthForm]);
@@ -1562,8 +1580,8 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
       await clearSession();
       if (userId) await clearPendingSpinClaim(SecureStore, userId).catch(() => undefined);
       resetAuthForm();
-      setSession(null);
-      setCall(null);
+      sessionRef.current = null; setSession(null);
+      callRecoveryRequestRef.current += 1; callRef.current = null; setCall(null);
       setScreen("welcome");
       onAccountCleared();
     } catch {
@@ -2098,7 +2116,15 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
 
   const incomingRinging = Boolean(call && callDirection === "INCOMING" && call.status === "RINGING");
   const callPage = call?.status === "ENDED" && call.startedAt && call.participant && session
-    ? <CallFeedbackScreen session={session} call={call} onDone={() => setScreen("history")} onReport={() => startReport(call.participant)} onBlock={() => call.participant && block(call.participant)} />
+    ? <CallFeedbackScreen key={call.id} session={session} call={call} onDone={() => {
+      if (sessionRef.current?.user.id !== session.user.id || (callRef.current && callRef.current.id !== call.id)) return;
+      terminalCallKeysRef.current.add(callKey(session.user.id, call.id));
+      callRecoveryRequestRef.current += 1;
+      setCallRecoveryLoading(false);
+      callRef.current = null;
+      setCall(null);
+      setScreen("history");
+    }} onReport={() => startReport(call.participant)} onBlock={() => call.participant && block(call.participant)} />
     : <View testID="call-stage-screen" style={callStyles.frame}>
       {/* The enclosing SafeAreaView supplies system insets. Only call content scrolls. */}
       <ScrollView testID="call-stage-scroll" style={callStyles.scroll} contentContainerStyle={[callStyles.page, centered]} showsVerticalScrollIndicator={false}>
@@ -2178,7 +2204,7 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
   const privacyPage = session ? <ScrollView contentContainerStyle={[s.page, centered]}>
     <View style={profileStyles.navigation}><Pressable accessibilityRole="button" accessibilityLabel="Back to profile" onPress={closeProfileChild} style={profileStyles.back}><Ionicons name="chevron-back" size={24} color={colors.textPrimary} /></Pressable><Text style={profileStyles.navigationTitle}>Privacy & Safety</Text><View style={profileStyles.navigationSpacer} /></View>
     <Text style={s.body}>Manage your private account data and safety tools.</Text>
-    <AccountPrivacy session={session} onDeleted={async () => { const userId = session?.user.id; await clearSession(); if (userId) await clearPendingSpinClaim(SecureStore, userId).catch(() => undefined); resetAuthForm(); setSession(null); setCall(null); setScreen("welcome"); setMessage("Your account and local data were deleted."); setError(false); onAccountCleared(); }} />
+    <AccountPrivacy session={session} onDeleted={async () => { const userId = session?.user.id; await clearSession(); if (userId) await clearPendingSpinClaim(SecureStore, userId).catch(() => undefined); resetAuthForm(); sessionRef.current = null; setSession(null); callRecoveryRequestRef.current += 1; callRef.current = null; setCall(null); setScreen("welcome"); setMessage("Your account and local data were deleted."); setError(false); onAccountCleared(); }} />
     <ProfileNavigationRow icon="ban-outline" label="Blocked accounts" onPress={() => setScreen("blocked")} />
   </ScrollView> : welcome;
 

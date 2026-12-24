@@ -12,10 +12,10 @@ test("does not mark media connected while transport connects or reconnects", () 
 test("transport without a subscribed remote microphone does not imply audio", () => {
   assert.equal(callMediaStatusLabel("connected", "AUDIO", false, false), "Waiting for the other person’s audio…");
   assert.equal(callMediaStatusLabel("connected", "VIDEO", false, true), "Waiting for the other person’s audio…");
-  assert.equal(callMediaStatusLabel("connected", "AUDIO", true, false), "Audio connected");
+  assert.equal(callMediaStatusLabel("connected", "AUDIO", true, false), "Remote audio track ready");
 });
 
 test("video is reported separately when the remote camera track is unavailable", () => {
-  assert.equal(callMediaStatusLabel("connected", "VIDEO", true, false), "Audio connected · waiting for video…");
-  assert.equal(callMediaStatusLabel("connected", "VIDEO", true, true), "Audio and video connected");
+  assert.equal(callMediaStatusLabel("connected", "VIDEO", true, false), "Remote audio track ready; waiting for video.");
+  assert.equal(callMediaStatusLabel("connected", "VIDEO", true, true), "Remote audio and video tracks ready");
 });

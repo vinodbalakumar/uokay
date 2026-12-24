@@ -41,8 +41,8 @@ test("media cleanup absorbs native stop errors after attempting both releases", 
 test("retry requests fresh call credentials only after the old room cleanup", async () => {
   const { readFile } = await import("node:fs/promises");
   const component = await readFile(new URL("../src/LiveMediaCall.native.tsx", import.meta.url), "utf8");
-  assert.match(component, /getCallMediaToken\(session, callId\)/);
-  assert.match(component, /\[session, callId, isExpoGo, credentialAttempt\]/);
+  assert.match(component, /getCallMediaToken\(sessionRef\.current, callId\)/);
+  assert.match(component, /\[session\.user\.id, callId, isExpoGo, credentialAttempt\]/);
   assert.match(component, /onRetry=\{\(\) => \{\s*setCredentials\(null\);\s*setError\(""\);\s*setCredentialAttempt\(value => value \+ 1\)/);
   assert.match(component, /mediaLifecycle\.cleanup\(\)\.finally\(onRetry\)/);
 });

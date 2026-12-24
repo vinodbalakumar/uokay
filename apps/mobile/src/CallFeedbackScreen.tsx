@@ -62,7 +62,7 @@ export function CallFeedbackScreen({ session, call, onDone, onReport, onBlock }:
   const duration = formatCallDuration(call.startedAt, call.endedAt);
 
   return <ScrollView contentContainerStyle={styles.page} keyboardShouldPersistTaps="handled">
-    <Pressable accessibilityRole="button" onPress={onDone} style={styles.back}>
+    <Pressable testID="call-feedback-recents" accessibilityRole="button" onPress={onDone} style={styles.back}>
       <Ionicons name="chevron-back" size={22} color={colors.primary} />
       <Text style={styles.backText}>Recents</Text>
     </Pressable>
@@ -78,7 +78,7 @@ export function CallFeedbackScreen({ session, call, onDone, onReport, onBlock }:
       <View style={styles.durationRow}><Ionicons name="time-outline" size={19} color={colors.primary} /><Text style={styles.duration}>{duration}</Text><Text style={styles.muted}>call duration</Text></View>
       <Text style={styles.muted}>Thanks for making time to connect.</Text>
       <Pressable accessibilityRole="button" onPress={() => setShowSummary(false)} style={styles.submit}><Text style={styles.submitText}>Continue</Text></Pressable>
-      <Pressable accessibilityRole="button" onPress={onDone} style={styles.skip}><Text style={styles.skipText}>Skip feedback</Text></Pressable>
+      <Pressable testID="call-feedback-summary-skip" accessibilityRole="button" onPress={onDone} style={styles.skip}><Text style={styles.skipText}>Skip feedback</Text></Pressable>
     </View> : <>
       <Text style={styles.eyebrow}>CALL FEEDBACK</Text>
       <Text style={styles.title}>How was your call with</Text>
@@ -111,7 +111,7 @@ export function CallFeedbackScreen({ session, call, onDone, onReport, onBlock }:
         <Pressable accessibilityRole="button" disabled={saving} onPress={() => void submit()} style={[styles.submit, styles.flexAction, saving && styles.disabled]}>
           {saving ? <ActivityIndicator color={colors.white} /> : <Text style={styles.submitText}>Submit</Text>}
         </Pressable>
-        <Pressable accessibilityRole="button" onPress={onDone} disabled={saving} style={styles.skipButton}><Text style={styles.skipText}>Skip</Text></Pressable>
+        <Pressable testID="call-feedback-skip" accessibilityRole="button" onPress={onDone} disabled={saving} style={styles.skipButton}><Text style={styles.skipText}>Skip</Text></Pressable>
       </View>
       {(onReport || onBlock) ? <View style={styles.safetyActions}>
         {onReport ? <Pressable accessibilityRole="button" onPress={onReport} style={styles.safetyButton}><Ionicons name="flag-outline" size={15} color={colors.textSecondary} /><Text style={styles.safetyText}>Report</Text></Pressable> : null}
