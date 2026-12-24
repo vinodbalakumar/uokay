@@ -30,7 +30,10 @@ test("incoming acceptance checks mode-specific permission before server accept a
 test("terminal feedback dismiss invalidates recovery, clears call and navigates Recents", () => {
   const app = readFileSync(new URL("../App.tsx",import.meta.url),"utf8");
   const feedback = app.slice(app.indexOf("? <CallFeedbackScreen"), app.indexOf(": <View testID=\"call-stage-screen\""));
-  for (const token of ["key={call.id}","terminalCallKeysRef.current.add","callRecoveryRequestRef.current += 1","callRef.current = null","setCall(null)", 'setScreen("history")']) assert.ok(feedback.includes(token),token);
+  assert.match(feedback,/key=\{call.id\}/);
+  assert.match(feedback,/dismissTerminalCall\(session.user.id, call.id\)/);
+  const dismiss = app.slice(app.indexOf("const dismissTerminalCall"),app.indexOf('BackHandler.addEventListener("hardwareBackPress"'));
+  for (const token of ["terminalCallKeysRef.current.add","callRecoveryRequestRef.current += 1","callRef.current = null","setCall(null)", 'setScreen("history")']) assert.ok(dismiss.includes(token),token);
   const polling = app.slice(app.indexOf("const pollIncoming"), app.indexOf("const otpRequestInFlight"));
   assert.match(polling,/terminalCallKeysRef\.current\.has/);
   const reconcile = app.slice(app.indexOf("const reconcileCurrentCall"),app.indexOf("void setAudioModeAsync"));

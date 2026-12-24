@@ -42,6 +42,7 @@ export type ConnectScreenProps = {
   onCall: (profile: UserProfile, mode: CallMode) => void;
   onMatch: (mode: CallMode) => void;
   onCancelMatch: () => void;
+  registerInlineBack?: (handler: () => boolean) => () => void;
   onToggleFavourite?: (profile: UserProfile) => void;
 };
 
@@ -129,6 +130,10 @@ export function ConnectScreen(props: ConnectScreenProps) {
   const [catalogueLoading,setCatalogueLoading]=useState(false);
   const [catalogueError,setCatalogueError]=useState(false);
   const [catalogueRetry,setCatalogueRetry]=useState(0);
+  useEffect(() => {
+    if (!filtersOpen || !props.registerInlineBack) return;
+    return props.registerInlineBack(() => { setFiltersOpen(false); return true; });
+  }, [filtersOpen, props.registerInlineBack]);
   useEffect(()=>{
     let active=true;
     setPricing(null);setPricingError(false);

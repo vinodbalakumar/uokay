@@ -68,6 +68,7 @@ import { AvatarSelectionScreen } from "./src/AvatarSelectionScreen";
 import { ReleaseNotesScreen } from "./src/ReleaseNotesScreen";
 import { ProfileSettingsScreens, type ProfileSettingsView } from "./src/ProfileSettingsScreens";
 import { PROFILE_CHILD_ROUTES, routeForProfileAction, type ProfileAction } from "./src/profile-navigation";
+import { androidBackAction } from "./src/android-back-navigation";
 import { UOkayLogo } from "./src/UOkayLogo";
 import { LiveMediaCall, type CallFooterMediaControls } from "./src/LiveMediaCall";
 import { CallRecordingStatusNotice } from "./src/CallRecordingConsentControl";
@@ -310,6 +311,11 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
   const [hostLoading, setHostLoading] = useState(false);
   const [hostStatusUnavailable, setHostStatusUnavailable] = useState(false);
   const editProfileBackRef = useRef<() => void>(() => setScreen("profile"));
+  const connectInlineBackRef = useRef<(() => boolean) | null>(null);
+  const registerConnectInlineBack = useCallback((handler: () => boolean) => {
+    connectInlineBackRef.current = handler;
+    return () => { if (connectInlineBackRef.current === handler) connectInlineBackRef.current = null; };
+  }, []);
   const profileSwipeStartRef = useRef<{ x: number; y: number } | null>(null);
   const goBackFromAbout = useCallback(() => setScreen("welcome"), []);
   const [startupReady, setStartupReady] = useState(false);
@@ -652,11 +658,37 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
     }
   };
 
+  const dismissTerminalCall = useCallback((expectedUserId?: string, expectedCallId?: string) => {
+    const current = callRef.current;
+    if (expectedUserId && sessionRef.current?.user.id !== expectedUserId) return;
+    if (expectedCallId && current && current.id !== expectedCallId) return;
+    if (current && !["ENDED", "CANCELLED", "DECLINED", "MISSED", "FAILED"].includes(current.status)) return;
+    if (current && sessionRef.current) terminalCallKeysRef.current.add(callKey(sessionRef.current.user.id, current.id));
+    else if (expectedUserId && expectedCallId) terminalCallKeysRef.current.add(callKey(expectedUserId, expectedCallId));
+    callRecoveryRequestRef.current += 1;
+    setCallRecoveryLoading(false);
+    callRef.current = null;
+    setCall(null);
+    setScreen("history");
+  }, []);
+
   useEffect(() => {
     if (Platform.OS !== "android") return;
     const profileChildScreens: readonly string[] = PROFILE_CHILD_ROUTES;
-    if (!profileChildScreens.includes(screen) && screen !== "profile" && screen !== "about" && screen !== "auth" && screen !== "spin" && screen !== "room-category" && screen !== "creator-connect" && screen !== "spotlight" && screen !== "release-notes") return;
     const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
+      const action = androidBackAction(screen, callRef.current?.status, Boolean(matchingMode) || callStartingRef.current || callPermissionCheckRef.current, roomCreateOpen);
+      if (action === "system") return false;
+      if (action === "stay") return true;
+      if (action === "terminal-call") { if (!callRecoveryLoading || callRef.current) dismissTerminalCall(); return true; }
+      if (action === "report-return") { setScreen(reportReturn); return true; }
+      if (action === "close-room-create") { setRoomCreateOpen(false); return true; }
+      if (action !== "existing") {
+        if (screen === "discover" && action === "home" && connectInlineBackRef.current?.()) { connectInlineBackRef.current = null; return true; }
+        if (action === "auth") setOtp("");
+        if (action === "rooms") setRoomsError("");
+        setScreen(action);
+        return true;
+      }
       if (screen === "profile") goBackFromProfile();
       else if (screen === "spin") setScreen("home");
       else if (screen === "room-category") setScreen("home");
@@ -670,11 +702,12 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
       else if (screen === "wallet") setScreen(walletReturnScreen);
       else if (profileChildScreens.includes(screen)) closeProfileChild();
       else if (screen === "about") goBackFromAbout();
-      else setScreen("welcome");
+      else if (screen === "auth") setScreen("welcome");
+      else return false;
       return true;
     });
     return () => subscription.remove();
-  }, [screen, goBackFromAbout, closeProfileChild, goBackFromProfile, photoReturnScreen, settingsReturnScreen, walletReturnScreen]);
+  }, [screen, matchingMode, roomCreateOpen, reportReturn, callRecoveryLoading, dismissTerminalCall, goBackFromAbout, closeProfileChild, goBackFromProfile, photoReturnScreen, settingsReturnScreen, walletReturnScreen]);
 
   const applySavedSession = useCallback(async (saved: AuthSession | null) => {
     if (!saved) {
@@ -1782,6 +1815,7 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
     onCall={(profile, mode) => void callProfile(profile, mode)}
     onMatch={mode => void match(mode)}
     onCancelMatch={cancelMatching}
+    registerInlineBack={registerConnectInlineBack}
   /> : welcome;
 
   const blockFromSessions = (target: UserProfile) => new Promise<boolean>(resolve => Alert.alert(
@@ -2131,15 +2165,7 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
   const mediaFooter = call?.status === "ACTIVE" && call.provider === "LIVEKIT_LOCAL" && localMediaStoppedCallId !== call.id && activeMediaControls?.callId === call.id ? activeMediaControls.controls : null;
   const activeVideoSurface = Boolean(call?.status === "ACTIVE" && call.mode === "VIDEO" && call.provider === "LIVEKIT_LOCAL" && session && localMediaStoppedCallId !== call.id);
   const callPage = call?.status === "ENDED" && call.startedAt && call.participant && session
-    ? <CallFeedbackScreen key={call.id} session={session} call={call} onDone={() => {
-      if (sessionRef.current?.user.id !== session.user.id || (callRef.current && callRef.current.id !== call.id)) return;
-      terminalCallKeysRef.current.add(callKey(session.user.id, call.id));
-      callRecoveryRequestRef.current += 1;
-      setCallRecoveryLoading(false);
-      callRef.current = null;
-      setCall(null);
-      setScreen("history");
-    }} onReport={() => startReport(call.participant)} onBlock={() => call.participant && block(call.participant)} />
+    ? <CallFeedbackScreen key={call.id} session={session} call={call} onDone={() => dismissTerminalCall(session.user.id, call.id)} onReport={() => startReport(call.participant)} onBlock={() => call.participant && block(call.participant)} />
     : <View testID="call-stage-screen" style={callStyles.frame}>
       {/* The enclosing SafeAreaView supplies system insets. Only call content scrolls. */}
       <ScrollView testID="call-stage-scroll" style={callStyles.scroll} contentContainerStyle={[callStyles.page, centered]} showsVerticalScrollIndicator={false}>
