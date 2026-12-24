@@ -29,6 +29,43 @@ function Test-QaMemorySamples {
   return @($SamplesMiB | Where-Object { $_ -lt $MinimumFreeMemoryMiB }).Count -eq 0
 }
 
+function Get-QaStableMemorySamples {
+  param(
+    [ValidateRange(3500,65536)][int]$MinimumFreeMemoryMiB = 4000,
+    [ValidateRange(1,60)][int]$DelaySeconds = 5,
+    [ValidateRange(5,60)][int]$TimeoutSeconds = 60,
+    [scriptblock]$ReadMemoryMiB = {
+      $os = Get-CimInstance Win32_OperatingSystem -ErrorAction Stop
+      [int][math]::Floor($os.FreePhysicalMemory / 1024)
+    },
+    [scriptblock]$WaitSeconds = { param([int]$Seconds) Start-Sleep -Seconds $Seconds }
+  )
+  if ($TimeoutSeconds -lt $DelaySeconds) { throw 'Memory preflight timeout must allow at least one sample interval.' }
+  $samples = [Collections.Generic.List[int]]::new()
+  $maxSamples = 1 + [int][math]::Floor($TimeoutSeconds / $DelaySeconds)
+  $clock = [System.Diagnostics.Stopwatch]::StartNew()
+  $stable = $false
+  for ($index = 0; $index -lt $maxSamples; $index++) {
+    if ($index -gt 0 -and $clock.Elapsed.TotalSeconds -gt $TimeoutSeconds) { break }
+    $reading = @(& $ReadMemoryMiB)
+    if ($reading.Count -ne 1 -or $null -eq $reading[0] -or $reading[0] -isnot [int] -or $reading[0] -lt 0) {
+      throw 'Memory preflight could not read a valid free-MiB sample.'
+    }
+    $samples.Add($reading[0])
+    if ($clock.Elapsed.TotalSeconds -gt $TimeoutSeconds) { break }
+    # JVM teardown may briefly reduce available memory. Only the latest two
+    # consecutive, individually qualifying samples may release the guard.
+    $tail = @($samples | Select-Object -Last 2)
+    if (Test-QaMemorySamples -SamplesMiB $tail -MinimumFreeMemoryMiB $MinimumFreeMemoryMiB) {
+      $stable = $true
+      break
+    }
+    if ($index -ge $maxSamples - 1 -or $clock.Elapsed.TotalSeconds + $DelaySeconds -gt $TimeoutSeconds) { break }
+    & $WaitSeconds $DelaySeconds | Out-Null
+  }
+  [pscustomobject]@{ Stable = $stable; SamplesMiB = $samples.ToArray() }
+}
+
 function Resolve-QaArchitectures {
   param([Parameter(Mandatory)][string[]]$Requested)
   $selected = @(@('arm64-v8a','x86_64') | Where-Object { $Requested -contains $_ })
@@ -107,4 +144,4 @@ function Get-QaApkReport {
   }
 }
 
-Export-ModuleMember -Function Assert-QaPathWithinRoot, Assert-QaPreparedStagePath, Test-QaMemorySamples, Resolve-QaArchitectures, Assert-QaGeneratedAndroidConfig, Assert-QaDeviceScope, Get-QaApkReport
+Export-ModuleMember -Function Assert-QaPathWithinRoot, Assert-QaPreparedStagePath, Test-QaMemorySamples, Get-QaStableMemorySamples, Resolve-QaArchitectures, Assert-QaGeneratedAndroidConfig, Assert-QaDeviceScope, Get-QaApkReport

@@ -12,17 +12,6 @@ param(
 
 $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $PSScriptRoot 'QaWorkflowCore.psm1') -Force
-function Get-QaStableMemorySamples {
-  param([ValidateRange(1,60)][int]$DelaySeconds = 5)
-  $samples = [Collections.Generic.List[int]]::new()
-  for ($index = 0; $index -lt 2; $index++) {
-    $os = Get-CimInstance Win32_OperatingSystem
-    $samples.Add([int][math]::Floor($os.FreePhysicalMemory / 1024))
-    if ($index -eq 0) { Start-Sleep -Seconds $DelaySeconds }
-  }
-  return $samples.ToArray()
-}
-
 if ($ApiUrl -cne 'https://vinodbalakumar.com') { throw 'QA builds are pinned to the approved HTTPS API origin.' }
 $Architectures = @(Resolve-QaArchitectures -Requested $Architectures)
 if (($InstallAndSmoke -or $WipeOnlyUOkayAndroid10QA) -and $Architectures -notcontains 'x86_64') { throw 'Android emulator install/smoke requires the x86_64 artifact.' }
@@ -163,23 +152,25 @@ android {
     }
     Push-Location android
     try {
-      $codegenSamples = @(Get-QaStableMemorySamples)
-      if (-not (Test-QaMemorySamples -SamplesMiB $codegenSamples -MinimumFreeMemoryMiB $MinimumFreeMemoryMiB)) { throw "Stable memory guard failed before Gradle codegen; need $MinimumFreeMemoryMiB MiB, samples: $($codegenSamples -join ', ')." }
+      $codegenMemory = Get-QaStableMemorySamples -MinimumFreeMemoryMiB $MinimumFreeMemoryMiB
+      if (-not $codegenMemory.Stable) { throw "Stable memory guard failed before Gradle codegen; need $MinimumFreeMemoryMiB MiB, samples: $($codegenMemory.SamplesMiB -join ', ')." }
+      Write-Host "Stable memory guard passed before Gradle codegen; samples: $($codegenMemory.SamplesMiB -join ', ') MiB."
       & .\gradlew.bat --no-daemon generateCodegenArtifactsFromSchema
       if ($LASTEXITCODE -ne 0) { throw 'React Native codegen failed.' }
       $completedArchitectures = [Collections.Generic.List[string]]::new()
       $pausedArchitecture = $null
       foreach ($architecture in $Architectures) {
-        $abiSamples = @(Get-QaStableMemorySamples)
-        if (-not (Test-QaMemorySamples -SamplesMiB $abiSamples -MinimumFreeMemoryMiB $MinimumFreeMemoryMiB)) {
+        $abiMemory = Get-QaStableMemorySamples -MinimumFreeMemoryMiB $MinimumFreeMemoryMiB
+        if (-not $abiMemory.Stable) {
           if ($architecture -eq 'x86_64' -and $completedArchitectures.Contains('arm64-v8a')) {
             $pausedArchitecture = $architecture
-            Add-Content -LiteralPath (Join-Path $out 'release-note.txt') -Value "STATUS: PAUSED before $architecture; stable free memory was below $MinimumFreeMemoryMiB MiB (samples: $($abiSamples -join ', ') MiB). Verified ARM64 APK is preserved in this output folder.`n"
+            Add-Content -LiteralPath (Join-Path $out 'release-note.txt') -Value "STATUS: PAUSED before $architecture; stable free memory was below $MinimumFreeMemoryMiB MiB (samples: $($abiMemory.SamplesMiB -join ', ') MiB). Verified ARM64 APK is preserved in this output folder.`n"
             Write-Warning "Paused $architecture build for low memory. Verified ARM64 output remains at $out."
             break
           }
-          throw "Stable memory guard failed before $architecture; need $MinimumFreeMemoryMiB MiB, samples: $($abiSamples -join ', ')."
+          throw "Stable memory guard failed before $architecture; need $MinimumFreeMemoryMiB MiB, samples: $($abiMemory.SamplesMiB -join ', ')."
         }
+        Write-Host "Stable memory guard passed before $architecture; samples: $($abiMemory.SamplesMiB -join ', ') MiB."
         if ($architecture -in @('arm64-v8a','x86_64')) {
           # Expo Modules Core's generated Ninja graph can keep rerunning CMake
           # on Windows even when generated source lists and inputs are stable.

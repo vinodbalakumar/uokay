@@ -21,6 +21,42 @@ if (Test-QaMemorySamples -SamplesMiB @(4200,3999) -MinimumFreeMemoryMiB 4000) { 
 if (Test-QaMemorySamples -SamplesMiB @(4200) -MinimumFreeMemoryMiB 4000) { throw 'A single memory sample was treated as stable.' }
 $checks.Add('stable memory guard requires two readings at or above threshold')
 
+# The memory preflight is the same exported implementation used by the real
+# workflow. Test controlled samples and waits without invoking CIM/Gradle or
+# altering the active native-build process, stage or device.
+function Invoke-StubMemoryPreflight {
+  param([int[]]$Readings, [int]$MinimumFreeMemoryMiB = 4000)
+  $queue = [Collections.Generic.Queue[int]]::new()
+  foreach ($value in $Readings) { $queue.Enqueue($value) }
+  $waits = [Collections.Generic.List[int]]::new()
+  $read = { if ($queue.Count -eq 0) { throw 'Unexpected additional memory sample.' }; $queue.Dequeue() }.GetNewClosure()
+  $wait = { param([int]$Seconds) $waits.Add($Seconds) }.GetNewClosure()
+  $result = Get-QaStableMemorySamples -MinimumFreeMemoryMiB $MinimumFreeMemoryMiB -ReadMemoryMiB $read -WaitSeconds $wait
+  [pscustomobject]@{ Result = $result; Waits = $waits.ToArray(); Remaining = $queue.Count }
+}
+
+$healthy = Invoke-StubMemoryPreflight -Readings @(4100,4200,2800)
+if (-not $healthy.Result.Stable -or $healthy.Result.SamplesMiB.Count -ne 2 -or $healthy.Waits.Count -ne 1 -or $healthy.Remaining -ne 1) { throw 'Healthy preflight did not stop after two qualifying samples.' }
+$recover = Invoke-StubMemoryPreflight -Readings @(2791,5236,5100,1000)
+if (-not $recover.Result.Stable -or ($recover.Result.SamplesMiB -join ',') -cne '2791,5236,5100' -or $recover.Waits.Count -ne 2 -or @($recover.Waits | Where-Object { $_ -ne 5 }).Count -ne 0) { throw 'JVM teardown recovery did not require two consecutive qualifying samples five seconds apart.' }
+$dip = Invoke-StubMemoryPreflight -Readings @(5000,3999,4500,4000)
+if (-not $dip.Result.Stable -or $dip.Result.SamplesMiB.Count -ne 4 -or $dip.Waits.Count -ne 3) { throw 'A low sample failed to reset the consecutive window.' }
+$checks.Add('bounded preflight releases immediately after two stable samples, including teardown recovery and a reset after a low sample')
+
+$low = Invoke-StubMemoryPreflight -Readings (@(3999) * 13)
+if ($low.Result.Stable -or $low.Result.SamplesMiB.Count -ne 13 -or $low.Waits.Count -ne 12 -or ($low.Waits | Measure-Object -Sum).Sum -ne 60) { throw 'Persistent-low preflight exceeded the maximum wait or incorrectly passed.' }
+$lateHigh = Invoke-StubMemoryPreflight -Readings (@(3500) * 12 + @(5000))
+if ($lateHigh.Result.Stable -or $lateHigh.Result.SamplesMiB.Count -ne 13) { throw 'Single late high sample was accepted at timeout.' }
+$strict = Invoke-StubMemoryPreflight -Readings @(5000,5100,5500,5600) -MinimumFreeMemoryMiB 5500
+if (-not $strict.Result.Stable -or $strict.Result.SamplesMiB.Count -ne 4) { throw 'Configured stricter threshold was not preserved.' }
+$checks.Add('persistent low and single late high fail closed within 60 seconds, preserving stricter threshold')
+
+$invalidRejected = $false
+try { Get-QaStableMemorySamples -ReadMemoryMiB { $null } -WaitSeconds { throw 'Invalid sample should fail immediately' } | Out-Null } catch { $invalidRejected = $_.Exception.Message -match 'valid free-MiB sample' }
+if (-not $invalidRejected) { throw 'Invalid memory reading did not fail closed.' }
+$checks.Add('invalid free-memory reading fails closed before waiting')
+
+
 $armOnly = @(Resolve-QaArchitectures -Requested @('arm64-v8a'))
 if ($armOnly.Count -ne 1 -or $armOnly[0] -cne 'arm64-v8a') { throw 'ARM64-only selection was not preserved.' }
 $both = @(Resolve-QaArchitectures -Requested @('x86_64','arm64-v8a'))
@@ -56,9 +92,10 @@ $checks.Add('unblocked AD_ID and non-sample AdMob IDs are rejected')
 
 $workflowPath = Join-Path $qaRoot 'Invoke-AndroidQa.ps1'
 $workflow = Get-Content -LiteralPath $workflowPath -Raw
-foreach ($required in @('PreparedStage','Assert-QaPreparedStagePath','checkout --detach','diff --name-only','packages/contracts','pnpm-lock.yaml','17.6.1','prior Gradle/CMake output','qa-output','pnpm install --offline --frozen-lockfile','Get-QaStableMemorySamples','Test-QaMemorySamples','MinimumFreeMemoryMiB','STATUS: PAUSED','WipeOnlyUOkayAndroid10QA')) {
+foreach ($required in @('PreparedStage','Assert-QaPreparedStagePath','checkout --detach','diff --name-only','packages/contracts','pnpm-lock.yaml','17.6.1','prior Gradle/CMake output','qa-output','pnpm install --offline --frozen-lockfile','Get-QaStableMemorySamples','MinimumFreeMemoryMiB','STATUS: PAUSED','WipeOnlyUOkayAndroid10QA')) {
   if (-not $workflow.Contains($required)) { throw "Workflow is missing required prepared-stage behavior: $required" }
 }
+if (@([regex]::Matches($workflow, 'Get-QaStableMemorySamples -MinimumFreeMemoryMiB \$MinimumFreeMemoryMiB')).Count -ne 2 -or $workflow -notmatch 'if \(-not \$codegenMemory\.Stable\)' -or $workflow -notmatch 'if \(-not \$abiMemory\.Stable\)') { throw 'Stable wait is not fail-closed before both codegen and each ABI.' }
 if ($workflow -match 'Expected x86_64 QA APK is missing') { throw 'Build-only flow still unconditionally requires x86_64.' }
 if ($workflow -notmatch '\$InstallAndSmoke.*x86_64') { throw 'Emulator smoke is not gated on x86_64 selection.' }
 if ($workflow -notmatch 'ls-remote origin refs/heads/develop' -or $workflow -match '(?im)git\s+clean\s+-') { throw 'Remote commit validation is missing or worktree cleanup was introduced.' }
