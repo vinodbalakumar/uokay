@@ -10,7 +10,7 @@ test("new authentication and successful logout clear login fields and retain dev
   for (const call of ['setPhone("");', 'setOtp("");', "setPending(null);", "setQaCredentialMode(false);", "setAgeOK(false);", "setTermsOK(false);", "setPrivacyOK(false);", "setRegionCode(getDeviceRegionCode());", 'setMessage("");', "setError(false);"]) {
     assert.ok(reset.includes(call), call);
   }
-  assert.match(app, /await clearSession\(\);[\s\S]{0,180}resetAuthForm\(\);\s*setSession\(null\)/);
+  assert.match(app, /await clearSession\(\);[\s\S]{0,180}resetAuthForm\(\);\s*sessionRef\.current = null;\s*setSession\(null\)/);
   assert.match(app, /onGetStarted=\{\(\) => \{ resetAuthForm\(\); setScreen\("auth"\); \}\}/);
   assert.match(app, /accessibilityLabel="Change number" onPress=\{\(\) => \{ setOtp\(""\); setScreen\("auth"\); \}\}/);
 });
