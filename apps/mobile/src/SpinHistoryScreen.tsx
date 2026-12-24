@@ -52,7 +52,7 @@ export function SpinHistoryScreen({ items, loading, balance, error = "", onRefre
       contentContainerStyle={[styles.listContent, items.length === 0 && styles.emptyListContent]}
       ItemSeparatorComponent={HistorySeparator}
       ListEmptyComponent={listEmpty}
-      ListHeaderComponent={items.length ? <View style={styles.listHeading}><View><Text style={styles.listTitle}>Reward activity</Text><Text style={styles.listCaption}>{items.length} {items.length === 1 ? "claim" : "claims"}</Text></View><View style={styles.demoPill}><View style={styles.demoDot} /><Text style={styles.demoPillText}>DEMO</Text></View></View> : undefined}
+      ListHeaderComponent={items.length ? <View style={styles.listHeading}><View><Text style={styles.listTitle}>Reward activity</Text><Text style={styles.listCaption}>{items.length} {items.length === 1 ? "claim" : "claims"}</Text></View><View style={styles.demoPill}><View style={styles.demoDot} /><Text style={styles.demoPillText}>NO CASH VALUE</Text></View></View> : undefined}
       ListFooterComponent={loadingMore ? <View style={styles.footer}><ActivityIndicator color={colors.primaryButton} /></View> : hasMore ? <Pressable accessibilityRole="button" onPress={onLoadMore} style={styles.loadMore}><Text style={styles.retryText}>Load more</Text></Pressable> : undefined}
       refreshControl={<RefreshControl refreshing={loading && items.length > 0} onRefresh={onRefresh} tintColor={colors.primaryButton} colors={[colors.primaryButton]} />}
       onEndReached={hasMore && !loadingMore ? onLoadMore : undefined}
@@ -72,8 +72,8 @@ function SpinHistoryRow({ item, onPress }: { item: SpinHistoryItem; onPress: () 
   const claimedAt = Number.isNaN(date.getTime()) ? "Date unavailable" : date.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
   return <Pressable accessibilityRole="button" accessibilityLabel={`Spin transaction details, ${item.credits > 0 ? `${item.credits} UCoins` : "zero UCoins"}, ${claimedAt}`} onPress={onPress} style={styles.row}>
     <View style={styles.rewardIcon}><Text style={styles.coinMark}>U</Text></View>
-    <View style={styles.rowContent}><Text style={styles.rewardTitle}>{item.credits > 0 ? "Spin reward" : "Better luck next time"}</Text><Text style={styles.claimedAt}>{claimedAt}</Text><View style={styles.creditGranted}><Ionicons name={item.credits > 0 ? "checkmark-circle" : "information-circle"} size={12} color={item.credits > 0 ? colors.success : colors.textMuted} /><Text style={[styles.creditGrantedText, item.credits === 0 && styles.zeroHistoryText]}>{item.credits > 0 ? "Added to demo balance" : "No UCoins awarded"}</Text></View></View>
-    <View style={styles.creditValue}><Text style={[styles.creditNumber, item.credits === 0 && styles.zeroHistoryNumber]}>{item.credits > 0 ? `+${item.credits}` : "0"}</Text><Text style={styles.creditUnit}>DEMO UCOINS</Text></View>
+    <View style={styles.rowContent}><Text style={styles.rewardTitle}>{item.credits > 0 ? "Spin reward" : "Better luck next time"}</Text><Text style={styles.claimedAt}>{claimedAt}</Text><View style={styles.creditGranted}><Ionicons name={item.credits > 0 ? "checkmark-circle" : "information-circle"} size={12} color={item.credits > 0 ? colors.success : colors.textMuted} /><Text style={[styles.creditGrantedText, item.credits === 0 && styles.zeroHistoryText]}>{item.credits > 0 ? "Added to UCoin balance" : "No UCoins awarded"}</Text></View></View>
+    <View style={styles.creditValue}><Text style={[styles.creditNumber, item.credits === 0 && styles.zeroHistoryNumber]}>{item.credits > 0 ? `+${item.credits}` : "0"}</Text><Text style={styles.creditUnit}>UCOINS</Text></View>
     <Ionicons name="chevron-forward" size={17} color={colors.textMuted} />
   </Pressable>;
 }
@@ -98,7 +98,7 @@ function SpinTransactionDetailSheet({ item, onClose }: { item: SpinHistoryItem |
           <DetailRow label="Date" value={date} />
           <DetailRow label="Source" value={item.source === "REWARDED_AD" ? "Verified rewarded ad" : item.source === "DAILY_FREE" ? "Daily free spin" : "Unavailable"} />
           <DetailRow label="Status" value={item.status ?? "Unavailable"} />
-          <Text style={styles.transactionDisclosure}>DEMO UCOINS · NO CASH VALUE</Text>
+          <Text style={styles.transactionDisclosure}>UCOINS · NO CASH VALUE</Text>
         </ScrollView>
         <Pressable accessibilityRole="button" onPress={onClose} style={styles.sheetButton}><Text style={styles.sheetButtonText}>Done</Text></Pressable>
       </View>
@@ -124,10 +124,10 @@ export function SpinHistoryInfoSheet({ visible, onClose }: { visible: boolean; o
         <ScrollView style={styles.sheetScroll} contentContainerStyle={styles.sheetScrollContent} showsVerticalScrollIndicator={false}>
           <View style={styles.sheetIcon}><Ionicons name="information-circle-outline" size={21} color={colors.primaryButton} /></View>
           <Text accessibilityRole="header" style={styles.sheetTitle}>About spin rewards</Text>
-          <Text style={styles.sheetCopy}>Spin rewards in this local demo are UCoins with no cash value. Winning is not guaranteed, and any UCoins you win are added to your balance.</Text>
+          <Text style={styles.sheetCopy}>Spin rewards are UCoins with no cash value. Winning is not guaranteed, and any UCoins you win are added to your balance.</Text>
           <View style={styles.ruleCard}><View style={styles.ruleIcon}><Ionicons name="stats-chart-outline" size={17} color={colors.primaryButton} /></View><Text style={styles.ruleText}>Each reward’s chance is shown beside the wheel.</Text></View>
           <View style={styles.ruleCard}><View style={styles.ruleIcon}><Ionicons name="time-outline" size={17} color={colors.primaryButton} /></View><Text style={styles.ruleText}>Your next available spin appears after the current cooldown ends.</Text></View>
-          <View style={styles.ruleCard}><View style={styles.ruleIcon}><Ionicons name="shield-checkmark-outline" size={17} color={colors.primaryButton} /></View><Text style={styles.ruleText}>Demo UCoins have no cash value and cannot be purchased or redeemed.</Text></View>
+          <View style={styles.ruleCard}><View style={styles.ruleIcon}><Ionicons name="shield-checkmark-outline" size={17} color={colors.primaryButton} /></View><Text style={styles.ruleText}>Promotional UCoins cannot be redeemed for cash.</Text></View>
         </ScrollView>
         <Pressable accessibilityRole="button" onPress={onClose} style={styles.sheetButton}><Text style={styles.sheetButtonText}>Got it</Text></Pressable>
       </View>

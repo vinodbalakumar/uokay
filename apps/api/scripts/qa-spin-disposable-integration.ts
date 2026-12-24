@@ -67,7 +67,7 @@ try {
   }
   check((await spin.qaStatus(owner)).sampleViewsRemaining === 0 && (await spin.qaStatus(owner)).availableTestSpins === 10, "Ten earned video assertions; historical cart credits excluded");
   const [first, replay] = await Promise.all([spin.claimQaSpin(owner, "fixture-test-spin-001"), spin.claimQaSpin(owner, "fixture-test-spin-001")]);
-  check(first.result !== undefined && first.result.id === replay.result?.id && first.result.segment === replay.result?.segment && replay.availableTestSpins === 9, "Concurrent earned test spin consumes once and replays original result");
+  check(first.result !== undefined && first.result.id === replay.result?.id && JSON.stringify(first.result) === JSON.stringify(replay.result) && replay.availableTestSpins === 9, "Concurrent earned test spin consumes once and replays original result");
   const eleven = await spin.startRewardedAd(owner, "ios", "fixture-ad-eleventh");
   await reject(spin.completeQaAd(owner, eleven.id), "Eleventh sample assertion rejected");
   await spin.cancelRewardedAd(owner, eleven.id);

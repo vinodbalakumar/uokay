@@ -11,7 +11,7 @@ import { AD_ATTEMPT_MS, AD_VIEW_LIMIT, AD_WINDOW_MS, ADMOB_TEST_UNITS, hasQaAdPl
 const SPIN_CONFIG_ID = "default";
 // Approved private clip is approximately 165 seconds; this is only a QA clock sanity gate.
 const QA_PRIVATE_VIDEO_MIN_ELAPSED_MS = 160_000;
-const QA_SEGMENTS = ["A", "B", "C", "D"] as const;
+const LEGACY_QA_SEGMENTS = ["A", "B", "C", "D"] as const;
 type QaOperation = { id: string; detail: string };
 function qaSpinUnavailable() { return new ForbiddenException({ code: "QA_SPIN_DISABLED", message: "Private test spin simulation is unavailable." }); }
 const TOTAL_WEIGHT_BASIS_POINTS = 10_000;
@@ -162,14 +162,20 @@ export class SpinService {
       await this.lockUser(tx,userId); await this.assertQaSpin(tx,userId);
       const previous = await this.qaPrior(tx,userId,"SPIN_TEST",key);
       if (previous) {
-        const segment=QA_SEGMENTS.find(item=>item===previous.detail);
-        if (!segment) throw qaSpinUnavailable();
-        return this.qaView(tx,userId,{id:previous.id,segment});
+        const result = readQaSpinReceipt(previous);
+        if (!result) throw qaSpinUnavailable();
+        return this.qaView(tx,userId,result);
       }
-      if ((await this.qaCounts(tx,userId)).available<1) throw new ConflictException({code:"QA_TEST_SPIN_EMPTY",message:"No test spins available."});
-      const segment=QA_SEGMENTS[randomInt(QA_SEGMENTS.length)] ?? "A";
-      const id=await this.qaAppend(tx,userId,"SPIN_TEST",key,segment,-1);
-      return this.qaView(tx,userId,{id,segment});
+      if ((await this.qaCounts(tx,userId)).available<1) throw new ConflictException({code:"QA_TEST_SPIN_EMPTY",message:"No video spins available."});
+      // Select from the same server-configured weighted prize pool as regular
+      // spins, but keep this private playback assertion nonredeemable.
+      await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "spin_reward_configs" WHERE "id" = ${SPIN_CONFIG_ID} FOR SHARE`);
+      const config = await this.getConfig(tx);
+      if (!isUsableConfig(config)) throw new ConflictException({ code: "SPIN_UNAVAILABLE", message: "Spin rewards are not currently available." });
+      const reward = chooseReward(config.rewards);
+      const detail = `R1:${reward.id}:${reward.credits}:${config.configVersion}`;
+      const id=await this.qaAppend(tx,userId,"SPIN_TEST",key,detail,-1);
+      return this.qaView(tx,userId,{id,rewardId:reward.id,credits:reward.credits,configurationVersion:config.configVersion,awardIssued:false});
     },{isolationLevel:"ReadCommitted"});
   }
 
@@ -407,6 +413,16 @@ function isUsableConfig(config: SpinConfig): config is NonNullable<SpinConfig> {
     if (!Number.isSafeInteger(total) || total > TOTAL_WEIGHT_BASIS_POINTS) return false;
   }
   return total === TOTAL_WEIGHT_BASIS_POINTS;
+}
+
+function readQaSpinReceipt(operation: QaOperation): QaSpinStatus["result"] {
+  const legacy = LEGACY_QA_SEGMENTS.find(item => item === operation.detail);
+  if (legacy) return { id: operation.id, segment: legacy };
+  const matched = /^R1:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}):(0|[1-9][0-9]{0,9}):([1-9][0-9]{0,9})$/i.exec(operation.detail);
+  if (!matched) return undefined;
+  const credits=Number(matched[2]), configurationVersion=Number(matched[3]);
+  if (credits>2_000_000_000 || configurationVersion>2_147_483_647) return undefined;
+  return {id:operation.id,rewardId:matched[1]!,credits,configurationVersion,awardIssued:false};
 }
 
 function chooseReward<T extends { id: string; credits: number; weightBasisPoints: number }>(rewards: T[]): T {

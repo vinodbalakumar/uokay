@@ -30,14 +30,14 @@ export function UCoinHeaderBadge({ balance, balanceLoading, balanceError, compac
   const pillStyle = [styles.pill, compact && styles.compactPill];
   if (metrics.unavailable) return <View style={targetStyle}>
     <View style={pillStyle}>
-      <Pressable accessibilityRole="button" accessibilityLabel={balanceLoading ? "Loading UCoin balance" : "Retry UCoin balance"} accessibilityHint={balanceError || "QA UCoin balance is not available"} accessibilityState={{ disabled: balanceLoading }} disabled={balanceLoading} onPress={onRetryBalance} style={styles.balanceValue}>
+      <Pressable accessibilityRole="button" accessibilityLabel={balanceLoading ? "Loading UCoin balance" : "Retry UCoin balance"} accessibilityHint={balanceError || "UCoin balance is not available"} accessibilityState={{ disabled: balanceLoading }} disabled={balanceLoading} onPress={onRetryBalance} style={styles.balanceValue}>
         <Ionicons name={balanceLoading ? "time-outline" : "refresh-outline"} size={metrics.iconSize} color={balanceError ? colors.error : colors.textMuted} />
         {amount}
       </Pressable>
       <Pressable testID={testID} accessibilityRole="button" accessibilityLabel="Open UCoin options" onPress={onOpenWallet} hitSlop={8}>{plus}</Pressable>
     </View>
   </View>;
-  return <Pressable testID={testID} accessibilityRole="button" accessibilityLabel={`Open UCoin options. Demo UCoin balance: ${metrics.exact}. QA credits, not cash.`} onPress={onOpenWallet} style={targetStyle}>
+  return <Pressable testID={testID} accessibilityRole="button" accessibilityLabel={`Open UCoin options. Balance: ${metrics.exact} UCoins, no cash value.`} onPress={onOpenWallet} style={targetStyle}>
     <View style={pillStyle}>
       <View style={styles.balanceValue}><UCoinIcon size={metrics.iconSize} />{amount}</View>
       {plus}

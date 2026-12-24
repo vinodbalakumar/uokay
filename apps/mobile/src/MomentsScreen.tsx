@@ -87,7 +87,7 @@ function Timeline({ session, profiles, onCall, onBlocked, onUnavailable }: Momen
   const { api, signal, page } = feed;
   function confirm(action: Action, item: FeedCard) {
     const [title, detail, accept] = {
-      unlock: ["Unlock Premium Moment?", "Spend 5 test UCoins on this Moment? No real money is used.", "Use 5 UCoins"],
+      unlock: ["Unlock Premium Moment?", "Spend 5 UCoins on this Moment? No real money is used.", "Use 5 UCoins"],
       report: ["Report this Moment?", "This will hide the post and send it for review.", "Report"],
       block: ["Block this creator?", "Their Moments will disappear and contact will be restricted.", "Block"],
     }[action];
@@ -116,7 +116,7 @@ function Timeline({ session, profiles, onCall, onBlocked, onUnavailable }: Momen
           if (signal.aborted) return;
           if (error instanceof MomentError && error.status === 404) reload();
           else Alert.alert(action === "unlock" && error instanceof MomentError && error.status === 400
-            ? "Check your test UCoin balance" : "Couldn’t confirm the action", "Refresh Moments before trying again.");
+            ? "Check your UCoin balance" : "Couldn’t confirm the action", "Refresh Moments before trying again.");
         } finally {
           if (!signal.aborted) { pending.current = false; setBusy(false); }
         }
@@ -143,7 +143,7 @@ function Timeline({ session, profiles, onCall, onBlocked, onUnavailable }: Momen
       <MomentMedia key={item.id + item.locked} api={api} item={item} />
       <Text style={s.badge}>{story ? "Free story · 24h" : item.kind === "FREE" ? "Free Moment"
         : item.locked ? "Premium Moment · Preview" : "Premium Moment · Unlocked"}</Text>
-      {item.locked && <Button id="moment-unlock" label="Unlock for 5 UCoins (QA only)" disabled={busy} press={() => confirm("unlock", item)} />}
+      {item.locked && <Button id="moment-unlock" label="Unlock for 5 UCoins" disabled={busy} press={() => confirm("unlock", item)} />}
       {!story && !self && profile && mode && onCall && <Button id="moment-call" disabled={busy || !callerModeEnabled}
         label={callerModeEnabled ? mode === "AUDIO" ? "Audio call" : "Video call" : mode === "AUDIO" ? "Audio off in your settings" : "Video off in your settings"} press={() => onCall(profile, mode)} />}
     </View>;
@@ -156,7 +156,7 @@ function Timeline({ session, profiles, onCall, onBlocked, onUnavailable }: Momen
       {page.stories.length ? <ScrollView horizontal showsHorizontalScrollIndicator={false}
         contentContainerStyle={s.strip}>{page.stories.map(render)}</ScrollView> : <Text style={s.empty}>No stories right now</Text>}
       <Text style={s.heading}>Moments</Text>
-      <Text style={s.body}>QA only · Test UCoins have no cash value</Text>
+      <Text style={s.body}>UCoins used here have no cash value</Text>
     </View>}
     ListEmptyComponent={<Text testID="moments-empty" style={s.empty}>No Moments yet. Pull down to refresh.</Text>} />;
 }

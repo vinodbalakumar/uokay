@@ -1,52 +1,18 @@
 import { Ionicons } from "@expo/vector-icons";
-import type { AuthSession, DemoWalletView, QaCoinPackage, RoomGift as RoomGiftView, RoomParticipant, VirtualGiftCatalogItem } from "@uokay/contracts";
-import * as SecureStore from "expo-secure-store";
+import type { AuthSession, DemoWalletView, RoomGift as RoomGiftView, RoomParticipant, VirtualGiftCatalogItem } from "@uokay/contracts";
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Alert, ScrollView, StyleSheet, View } from "react-native";
+import { ActivityIndicator, ScrollView, StyleSheet, View } from "react-native";
 import { LocalizedPressable as Pressable, LocalizedText as Text } from "./localization";
-import { ApiRequestError, getDemoWallet, getRoomGiftCatalog, getRoomGifts, grantDemoWalletCredits, sendVirtualRoomGift, simulateQaCoinPurchase } from "./services/api";
+import { ApiRequestError, getDemoWallet, getRoomGiftCatalog, getRoomGifts, grantDemoWalletCredits, sendVirtualRoomGift } from "./services/api";
 import { colors, sizes } from "./theme";
 
 export function WalletPanel({ session }: { session: AuthSession }) {
   const [wallet, setWallet] = useState<DemoWalletView | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState("");
-  const purchaseLock = useRef(false);
-  const pendingPurchase = useRef<{ packageId: string; key: string } | null>(null);
-  async function buyTestPackage(item: QaCoinPackage) {
-    if (purchaseLock.current) return;
-    purchaseLock.current = true; setBusy(true); setError(""); setNotice("");
-    if (pendingPurchase.current && pendingPurchase.current.packageId !== item.id) {
-      purchaseLock.current = false; setBusy(false);
-      setError("Retry the previous test package before selecting another one."); return;
-    }
-    try {
-      const storageKey = "uokay.qa.coin.purchase." + session.user.id;
-      const saved = await SecureStore.getItemAsync(storageKey);
-      const persisted = saved ? JSON.parse(saved) as { packageId?: unknown; key?: unknown } : null;
-      if (persisted && (typeof persisted.packageId !== "string" || typeof persisted.key !== "string")) throw new Error("Invalid pending test purchase.");
-      if (persisted?.packageId && persisted.packageId !== item.id) throw new Error("Retry the previous test package first.");
-      const pending = pendingPurchase.current ?? { packageId: item.id, key: typeof persisted?.key === "string" ? persisted.key : makeIdempotencyKey() };
-      pendingPurchase.current = pending;
-      await SecureStore.setItemAsync(storageKey, JSON.stringify(pending));
-      setWallet(await simulateQaCoinPurchase(session, item.id, pending.key));
-      await SecureStore.deleteItemAsync(storageKey);
-      pendingPurchase.current = null;
-      setNotice("Demo credits added. No money was charged.");
-    } catch (cause) {
-      if (cause instanceof ApiRequestError && ["QA_PACKAGE_UNKNOWN", "QA_PURCHASE_DISABLED", "QA_PURCHASE_LIMIT"].includes(cause.code)) {
-        await SecureStore.deleteItemAsync("uokay.qa.coin.purchase." + session.user.id).catch(() => undefined);
-        pendingPurchase.current = null;
-      }
-      setError(cause instanceof Error ? cause.message : "Could not confirm the simulated test purchase. Retry the same package.");
-    }
-    finally { purchaseLock.current = false; setBusy(false); }
-  }
-
   const refresh = useCallback(async () => {
     try { setWallet(await getDemoWallet(session)); setError(""); }
-    catch (cause) { setError(cause instanceof ApiRequestError ? cause.message : "Could not load the demo wallet."); }
+    catch (cause) { setError("Could not load your UCoin balance."); }
   }, [session]);
 
   useEffect(() => { void refresh(); }, [refresh]);
@@ -54,22 +20,21 @@ export function WalletPanel({ session }: { session: AuthSession }) {
   async function claim() {
     setBusy(true); setError("");
     try { setWallet(await grantDemoWalletCredits(session)); }
-    catch (cause) { setError(cause instanceof ApiRequestError ? cause.message : "Could not claim demo credits."); }
+    catch (cause) { setError("Could not claim UCoins."); }
     finally { setBusy(false); }
   }
 
   return <View style={styles.card}>
-    <View style={styles.header}><View style={styles.icon}><Ionicons name="wallet-outline" size={20} color={colors.primaryButton} /></View><View style={{ flex: 1 }}><Text style={styles.title}>Demo wallet</Text><Text style={styles.caption}>SIMULATED UCOINS · NO CASH VALUE</Text></View><Text style={styles.balance}>{wallet?.balance ?? "—"}</Text></View>
-    <Text style={styles.note}>Demo UCoins are not money. They cannot be purchased, redeemed, or paid out.</Text>
+    <View style={styles.header}><View style={styles.icon}><Ionicons name="wallet-outline" size={20} color={colors.primaryButton} /></View><View style={{ flex: 1 }}><Text style={styles.title}>UCoin balance</Text><Text style={styles.caption}>UCOINS · NO CASH VALUE</Text></View><Text style={styles.balance}>{wallet?.balance ?? "—"}</Text></View>
+    <Text style={styles.note}>Your current UCoins are nonredeemable app credits with no cash value.</Text>
     {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
-    {notice ? <Text accessibilityLiveRegion="polite" style={styles.note}>{notice}</Text> : null}
-    {wallet?.qaCoinPackages?.length ? <View style={styles.entries}>
-      <Text style={styles.title}>Add UCoins (QA test only)</Text>
-      <Text style={styles.note}>Example USD test prices only. No payment details or actual charges. Up to three test packages per 24 hours.</Text>
-      {wallet.qaCoinPackages.map(item => <View key={item.id} style={styles.entry}><Text style={styles.entryLabel}>{item.credits} demo UCoins</Text><Button label={"TEST $" + (item.simulatedPriceCents / 100).toFixed(2)} icon="add-circle-outline" disabled={busy} loading={busy} onPress={() => Alert.alert("Simulate test purchase", "Add " + item.credits + " demo UCoins? No money will be charged.", [{ text: "Cancel", style: "cancel" }, { text: "Simulate", onPress: () => void buyTestPackage(item) }])} /></View>)}
-    </View> : null}
-    {wallet?.grantAvailable ? <Button label="Claim 100 demo UCoins" icon="sparkles-outline" disabled={busy} onPress={() => void claim()} loading={busy} /> : null}
-    {wallet && wallet.entries.length > 0 ? <View style={styles.entries}>{wallet.entries.slice(0, 5).map((entry) => <View key={entry.id} style={styles.entry}><Text style={styles.entryLabel}>{entry.reason.replaceAll("_", " ").toLowerCase()}</Text><Text style={[styles.entryValue, entry.direction === "DEBIT" && styles.debit]}>{entry.direction === "CREDIT" ? "+" : "−"}{entry.credits}</Text></View>)}</View> : null}
+    <View style={styles.entries}>
+      <Text style={styles.title}>Recharge UCoins</Text>
+      <Text style={styles.note}>Recharge is unavailable right now. No payments can be made.</Text>
+      <Button label="Recharge unavailable" icon="lock-closed-outline" disabled={true} loading={false} onPress={() => undefined} />
+    </View>
+    {wallet?.grantAvailable ? <Button label="Claim 100 UCoins" icon="sparkles-outline" disabled={busy} onPress={() => void claim()} loading={busy} /> : null}
+    {wallet && wallet.entries.length > 0 ? <View style={styles.entries}>{wallet.entries.slice(0, 5).map((entry) => <View key={entry.id} style={styles.entry}><Text style={styles.entryLabel}>{ucoinActivityLabel(entry.reason)}</Text><Text style={[styles.entryValue, entry.direction === "DEBIT" && styles.debit]}>{entry.direction === "CREDIT" ? "+" : "−"}{entry.credits}</Text></View>)}</View> : null}
   </View>;
 }
 
@@ -107,7 +72,7 @@ export function RoomGifts({ session, roomId, participants, isMember, roomLive }:
   async function claim() {
     setBusy(true); setError("");
     try { setWallet(await grantDemoWalletCredits(session)); }
-    catch (cause) { setError(cause instanceof ApiRequestError ? cause.message : "Could not claim demo credits."); }
+    catch (cause) { setError("Could not claim UCoins."); }
     finally { setBusy(false); }
   }
 
@@ -119,22 +84,33 @@ export function RoomGifts({ session, roomId, participants, isMember, roomLive }:
       await sendVirtualRoomGift(session, roomId, { recipientId: recipient.user.id, giftCode: selectedGift.code, idempotencyKey: pendingKey.current });
       pendingKey.current = "";
       await refresh();
-    } catch (cause) { setError(cause instanceof ApiRequestError ? cause.message : "Could not send the demo gift."); }
+    } catch (cause) { setError("Could not send the gift. Try again."); }
     finally { setBusy(false); }
   }
 
   if (!isMember || !roomLive) return null;
   return <View style={styles.card}>
-    <View style={styles.header}><View style={styles.icon}><Ionicons name="gift-outline" size={20} color={colors.accent} /></View><View style={{ flex: 1 }}><Text style={styles.title}>Room gifts</Text><Text style={styles.caption}>LOCAL SIMULATION · NO PAYMENTS</Text></View><Text style={styles.balance}>{wallet?.balance ?? "—"}</Text></View>
-    <Text style={styles.note}>Demo UCoins have no cash value and cannot be purchased or redeemed.</Text>
+    <View style={styles.header}><View style={styles.icon}><Ionicons name="gift-outline" size={20} color={colors.accent} /></View><View style={{ flex: 1 }}><Text style={styles.title}>Room gifts</Text><Text style={styles.caption}>UCOINS · NO CASH VALUE</Text></View><Text style={styles.balance}>{wallet?.balance ?? "—"}</Text></View>
+    <Text style={styles.note}>Gifts use nonredeemable UCoins. Recipients cannot cash out these gifts.</Text>
     {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
-    {wallet?.grantAvailable ? <Button label="Claim 100 demo UCoins" icon="sparkles-outline" disabled={busy} loading={busy} onPress={() => void claim()} /> : null}
-    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.giftChoices}>{catalog.map((gift) => <Pressable key={gift.code} accessibilityRole="button" accessibilityState={{ selected: gift.code === giftCode }} onPress={() => setGiftCode(gift.code)} style={[styles.giftChoice, gift.code === giftCode && styles.selected]}><Text style={styles.giftEmoji}>{gift.emoji}</Text><Text style={styles.giftLabel}>{gift.label}</Text><Text style={styles.giftPrice}>{gift.credits} demo</Text></Pressable>)}</ScrollView>
+    {wallet?.grantAvailable ? <Button label="Claim 100 UCoins" icon="sparkles-outline" disabled={busy} loading={busy} onPress={() => void claim()} /> : null}
+    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.giftChoices}>{catalog.map((gift) => <Pressable key={gift.code} accessibilityRole="button" accessibilityState={{ selected: gift.code === giftCode }} onPress={() => setGiftCode(gift.code)} style={[styles.giftChoice, gift.code === giftCode && styles.selected]}><Text style={styles.giftEmoji}>{gift.emoji}</Text><Text style={styles.giftLabel}>{gift.label}</Text><Text style={styles.giftPrice}>{gift.credits} UCoins</Text></Pressable>)}</ScrollView>
     <Text style={styles.caption}>Choose a room member</Text>
     {recipients.length === 0 ? <Text style={styles.note}>Another active member must join before you can send a gift.</Text> : recipients.map((recipient) => <View key={recipient.user.id} style={styles.recipient}><View style={{ flex: 1 }}><Text style={styles.name}>{recipient.user.nickname}</Text><Text style={styles.caption}>{recipient.role.toLowerCase()}</Text></View><Button label={`Send ${selectedGift?.emoji ?? "gift"}`} icon="send-outline" disabled={busy || !selectedGift || (wallet?.balance ?? 0) < (selectedGift?.credits ?? 0)} loading={busy} onPress={() => void send(recipient)} /></View>)}
-    {wallet && selectedGift && wallet.balance < selectedGift.credits ? <Text style={styles.note}>Not enough demo UCoins for this gift.</Text> : null}
+    {wallet && selectedGift && wallet.balance < selectedGift.credits ? <Text style={styles.note}>Not enough UCoins for this gift.</Text> : null}
     {gifts.length > 0 ? <View style={styles.entries}><Text style={styles.caption}>Recent room gifts</Text>{gifts.slice(0, 8).map((gift) => <View key={gift.id} style={styles.entry}><Text style={styles.entryLabel}>{gift.senderId === session.user.id ? "You" : gift.senderNickname} sent {gift.giftLabel} to {gift.recipientId === session.user.id ? "you" : gift.recipientNickname}</Text><Text style={styles.entryValue}>{gift.credits}</Text></View>)}</View> : null}
   </View>;
+}
+
+function ucoinActivityLabel(reason: string) {
+  if(reason.startsWith("QA_TEST_COIN_PURCHASE:")) return "Previous test credit";
+  switch (reason) {
+    case "LOCAL_DEMO_GRANT": return "Promotional UCoins";
+    case "SPIN_REWARD": return "Spin reward";
+    case "VIRTUAL_GIFT_SENT": return "Gift sent";
+    case "VIRTUAL_GIFT_RECEIVED": return "Gift received";
+    default: return "UCoin activity";
+  }
 }
 
 function Button({ label, icon, disabled, loading, onPress }: { label: string; icon: keyof typeof Ionicons.glyphMap; disabled: boolean; loading: boolean; onPress: () => void }) {
