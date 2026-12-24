@@ -10,7 +10,18 @@ const feedback = readFileSync(new URL("../src/CallFeedbackScreen.tsx", import.me
 
 test("Random controls compact to platform touch minimum with differentiated modes and server rates", () => {
   assert.ok(sizes.touchTarget >= 48);
-  assert.match(connect, /matchButton: \{[^\n]*minHeight:sizes\.touchTarget[^\n]*paddingVertical:4[^\n]*borderRadius:24/);
+  assert.match(connect, /matchButton: \{[^\n]*minHeight:sizes\.touchTarget[^\n]*alignItems:"stretch"/);
+  assert.match(connect, /matchPill: \{[^\n]*minHeight:40[^\n]*paddingVertical:3[^\n]*borderRadius:20/);
+  assert.match(connect, /callButton: \{[^\n]*minHeight: sizes\.touchTarget/);
+  assert.match(connect, /callPill: \{[^\n]*minHeight: 32[^\n]*borderRadius: 16/);
+  assert.match(connect, /callDisabled: \{ backgroundColor: colors\.offlineSurface, borderColor: colors\.border \}/);
+  assert.match(connect, /enabled && !disabled \? mode === "AUDIO"/);
+  assert.match(connect, /rate!==undefined\?`\$\{rate\} UCoins per minute`/);
+  assert.match(connect, /<UCoinIcon size=\{12\}\/><Text style=\{styles.matchRate\}>\{rate\}\/min<\/Text>/);
+  assert.doesNotMatch(connect, /\$\{rate\} UCoins\/min/);
+  const badge=readFileSync(new URL("../src/UCoinHeaderBadge.tsx",import.meta.url),"utf8");
+  assert.match(badge,/export function UCoinIcon/);
+  assert.match(badge,/<UCoinIcon size=\{metrics.iconSize\}\s*\/>/);
   assert.match(connect, /matchAudio: \{[^\n]*backgroundColor:colors\.pinkSurface/);
   assert.match(connect, /matchVideo: \{[^\n]*backgroundColor:colors\.blueSurface/);
   assert.match(connect, /matchDisabled: \{ backgroundColor:colors\.offlineSurface/);
@@ -68,6 +79,8 @@ test("Connect keeps the original logo centered across narrow, large-font and tab
   assert.match(connect,/testID="connect-centered-logo"[^\n]*<UOkayLogo width=\{centeredHeader\.logoWidth\}/);
   assert.match(connect,/centeredHeader\.stacked \? accountControls : null/);
   assert.match(connect,/testID="connect-join-calls"[^\n]*setCallPreferencesOpen\(true\)/);
+  assert.match(connect,/joinPlus:\{width:sizes\.touchTarget,height:sizes\.touchTarget/);
+  assert.match(connect,/joinPlusPill:\{width:32,height:32/);
   assert.match(connect,/testID="connect-own-profile"/);
   assert.match(connect,/testID="connect-open-wallet"/);
   assert.match(connect,/testID="connect-customize"/);

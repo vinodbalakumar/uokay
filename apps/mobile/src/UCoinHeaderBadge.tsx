@@ -16,7 +16,7 @@ export type UCoinHeaderBadgeProps = {
   onRetryBalance: () => void;
 };
 
-function UCoinIcon({ size }: { size: number }) {
+export function UCoinIcon({ size }: { size: number }) {
   return <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={{ width: size, height: size, flexShrink: 0, alignItems: "center", justifyContent: "center" }}><Ionicons name="ellipse" size={size} color={colors.coins} /><Text style={{ position: "absolute", color: colors.coinText, fontSize: Math.max(7, size * 0.48), lineHeight: size, fontWeight: "900" }}>U</Text></View>;
 }
 

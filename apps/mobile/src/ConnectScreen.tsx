@@ -6,7 +6,7 @@ import { ProfileAvatar } from "./ProfileAvatar";
 import { LocalizedText as Text } from "./localization";
 import { UOkayLogo } from "./UOkayLogo";
 import { ConnectCallPreferencesSheet } from "./ConnectCallPreferencesSheet";
-import { UCoinHeaderBadge } from "./UCoinHeaderBadge";
+import { UCoinHeaderBadge, UCoinIcon } from "./UCoinHeaderBadge";
 import { getConnectCenteredHeaderLayout, getUCoinHeaderMetrics } from "./ucoin-header-layout";
 import { callerCallModeDisabledHint } from "./caller-call-mode";
 import { canStartProfileCall, connectColumnCount, connectProfileLocation, connectProfilePhotoSize, connectProfileStatus, prioritizeAvailableProfiles } from "./connect-profile-state";
@@ -82,10 +82,12 @@ const ProfileCard = memo(function ProfileCard({
       accessibilityState={{ disabled: !enabled || disabled }}
       disabled={!enabled || disabled}
       onPress={() => onCall(mode)}
-      style={({ pressed }) => [styles.callButton, mode === "AUDIO" ? styles.audioButton : styles.videoButton, (!enabled || disabled) && styles.callDisabled, pressed && styles.pressed]}
+      style={({ pressed }) => [styles.callButton, pressed && styles.pressed]}
     >
-      <Ionicons name={mode === "AUDIO" ? "call-outline" : "videocam-outline"} size={17} color={enabled ? mode === "AUDIO" ? colors.primaryButton : colors.secondaryPressed : colors.textMuted} />
-      <Text style={[styles.callLabel, enabled && (mode === "AUDIO" ? styles.audioCallLabel : styles.videoCallLabel)]}>{mode === "AUDIO" ? "Audio" : "Video"}</Text>
+      <View pointerEvents="none" style={[styles.callPill, mode === "AUDIO" ? styles.audioButton : styles.videoButton, (!enabled || disabled) && styles.callDisabled]}>
+        <Ionicons name={mode === "AUDIO" ? "call-outline" : "videocam-outline"} size={15} color={enabled && !disabled ? mode === "AUDIO" ? colors.primaryButton : colors.secondaryPressed : colors.textMuted} />
+      <Text style={[styles.callLabel, enabled && !disabled && (mode === "AUDIO" ? styles.audioCallLabel : styles.videoCallLabel)]}>{mode === "AUDIO" ? "Audio" : "Video"}</Text>
+      </View>
     </Pressable>;
   };
 
@@ -190,7 +192,7 @@ export function ConnectScreen(props: ConnectScreenProps) {
       <View style={[styles.topbarSide, { width: centeredHeader.reservedSideWidth }]}>{centeredHeader.stacked ? null : accountControls}</View>
       <View testID="connect-centered-logo" pointerEvents="none" style={styles.centeredLogo}><UOkayLogo width={centeredHeader.logoWidth} height={40} /></View>
       <View style={[styles.topbarActions, { width: centeredHeader.reservedSideWidth }]}>
-        <Pressable testID="connect-join-calls" accessibilityRole="button" accessibilityLabel="Join a call waiting room" accessibilityState={{disabled:props.callBusy||props.matchingMode!==null}} disabled={props.callBusy||props.matchingMode!==null} onPress={()=>setCallPreferencesOpen(true)} style={styles.joinPlus}><Ionicons name="add" color={colors.white} size={26}/></Pressable>
+        <Pressable testID="connect-join-calls" accessibilityRole="button" accessibilityLabel="Join a call waiting room" accessibilityState={{disabled:props.callBusy||props.matchingMode!==null}} disabled={props.callBusy||props.matchingMode!==null} onPress={()=>setCallPreferencesOpen(true)} style={styles.joinPlus}><View pointerEvents="none" style={styles.joinPlusPill}><Ionicons name="add" color={colors.white} size={20}/></View></Pressable>
       </View>
     </View>
     {centeredHeader.stacked ? accountControls : null}
@@ -262,9 +264,13 @@ export function ConnectScreen(props: ConnectScreenProps) {
           {(["AUDIO","VIDEO"] as const).map(mode=>{
             const enabled=props.enabledMatchModes.includes(mode)&&!props.callBusy && Boolean(pricing && !pricing.billingEnabled);
             const rate=pricing?.ratesPerMinute[mode];
-            return <Pressable key={mode} testID={`connect-random-${mode.toLowerCase()}`} accessibilityRole="button" accessibilityLabel={`Random ${mode==="AUDIO"?"Audio":"Video"}`} accessibilityState={{disabled:!enabled}} disabled={!enabled} onPress={()=>props.onMatch(mode)} style={[styles.matchButton,mode==="AUDIO"?styles.matchAudio:styles.matchVideo,!enabled&&styles.matchDisabled]}>
-              <Ionicons name={mode==="AUDIO"?"call-outline":"videocam-outline"} size={19} color={enabled?mode==="AUDIO"?colors.primaryButton:colors.secondary:colors.textMuted}/>
-              <View style={styles.matchCopy}><Text style={[styles.matchLabel,enabled?mode==="AUDIO"?styles.matchAudioLabel:styles.matchVideoLabel:styles.matchDisabledLabel]}>Random {mode==="AUDIO"?"Audio":"Video"}</Text><Text style={styles.matchRate}>{!props.enabledMatchModes.includes(mode)?"Off in call settings":rate!==undefined?`${rate} UCoins/min`:pricingError?"Rate unavailable":"Checking rate"}</Text></View>
+            const modeAvailable=props.enabledMatchModes.includes(mode);
+            const rateLabel=!modeAvailable?"Off in call settings":rate!==undefined?`${rate} UCoins per minute`:pricingError?"Rate unavailable":"Checking rate";
+            return <Pressable key={mode} testID={`connect-random-${mode.toLowerCase()}`} accessibilityRole="button" accessibilityLabel={`Random ${mode==="AUDIO"?"Audio":"Video"}, ${rateLabel}`} accessibilityState={{disabled:!enabled}} disabled={!enabled} onPress={()=>props.onMatch(mode)} style={styles.matchButton}>
+              <View pointerEvents="none" style={[styles.matchPill,mode==="AUDIO"?styles.matchAudio:styles.matchVideo,!enabled&&styles.matchDisabled]}>
+              <Ionicons name={mode==="AUDIO"?"call-outline":"videocam-outline"} size={17} color={enabled?mode==="AUDIO"?colors.primaryButton:colors.secondary:colors.textMuted}/>
+              <View style={styles.matchCopy}><Text style={[styles.matchLabel,enabled?mode==="AUDIO"?styles.matchAudioLabel:styles.matchVideoLabel:styles.matchDisabledLabel]}>Random {mode==="AUDIO"?"Audio":"Video"}</Text>{modeAvailable&&rate!==undefined?<View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.matchRateRow}><UCoinIcon size={12}/><Text style={styles.matchRate}>{rate}/min</Text></View>:<Text style={styles.matchRate}>{rateLabel}</Text>}</View>
+              </View>
             </Pressable>;
           })}
         </View>
@@ -288,7 +294,8 @@ const styles = StyleSheet.create({
   topbarSide: { flexShrink: 0 },
   centeredLogo: { flex: 1, minWidth: 0, alignItems: "center", justifyContent: "center" },
   topbarActions: { flexShrink: 0, flexDirection:"row", alignItems:"center", justifyContent:"flex-end" },
-  joinPlus:{width:sizes.touchTarget,height:sizes.touchTarget,justifyContent:"center",alignItems:"center",borderRadius:16,backgroundColor:colors.primaryButton},
+  joinPlus:{width:sizes.touchTarget,height:sizes.touchTarget,justifyContent:"center",alignItems:"center"},
+  joinPlusPill:{width:32,height:32,justifyContent:"center",alignItems:"center",borderRadius:16,backgroundColor:colors.primaryButton},
   topbarAccount: { flexDirection:"row",alignItems:"center",gap:8,flexShrink:0 },
   stackedAccount: { width: "100%", flexWrap: "wrap" },
   ownAvatar: { minWidth:46,minHeight:46,alignItems:"center",justifyContent:"center" },
@@ -333,10 +340,11 @@ const styles = StyleSheet.create({
   interestChip: { maxWidth: "50%", minWidth: 0, paddingHorizontal: 7, paddingVertical: 3, borderRadius: radius.pill, backgroundColor: colors.pinkSurface },
   interestText: { color: colors.textPrimary, fontSize: 9, fontWeight: "700" },
   callRow: { flexDirection: "row", gap: 6, paddingTop: 1 },
-  callButton: { flex: 1, minWidth: 0, minHeight: sizes.touchTarget, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 5, paddingHorizontal: 8, borderRadius: 12, borderWidth: 1 },
+  callButton: { flex: 1, minWidth: 0, minHeight: sizes.touchTarget, justifyContent: "center", alignItems: "stretch" },
+  callPill: { minHeight: 32, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 4, paddingHorizontal: 5, paddingVertical: 3, borderRadius: 16, borderWidth: 1 },
   audioButton: { backgroundColor: colors.pinkSurface, borderColor: colors.pinkBorder },
   videoButton: { backgroundColor: colors.blueSurface, borderColor: colors.blueBorder },
-  callDisabled: { backgroundColor: colors.offlineSurface },
+  callDisabled: { backgroundColor: colors.offlineSurface, borderColor: colors.border },
   callLabel: { color: colors.textMuted, fontSize: 11, fontWeight: "700" },
   audioCallLabel: { color: colors.primaryButton },
   videoCallLabel: { color: colors.secondaryPressed },
@@ -344,14 +352,16 @@ const styles = StyleSheet.create({
   column: { gap: 14 },
   matchDock: { flexShrink:0,width:"100%",maxWidth:980,alignSelf:"center",gap:3,paddingHorizontal:16,paddingTop:4,paddingBottom:4,backgroundColor:colors.background,borderTopWidth:StyleSheet.hairlineWidth,borderTopColor:colors.border },
   matchActions: { flexDirection:"row",gap:9 },
-  matchButton: { flex:1,minWidth:0,minHeight:sizes.touchTarget,flexDirection:"row",alignItems:"center",justifyContent:"center",gap:5,paddingHorizontal:7,paddingVertical:4,borderRadius:24,borderWidth:1,backgroundColor:colors.white },
+  matchButton: { flex:1,minWidth:0,minHeight:sizes.touchTarget,justifyContent:"center",alignItems:"stretch" },
+  matchPill: { minHeight:40,flexDirection:"row",alignItems:"center",justifyContent:"center",gap:5,paddingHorizontal:7,paddingVertical:3,borderRadius:20,borderWidth:1,backgroundColor:colors.white },
   matchAudio: { borderColor:colors.pinkBorder,backgroundColor:colors.pinkSurface },
   matchVideo: { borderColor:colors.blueBorder,backgroundColor:colors.blueSurface },
-  matchCopy: { flexShrink:1,minWidth:0,gap:1 },
+  matchCopy: { flexShrink:1,minWidth:0,gap:0 },
   matchLabel: { color:colors.textPrimary,fontSize:13,lineHeight:17,fontWeight:"800" },
   matchAudioLabel: { color:colors.primaryButton },
   matchVideoLabel: { color:colors.secondaryPressed },
   matchDisabledLabel: { color:colors.textMuted },
+  matchRateRow: { flexDirection:"row",alignItems:"center",gap:3 },
   matchRate: { color:colors.textSecondary,fontSize:11,lineHeight:14,fontWeight:"700" },
   matchNotice: { color:colors.textMuted,fontSize:10,textAlign:"center" },
   retryPricing: { minHeight:sizes.touchTarget,justifyContent:"center",alignItems:"center" },
