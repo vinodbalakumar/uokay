@@ -34,17 +34,18 @@ export function InlineValidationMessage({ children }: { children: string }) {
 
 type FormInputProps = Omit<TextInputProps, "accessibilityLabel" | "onChangeText" | "style" | "value"> & {
   label: string;
+  showLabel?: boolean;
   value: string;
   onChangeText: (value: string) => void;
   error?: string | null;
   containerStyle?: StyleProp<ViewStyle>;
 };
 
-export function FormInput({ label, value, onChangeText, error, containerStyle, onFocus, onBlur, ...inputProps }: FormInputProps) {
+export function FormInput({ label, showLabel = true, value, onChangeText, error, containerStyle, onFocus, onBlur, ...inputProps }: FormInputProps) {
   const [focused, setFocused] = React.useState(false);
   return (
     <View style={[styles.formInputField, containerStyle]}>
-      <Text style={styles.formInputLabel}>{label}</Text>
+      {showLabel ? <Text style={styles.formInputLabel}>{label}</Text> : null}
       <TextInput
         {...inputProps}
         accessibilityLabel={label}

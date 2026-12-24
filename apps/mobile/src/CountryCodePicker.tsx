@@ -81,6 +81,7 @@ export function CountryCodePicker({ regionCode, onSelect, disabled = false }: Co
   return (
     <>
       <Pressable
+        testID="login-country-code"
         accessibilityRole="button"
         accessibilityLabel={selected ? `Country code, ${selected.name}, ${selected.callingCode}` : "Choose country code"}
         accessibilityHint="Opens the searchable country and calling code list"
@@ -90,10 +91,10 @@ export function CountryCodePicker({ regionCode, onSelect, disabled = false }: Co
         style={({ pressed }) => [styles.trigger, disabled && styles.disabled, pressed && styles.pressed]}
       >
         <View style={styles.triggerValue}>
-          {selected ? <NativeText accessibilityElementsHidden style={styles.flag}>{selected.flag}</NativeText> : null}
-          <Text style={styles.triggerCode}>{selected?.callingCode ?? "Select"}</Text>
+          {selected ? <NativeText accessibilityElementsHidden allowFontScaling={false} style={styles.flag}>{selected.flag}</NativeText> : null}
+          <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} maxFontSizeMultiplier={1.3} style={styles.triggerCode}>{selected?.callingCode ?? "Select"}</Text>
         </View>
-        <Ionicons name="chevron-down" size={15} color={colors.textSecondary} />
+        <View style={styles.triggerChevron}><Ionicons name="chevron-down" size={15} color={colors.textSecondary} /></View>
       </Pressable>
 
       <Modal animationType="slide" onRequestClose={close} transparent visible={open}>
@@ -159,10 +160,11 @@ export function CountryCodePicker({ regionCode, onSelect, disabled = false }: Co
 }
 
 const styles = StyleSheet.create({
-  trigger: { minHeight: 50, minWidth: 116, width: "100%", maxWidth: 132, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 4, paddingHorizontal: 9, borderRadius: 12, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white },
-  triggerValue: { flexDirection: "row", alignItems: "center", gap: 5, minWidth: 0 },
-  flag: { fontSize: 17 },
-  triggerCode: { color: colors.textPrimary, fontSize: 14, fontWeight: "700", flexShrink: 1 },
+  trigger: { minHeight: Math.max(52, sizes.touchTarget), minWidth: 0, width: "100%", flexDirection: "row", alignItems: "center", gap: 3, paddingHorizontal: 7, borderRadius: 12, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white },
+  triggerValue: { flex: 1, flexDirection: "row", alignItems: "center", gap: 4, minWidth: 0 },
+  flag: { width: 22, flexShrink: 0, textAlign: "center", fontSize: 17 },
+  triggerCode: { flex: 1, minWidth: 0, color: colors.textPrimary, fontSize: 14, fontWeight: "700" },
+  triggerChevron: { width: 15, flexShrink: 0, alignItems: "center" },
   backdrop: { flex: 1, justifyContent: "flex-end", backgroundColor: colors.textPrimary + "66" },
   sheet: { maxHeight: "94%", minHeight: "72%", paddingHorizontal: 20, paddingTop: 10, paddingBottom: 24, borderTopLeftRadius: 28, borderTopRightRadius: 28, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white },
   grabber: { alignSelf: "center", width: 38, height: 4, borderRadius: 3, backgroundColor: colors.border, marginBottom: 19 },

@@ -9,6 +9,7 @@ import type { LegalDocument } from "./LegalDocumentSheet";
 import { AppCheckbox, FormInput, InlineValidationMessage, PrimaryButton, PrivacyInformation } from "./LoginControls";
 import { OnboardingHeader } from "./OnboardingHeader";
 import { parseMobileNumber, sanitizePhoneInput } from "./phone-input";
+import { getLoginPhoneLayout } from "./login-phone-layout";
 import { colors, spacing, typography } from "./theme";
 
 type Props = {
@@ -75,7 +76,9 @@ export function LoginScreen({
 }: Props) {
   const { width, height: viewportHeight, fontScale } = useWindowDimensions();
   const compact = width < 375 || viewportHeight < 700;
-  const sideBySide = width >= 390 && fontScale < 1.3;
+  const [formCardWidth, setFormCardWidth] = useState<number | null>(null);
+  const estimatedCardWidth = Math.min(Math.max(0, width - 2 * spacing.large), width >= 768 ? 540 : 500);
+  const phoneLayout = getLoginPhoneLayout(formCardWidth ?? estimatedCardWidth, fontScale, spacing.large, spacing.small);
   const [keyboardVisible, setKeyboardVisible] = useState(false);
   const [countryField, setCountryField] = useState(() => createFieldInteractionState(regionCode));
   const [phoneField, setPhoneField] = useState(() => createFieldInteractionState(phone));
@@ -113,6 +116,56 @@ export function LoginScreen({
     if (canSubmit) onRequestOtp();
   };
   const illustrationHeight = keyboardVisible ? 0 : compact ? 112 : Math.min(148, Math.max(124, viewportHeight * 0.18));
+  const phoneFields = (
+    <View testID="login-phone-fields" style={[styles.phoneFields, { width: phoneLayout.rowWidth }]}>
+      <View style={styles.phoneRow}>
+        <Text style={[styles.phoneLabel, { width: phoneLayout.countryWidth }]}>Country code</Text>
+        <Text style={[styles.phoneLabel, styles.phoneField]}>Phone number</Text>
+      </View>
+      <View testID="login-phone-controls" style={styles.phoneRow}>
+        <View style={[styles.countryField, { width: phoneLayout.countryWidth }]}>
+          <CountryCodePicker
+            regionCode={regionCode}
+            disabled={loading}
+            onSelect={(country) => { setCountryField((state) => markFieldTouched(markFieldDirty(state, country.regionCode))); onSelectCountry(country); }}
+          />
+          {countryError ? <InlineValidationMessage>{countryError}</InlineValidationMessage> : null}
+        </View>
+
+        <View style={styles.phoneField}>
+          <FormInput
+            label="Phone number"
+            showLabel={false}
+            testID="login-phone-number"
+            accessibilityHint="Enter a mobile number. Include a plus sign for an international number."
+            autoComplete="off"
+            autoCorrect={false}
+            editable={!loading}
+            error={phoneError}
+            keyboardType="phone-pad"
+            maxLength={24}
+            onBlur={() => setPhoneField((state) => markFieldTouched(state))}
+            onChangeText={(value) => {
+              const sanitized = sanitizePhoneInput(value);
+              setPhoneField((state) => markFieldDirty(state, sanitized));
+              onPhoneChange(sanitized);
+              if (sanitized.trimStart().startsWith("+")) {
+                const parsed = parseMobileNumber(sanitized, regionCode);
+                const country = getCountryOption(parsed?.regionCode);
+                if (country && country.regionCode !== regionCode.toUpperCase()) onSelectCountry(country);
+              }
+            }}
+            placeholder="Mobile number"
+            placeholderTextColor={colors.textMuted}
+            returnKeyType="done"
+            textContentType="none"
+            importantForAutofill="no"
+            value={phone}
+          />
+        </View>
+      </View>
+    </View>
+  );
 
   return (
     <KeyboardAvoidingView style={styles.keyboardRoot} behavior={Platform.OS === "ios" ? "padding" : "height"}>
@@ -128,48 +181,8 @@ export function LoginScreen({
             <Text style={styles.description}>We’ll text a code to confirm it’s really you.</Text>
           </View>
 
-          <View style={styles.formCard}>
-            <View style={[styles.phoneRow, !sideBySide && styles.phoneRowStacked]}>
-              <View style={[styles.countryField, !sideBySide && styles.countryFieldStacked]}>
-                <Text style={typography.fieldLabel}>Country code</Text>
-                <CountryCodePicker
-                  regionCode={regionCode}
-                  disabled={loading}
-                  onSelect={(country) => { setCountryField((state) => markFieldTouched(markFieldDirty(state, country.regionCode))); onSelectCountry(country); }}
-                />
-                {countryError ? <InlineValidationMessage>{countryError}</InlineValidationMessage> : null}
-              </View>
-
-              <View style={styles.phoneField}>
-                <FormInput
-                  label="Phone number"
-                  accessibilityHint="Enter a mobile number. Include a plus sign for an international number."
-                  autoComplete="off"
-                  autoCorrect={false}
-                  editable={!loading}
-                  error={phoneError}
-                  keyboardType="phone-pad"
-                  maxLength={24}
-                  onBlur={() => setPhoneField((state) => markFieldTouched(state))}
-                  onChangeText={(value) => {
-                    const sanitized = sanitizePhoneInput(value);
-                    setPhoneField((state) => markFieldDirty(state, sanitized));
-                    onPhoneChange(sanitized);
-                    if (sanitized.trimStart().startsWith("+")) {
-                      const parsed = parseMobileNumber(sanitized, regionCode);
-                      const country = getCountryOption(parsed?.regionCode);
-                      if (country && country.regionCode !== regionCode.toUpperCase()) onSelectCountry(country);
-                    }
-                  }}
-                  placeholder="Mobile number"
-                  placeholderTextColor={colors.textMuted}
-                  returnKeyType="done"
-                  textContentType="none"
-                  importantForAutofill="no"
-                  value={phone}
-                />
-              </View>
-            </View>
+          <View style={styles.formCard} onLayout={event => { const measured = Math.floor(event.nativeEvent.layout.width); setFormCardWidth(previous => previous === measured ? previous : measured); }}>
+            {phoneLayout.horizontalScroll ? <ScrollView horizontal bounces={false} keyboardShouldPersistTaps="handled" showsHorizontalScrollIndicator>{phoneFields}</ScrollView> : phoneFields}
 
             <View style={styles.consentGroup}>
               <AppCheckbox checked={ageConfirmed} label="I confirm I am at least 18 years old." onPress={() => { const nextValue = !ageConfirmed; setAgeField((state) => markFieldTouched(markFieldDirty(state, nextValue))); onAgeConfirmedChange(nextValue); }} error={Boolean(ageError)} disabled={loading} />
@@ -208,7 +221,7 @@ export function LoginScreen({
 
 const styles = StyleSheet.create({
   keyboardRoot: { flex: 1, backgroundColor: colors.background },
-  scrollContent: { flexGrow: 1, alignItems: "center", paddingHorizontal: spacing.large, paddingTop: spacing.small, paddingBottom: spacing.large },
+  scrollContent: { flexGrow: 1, alignItems: "center", paddingHorizontal: spacing.large, paddingTop: spacing.medium, paddingBottom: spacing.large },
   content: { width: "100%", flex: 1, alignSelf: "center", gap: spacing.medium },
   illustration: { width: "100%", maxWidth: 320, alignSelf: "center", alignItems: "center", justifyContent: "center" },
   headingBlock: { gap: spacing.xsmall },
@@ -216,11 +229,11 @@ const styles = StyleSheet.create({
   title: { color: colors.textPrimary, ...typography.heroTitle },
   description: { color: colors.textSecondary, ...typography.body },
   formCard: { width: "100%", padding: spacing.large, gap: spacing.large, borderRadius: 20, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface },
-  phoneRow: { flexDirection: "row", alignItems: "flex-start", gap: spacing.small },
-  phoneRowStacked: { flexDirection: "column" },
-  countryField: { width: 116, gap: spacing.xsmall },
-  countryFieldStacked: { width: "100%" },
-  phoneField: { flex: 1, minWidth: 0, gap: spacing.xsmall },
+  phoneFields: { gap: spacing.xsmall },
+  phoneRow: { width: "100%", flexDirection: "row", alignItems: "flex-start", gap: spacing.small },
+  phoneLabel: { color: colors.textPrimary, ...typography.fieldLabel },
+  countryField: { flexShrink: 0, minWidth: 104, gap: spacing.xsmall },
+  phoneField: { flex: 1, minWidth: 120, gap: spacing.xsmall },
   consentGroup: { gap: spacing.xsmall },
   legalRow: { flexDirection: "row", alignItems: "flex-start", gap: spacing.xsmall },
   legalCheckTarget: { width: 48, height: 48, alignItems: "center", justifyContent: "center" },
