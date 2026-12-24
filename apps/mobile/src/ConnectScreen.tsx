@@ -7,6 +7,7 @@ import { LocalizedText as Text } from "./localization";
 import { UOkayLogo } from "./UOkayLogo";
 import { ConnectCallPreferencesSheet } from "./ConnectCallPreferencesSheet";
 import { UCoinHeaderBadge } from "./UCoinHeaderBadge";
+import { getConnectCenteredHeaderLayout, getUCoinHeaderMetrics } from "./ucoin-header-layout";
 import { callerCallModeDisabledHint } from "./caller-call-mode";
 import { canStartProfileCall, connectColumnCount, connectProfileLocation, connectProfilePhotoSize, connectProfileStatus, prioritizeAvailableProfiles } from "./connect-profile-state";
 import { categoryTopicNames, DISCOVERY_FILTER_LIMIT, toggleDiscoveryCategory, toggleFilterValue, validDiscoveryFilterValue, validDiscoverySelection, type RecommendedFilters } from "./discovery-filters";
@@ -114,7 +115,7 @@ const ProfileCard = memo(function ProfileCard({
 });
 
 export function ConnectScreen(props: ConnectScreenProps) {
-  const { width, height } = useWindowDimensions();
+  const { width, height, fontScale } = useWindowDimensions();
   const [callPreferencesOpen,setCallPreferencesOpen]=useState(false);
   const [pricing,setPricing]=useState<RandomConnectPricing|null>(null);
   const [pricingError,setPricingError]=useState(false);
@@ -177,17 +178,23 @@ export function ConnectScreen(props: ConnectScreenProps) {
     onFavourite={props.onToggleFavourite ? () => props.onToggleFavourite?.(item) : undefined}
   />, [props.callBusy, props.enabledMatchModes, props.favouriteIds, props.matchingMode, props.onCall, props.onOpenProfile, props.onToggleFavourite]);
 
-  const header = <View style={styles.header}>
-    <View style={styles.topbar}>
-      <View style={styles.topbarAccount}>
+  const coinMetrics = getUCoinHeaderMetrics(props.balance, props.balanceLoading, props.balanceError, props.compactCoinHeader, fontScale, false);
+  const centeredHeader = getConnectCenteredHeaderLayout(Math.min(width, 980) - 32, coinMetrics.badgeWidth);
+  const accountControls = <View style={[styles.topbarAccount, centeredHeader.stacked && styles.stackedAccount]}>
         <Pressable testID="connect-own-profile" accessibilityRole="button" accessibilityLabel="Open your profile" onPress={props.onOpenOwnProfile} style={styles.ownAvatar}>
           <ProfileAvatar imageUri={props.session.user.avatarUrl} fallbackImageUri={props.session.user.defaultAvatar?.assetKey} displayName={props.session.user.nickname} gender={props.session.user.gender} size={42}/>
         </Pressable>
         <UCoinHeaderBadge testID="connect-open-wallet" balance={props.balance} balanceLoading={props.balanceLoading} balanceError={props.balanceError} compact={props.compactCoinHeader} onOpenWallet={props.onOpenWallet} onRetryBalance={props.onRetryBalance} showAddIcon={false} />
+      </View>;
+  const header = <View style={styles.header}>
+    <View testID="connect-centered-header" style={[styles.topbar, { gap: centeredHeader.gap }]}>
+      <View style={[styles.topbarSide, { width: centeredHeader.reservedSideWidth }]}>{centeredHeader.stacked ? null : accountControls}</View>
+      <View testID="connect-centered-logo" pointerEvents="none" style={styles.centeredLogo}><UOkayLogo width={centeredHeader.logoWidth} height={40} /></View>
+      <View style={[styles.topbarActions, { width: centeredHeader.reservedSideWidth }]}>
+        <Pressable testID="connect-join-calls" accessibilityRole="button" accessibilityLabel="Join call preferences" accessibilityState={{disabled:props.callBusy||props.matchingMode!==null}} disabled={props.callBusy||props.matchingMode!==null} onPress={()=>setCallPreferencesOpen(true)} style={styles.joinPlus}><Ionicons name="add" color={colors.white} size={26}/></Pressable>
       </View>
-      <View style={styles.topbarActions}><UOkayLogo width={66} height={40} />
-        <Pressable testID="connect-join-calls" accessibilityRole="button" accessibilityLabel="Join call preferences" accessibilityState={{disabled:props.callBusy||props.matchingMode!==null}} disabled={props.callBusy||props.matchingMode!==null} onPress={()=>setCallPreferencesOpen(true)} style={styles.joinPlus}><Ionicons name="add" color={colors.white} size={26}/></Pressable></View>
     </View>
+    {centeredHeader.stacked ? accountControls : null}
     <View testID="connect-hero" style={styles.heading}>
       <View style={styles.heroCopy}><Text testID="connect-title" accessibilityRole="header" style={styles.title}>Making Friends Connect Room</Text><Text style={styles.subtitle}>Find someone to talk with</Text></View>
       <Image source={require("../assets/rooms/connect-rooms.jpg")} accessibilityIgnoresInvertColors accessible={false} resizeMode="cover" style={styles.heroImage}/>
@@ -257,8 +264,8 @@ export function ConnectScreen(props: ConnectScreenProps) {
             const enabled=props.enabledMatchModes.includes(mode)&&!props.callBusy && Boolean(pricing && !pricing.billingEnabled);
             const rate=pricing?.ratesPerMinute[mode];
             return <Pressable key={mode} testID={`connect-random-${mode.toLowerCase()}`} accessibilityRole="button" accessibilityLabel={`Random ${mode==="AUDIO"?"Audio":"Video"}`} accessibilityState={{disabled:!enabled}} disabled={!enabled} onPress={()=>props.onMatch(mode)} style={[styles.matchButton,mode==="AUDIO"?styles.matchAudio:styles.matchVideo,!enabled&&styles.matchDisabled]}>
-              <Ionicons name={mode==="AUDIO"?"call-outline":"videocam-outline"} size={23} color={enabled?mode==="AUDIO"?colors.primaryButton:colors.secondary:colors.textMuted}/>
-              <View style={styles.matchCopy}><Text style={styles.matchLabel}>Random {mode==="AUDIO"?"Audio":"Video"}</Text><Text style={styles.matchRate}>{!props.enabledMatchModes.includes(mode)?"Off in call settings":rate!==undefined?`${rate} UCoins/min`:pricingError?"Rate unavailable":"Checking rate"}</Text></View>
+              <Ionicons name={mode==="AUDIO"?"call-outline":"videocam-outline"} size={19} color={enabled?mode==="AUDIO"?colors.primaryButton:colors.secondary:colors.textMuted}/>
+              <View style={styles.matchCopy}><Text style={[styles.matchLabel,enabled?mode==="AUDIO"?styles.matchAudioLabel:styles.matchVideoLabel:styles.matchDisabledLabel]}>Random {mode==="AUDIO"?"Audio":"Video"}</Text><Text style={styles.matchRate}>{!props.enabledMatchModes.includes(mode)?"Off in call settings":rate!==undefined?`${rate} UCoins/min`:pricingError?"Rate unavailable":"Checking rate"}</Text></View>
             </Pressable>;
           })}
         </View>
@@ -278,10 +285,13 @@ const styles = StyleSheet.create({
   profileList:{flex:1,minHeight:0},
   listContent: { flexGrow: 1, width: "100%", maxWidth: 980, alignSelf: "center", paddingHorizontal: 16, paddingTop: 4, paddingBottom: 12, gap: 14 },
   header: { gap: 11, paddingBottom: 1 },
-  topbar: { minHeight: 48, flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 10 },
-  topbarActions: { flexDirection:"row", alignItems:"center",gap:6 },
+  topbar: { width: "100%", minHeight: sizes.touchTarget, flexDirection: "row", alignItems: "center" },
+  topbarSide: { flexShrink: 0 },
+  centeredLogo: { flex: 1, minWidth: 0, alignItems: "center", justifyContent: "center" },
+  topbarActions: { flexShrink: 0, flexDirection:"row", alignItems:"center", justifyContent:"flex-end" },
   joinPlus:{width:sizes.touchTarget,height:sizes.touchTarget,justifyContent:"center",alignItems:"center",borderRadius:16,backgroundColor:colors.primaryButton},
-  topbarAccount: { flexDirection:"row",alignItems:"center",gap:8,flexShrink:1 },
+  topbarAccount: { flexDirection:"row",alignItems:"center",gap:8,flexShrink:0 },
+  stackedAccount: { width: "100%", flexWrap: "wrap" },
   ownAvatar: { minWidth:46,minHeight:46,alignItems:"center",justifyContent:"center" },
   heading: { flexDirection:"row", alignItems:"center",gap:8,padding:12,borderRadius:18,backgroundColor:colors.blueSurface },
   heroCopy: { flex:1,minWidth:0,alignItems:"center",gap:2 },
@@ -333,17 +343,20 @@ const styles = StyleSheet.create({
   videoCallLabel: { color: colors.secondaryPressed },
   pressed: { opacity: 0.8 },
   column: { gap: 14 },
-  matchDock: { flexShrink:0,width:"100%",maxWidth:980,alignSelf:"center",gap:4,paddingHorizontal:16,paddingTop:7,paddingBottom:7,backgroundColor:colors.background,borderTopWidth:StyleSheet.hairlineWidth,borderTopColor:colors.border },
+  matchDock: { flexShrink:0,width:"100%",maxWidth:980,alignSelf:"center",gap:3,paddingHorizontal:16,paddingTop:4,paddingBottom:4,backgroundColor:colors.background,borderTopWidth:StyleSheet.hairlineWidth,borderTopColor:colors.border },
   matchActions: { flexDirection:"row",gap:9 },
-  matchButton: { flex:1,minWidth:0,minHeight:60,flexDirection:"row",alignItems:"center",justifyContent:"center",gap:7,paddingHorizontal:7,paddingVertical:8,borderRadius:17,borderWidth:1,backgroundColor:colors.white },
-  matchAudio: { borderColor:colors.pinkBorder },
-  matchVideo: { borderColor:colors.blueBorder },
-  matchCopy: { flexShrink:1,minWidth:0,gap:2 },
-  matchLabel: { color:colors.textPrimary,fontSize:13,fontWeight:"900" },
-  matchRate: { color:colors.textSecondary,fontSize:10,fontWeight:"700" },
+  matchButton: { flex:1,minWidth:0,minHeight:sizes.touchTarget,flexDirection:"row",alignItems:"center",justifyContent:"center",gap:5,paddingHorizontal:7,paddingVertical:4,borderRadius:24,borderWidth:1,backgroundColor:colors.white },
+  matchAudio: { borderColor:colors.pinkBorder,backgroundColor:colors.pinkSurface },
+  matchVideo: { borderColor:colors.blueBorder,backgroundColor:colors.blueSurface },
+  matchCopy: { flexShrink:1,minWidth:0,gap:1 },
+  matchLabel: { color:colors.textPrimary,fontSize:13,lineHeight:17,fontWeight:"800" },
+  matchAudioLabel: { color:colors.primaryButton },
+  matchVideoLabel: { color:colors.secondaryPressed },
+  matchDisabledLabel: { color:colors.textMuted },
+  matchRate: { color:colors.textSecondary,fontSize:11,lineHeight:14,fontWeight:"700" },
   matchNotice: { color:colors.textMuted,fontSize:10,textAlign:"center" },
   retryPricing: { minHeight:sizes.touchTarget,justifyContent:"center",alignItems:"center" },
-  matchDisabled: { opacity:0.55 },
+  matchDisabled: { backgroundColor:colors.offlineSurface,borderColor:colors.border },
   matchingRow: { minHeight:60,flexDirection:"row",alignItems:"center",gap:10,padding:8,borderRadius:14,backgroundColor:colors.primaryButton },
   matchingText: { flex: 1, color: colors.white, fontSize: 13, fontWeight: "800" },
   cancelMatch: { minHeight: sizes.touchTarget, alignItems: "center", justifyContent: "center", paddingHorizontal: 13, borderRadius: 13, backgroundColor: colors.white },

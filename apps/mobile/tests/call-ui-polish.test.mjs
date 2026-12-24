@@ -1,0 +1,74 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { readFileSync } from "node:fs";
+import { sizes } from "../src/theme.ts";
+import { getConnectCenteredHeaderLayout, getUCoinHeaderMetrics } from "../src/ucoin-header-layout.ts";
+
+const app = readFileSync(new URL("../App.tsx", import.meta.url), "utf8");
+const connect = readFileSync(new URL("../src/ConnectScreen.tsx", import.meta.url), "utf8");
+const feedback = readFileSync(new URL("../src/CallFeedbackScreen.tsx", import.meta.url), "utf8");
+
+test("Random controls compact to platform touch minimum with differentiated modes and server rates", () => {
+  assert.ok(sizes.touchTarget >= 48);
+  assert.match(connect, /matchButton: \{[^\n]*minHeight:sizes\.touchTarget[^\n]*paddingVertical:4[^\n]*borderRadius:24/);
+  assert.match(connect, /matchAudio: \{[^\n]*backgroundColor:colors\.pinkSurface/);
+  assert.match(connect, /matchVideo: \{[^\n]*backgroundColor:colors\.blueSurface/);
+  assert.match(connect, /matchDisabled: \{ backgroundColor:colors\.offlineSurface/);
+  assert.match(connect, /pricing\?\.ratesPerMinute\[mode\]/);
+  assert.match(connect, /Boolean\(pricing && !pricing.billingEnabled\)/);
+  assert.match(connect, /accessibilityState=\{\{disabled:!enabled\}\} disabled=\{!enabled\} onPress=\{\(\)=>props\.onMatch\(mode\)\}/);
+});
+test("Halo pulse is only pending foreground; reduced motion fails closed and cleanup stops animation", () => {
+  assert.match(app, /<CallStageHalos enabled=\{appIsForeground && \(call\.status === "QUEUED" \|\| call\.status === "RINGING"\)\}/);
+  const pulse = app.slice(app.indexOf("function CallStageHalos"), app.indexOf("const callStyles = StyleSheet.create"));
+  assert.match(pulse,/useState\(true\)/);
+  assert.match(pulse,/AccessibilityInfo\.isReduceMotionEnabled/);
+  assert.match(pulse,/reduceMotionChanged/);
+  assert.match(pulse,/subscription\.remove\(\)/);
+  assert.match(pulse,/if \(!enabled \|\| reducedMotion\) return/);
+  assert.equal((pulse.match(/duration: 1500, useNativeDriver: true, isInteraction: false/g)||[]).length,2);
+  assert.match(pulse,/animation\.stop\(\); pulse\.stopAnimation\(\); pulse\.setValue\(0\)/);
+  assert.equal((pulse.match(/pointerEvents="none" accessible=\{false\}/g)||[]).length,2);
+});
+test("feedback actions are aligned separate readable controls with unchanged safety callbacks", () => {
+  assert.match(feedback, /testID="call-feedback-submit"[^\n]*disabled=\{saving\} onPress=\{\(\) => void submit\(\)\}/);
+  assert.match(feedback, /testID="call-feedback-skip"[^\n]*onPress=\{onDone\}/);
+  assert.match(feedback, /testID="call-feedback-report"[^\n]*onPress=\{onReport\}/);
+  assert.match(feedback, /testID="call-feedback-block"[^\n]*onPress=\{onBlock\}/);
+  assert.match(feedback, /submit: \{[^\n]*minHeight: 50/);
+  assert.match(feedback, /skipButton: \{[^\n]*minHeight: 50/);
+  assert.match(feedback, /safetyButton: \{[^\n]*minHeight: 48/);
+  assert.match(feedback, /safetyActions: \{[^\n]*borderTopWidth/);
+  assert.match(feedback, /flexAction: \{[^\n]*marginTop: 0/);
+});
+
+test("Connect keeps the original logo centered across narrow, large-font and tablet widths", () => {
+  let stackedCases=0, inlineCases=0;
+  for (const screenWidth of [240, 320, 360, 390, 430, 768, 1024]) {
+    const available=Math.min(screenWidth,980)-32;
+    for (const balance of [null, 165, 835, 999999999]) for (const scale of [1,1.5,2]) {
+      const badge=getUCoinHeaderMetrics(balance,false,"",screenWidth<390,scale,false);
+      const layout=getConnectCenteredHeaderLayout(available,badge.badgeWidth);
+      const centerRoom=available-2*layout.reservedSideWidth-2*layout.gap;
+      assert.ok(centerRoom>=layout.logoWidth);
+      assert.equal(layout.reservedSideWidth+layout.gap+centerRoom/2,available/2);
+      assert.ok(layout.logoWidth>=48);
+      if (layout.stacked) {
+        stackedCases++;
+        assert.equal(layout.reservedSideWidth,48);
+        assert.ok(46+8+badge.badgeWidth<=available);
+      } else {
+        inlineCases++;
+        assert.ok(layout.reservedSideWidth>=46+8+badge.badgeWidth);
+      }
+    }
+  }
+  assert.ok(stackedCases>0&&inlineCases>0);
+  assert.equal((connect.match(/width: centeredHeader\.reservedSideWidth/g)||[]).length,2);
+  assert.match(connect,/testID="connect-centered-logo"[^\n]*<UOkayLogo width=\{centeredHeader\.logoWidth\}/);
+  assert.match(connect,/centeredHeader\.stacked \? accountControls : null/);
+  assert.match(connect,/testID="connect-join-calls"[^\n]*setCallPreferencesOpen\(true\)/);
+  assert.match(connect,/testID="connect-own-profile"/);
+  assert.match(connect,/testID="connect-open-wallet"/);
+  assert.match(connect,/testID="connect-customize"/);
+});

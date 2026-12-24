@@ -14,7 +14,7 @@ import * as SecureStore from "expo-secure-store";
 import * as ImagePicker from "expo-image-picker";
 import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, Alert, Animated, AppState, BackHandler, FlatList, Image, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Vibration, View, useWindowDimensions } from "react-native";
+import { AccessibilityInfo, ActivityIndicator, Alert, Animated, AppState, BackHandler, FlatList, Image, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Vibration, View, useWindowDimensions } from "react-native";
 import { requestRecordingPermissionsAsync, setAudioModeAsync, useAudioPlayer } from "expo-audio";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { getDeviceRegionCode } from "./src/CountryCodePicker";
@@ -2149,8 +2149,7 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
           <Text style={callStyles.stageBadgeText}>{call.status === "ACTIVE" ? "ACCEPTED" : incomingRinging ? "INCOMING" : "OUTGOING"}</Text>
         </View>
         <View style={callStyles.hero}>
-          <View style={callStyles.heroHaloOuter} />
-          <View style={callStyles.heroHaloInner} />
+          <CallStageHalos enabled={appIsForeground && (call.status === "QUEUED" || call.status === "RINGING")} />
           <View style={callStyles.avatarFrame}><Avatar profile={call.participant} size={118} /></View>
           <View style={[callStyles.modeBadge, call.mode === "VIDEO" && callStyles.modeBadgeVideo]}>
             <Ionicons name={call.mode === "AUDIO" ? "call" : "videocam"} size={18} color={colors.white} />
@@ -2377,6 +2376,40 @@ const referenceScreenStyles = StyleSheet.create({
   profileMetricValue: { color: colors.textPrimary, fontSize: 14, fontWeight: "900" },
   profileMetricLabel: { color: colors.textSecondary, fontSize: 10, fontWeight: "700" },
 });
+
+/** Decorative only: pulse while ringing, static with Reduce Motion or once connected. */
+function CallStageHalos({ enabled }: { enabled: boolean }) {
+  const [reducedMotion, setReducedMotion] = useState(true);
+  const pulse = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    let mounted = true;
+    let changed = false;
+    const subscription = AccessibilityInfo.addEventListener("reduceMotionChanged", value => {
+      changed = true;
+      setReducedMotion(value);
+    });
+    void AccessibilityInfo.isReduceMotionEnabled().then(value => {
+      if (mounted && !changed) setReducedMotion(value);
+    }).catch(() => undefined);
+    return () => { mounted = false; subscription.remove(); };
+  }, []);
+  useEffect(() => {
+    pulse.setValue(0);
+    if (!enabled || reducedMotion) return;
+    const animation = Animated.loop(Animated.sequence([
+      Animated.timing(pulse, { toValue: 1, duration: 1500, useNativeDriver: true, isInteraction: false }),
+      Animated.timing(pulse, { toValue: 0, duration: 1500, useNativeDriver: true, isInteraction: false }),
+    ]));
+    animation.start();
+    return () => { animation.stop(); pulse.stopAnimation(); pulse.setValue(0); };
+  }, [enabled, pulse, reducedMotion]);
+  const outer = { opacity: pulse.interpolate({ inputRange: [0, 1], outputRange: [1, 0.68] }), transform: [{ scale: pulse.interpolate({ inputRange: [0, 1], outputRange: [0.96, 1] }) }] };
+  const inner = { opacity: pulse.interpolate({ inputRange: [0, 1], outputRange: [1, 0.82] }), transform: [{ scale: pulse.interpolate({ inputRange: [0, 1], outputRange: [0.98, 1.025] }) }] };
+  return <>
+    <Animated.View pointerEvents="none" accessible={false} style={[callStyles.heroHaloOuter, enabled && !reducedMotion && outer]} />
+    <Animated.View pointerEvents="none" accessible={false} style={[callStyles.heroHaloInner, enabled && !reducedMotion && inner]} />
+  </>;
+}
 
 const callStyles = StyleSheet.create({
   frame: { flex: 1, minHeight: 0, width: "100%", backgroundColor: colors.background },

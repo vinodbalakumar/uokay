@@ -67,8 +67,8 @@ const styles = StyleSheet.create({
   title: { color: colors.textPrimary, fontSize: 16, fontWeight: "800" },
   subtitle: { color: colors.textMuted, fontSize: 12, lineHeight: 17 },
   action: { minHeight: 44, minWidth: 44, alignItems: "center", justifyContent: "center" },
-  actionPill: { minHeight: 28, paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999, alignItems: "center", justifyContent: "center", backgroundColor: colors.primaryButton },
-  actionLabel: { color: colors.white, fontSize: 11, fontWeight: "700" },
+  actionPill: { minHeight: 34, paddingHorizontal: 12, paddingVertical: 5, borderRadius: 999, alignItems: "center", justifyContent: "center", backgroundColor: colors.primaryButton },
+  actionLabel: { color: colors.white, fontSize: 13, fontWeight: "800" },
   rewardArt: { width: 74, height: 64, alignItems: "center", justifyContent: "center" },
   compactRewardArt: { width: 48, height: 46 },
 });

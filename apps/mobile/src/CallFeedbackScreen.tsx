@@ -108,14 +108,14 @@ export function CallFeedbackScreen({ session, call, onDone, onReport, onBlock }:
       <Text style={styles.privacy}>This note is sent privately to UOkay and is not shown to the other participant.</Text>
       {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
       <View style={styles.actions}>
-        <Pressable accessibilityRole="button" disabled={saving} onPress={() => void submit()} style={[styles.submit, styles.flexAction, saving && styles.disabled]}>
+        <Pressable testID="call-feedback-submit" accessibilityRole="button" accessibilityState={{ disabled: saving, busy: saving }} disabled={saving} onPress={() => void submit()} style={[styles.submit, styles.flexAction, saving && styles.disabled]}>
           {saving ? <ActivityIndicator color={colors.white} /> : <Text style={styles.submitText}>Submit</Text>}
         </Pressable>
-        <Pressable testID="call-feedback-skip" accessibilityRole="button" onPress={onDone} disabled={saving} style={styles.skipButton}><Text style={styles.skipText}>Skip</Text></Pressable>
+        <Pressable testID="call-feedback-skip" accessibilityRole="button" onPress={onDone} accessibilityState={{ disabled: saving }} disabled={saving} style={[styles.skipButton, saving && styles.disabled]}><Text style={styles.skipText}>Skip</Text></Pressable>
       </View>
       {(onReport || onBlock) ? <View style={styles.safetyActions}>
-        {onReport ? <Pressable accessibilityRole="button" onPress={onReport} style={styles.safetyButton}><Ionicons name="flag-outline" size={15} color={colors.textSecondary} /><Text style={styles.safetyText}>Report</Text></Pressable> : null}
-        {onBlock ? <Pressable accessibilityRole="button" onPress={onBlock} style={styles.safetyButton}><Ionicons name="ban-outline" size={15} color={colors.textSecondary} /><Text style={styles.safetyText}>Block</Text></Pressable> : null}
+        {onReport ? <Pressable testID="call-feedback-report" accessibilityRole="button" onPress={onReport} style={styles.safetyButton}><Ionicons name="flag-outline" size={18} color={colors.primaryPressed} /><Text style={styles.safetyText}>Report</Text></Pressable> : null}
+        {onBlock ? <Pressable testID="call-feedback-block" accessibilityRole="button" onPress={onBlock} style={[styles.safetyButton, styles.blockButton]}><Ionicons name="ban-outline" size={18} color={colors.error} /><Text style={[styles.safetyText, styles.blockText]}>Block</Text></Pressable> : null}
       </View> : null}
     </>}
   </ScrollView>;
@@ -148,13 +148,15 @@ const styles = StyleSheet.create({
   duration: { color: colors.textPrimary, fontSize: 15, fontWeight: "800" },
   comment: { width: "100%", minHeight: 82, marginTop: 18, paddingHorizontal: 13, paddingVertical: 11, borderWidth: 1, borderColor: colors.inputBorder, borderRadius: 14, backgroundColor: colors.white, color: colors.textPrimary, fontSize: 14, lineHeight: 20 },
   privacy: { alignSelf: "stretch", marginTop: 6, color: colors.textMuted, fontSize: 11, lineHeight: 16, textAlign: "left" },
-  actions: { width: "100%", flexDirection: "row", alignItems: "center", gap: 10 },
-  flexAction: { flex: 1 },
+  actions: { width: "100%", flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 10, marginTop: 24 },
+  flexAction: { flex: 1, width: "auto", minWidth: 112, marginTop: 0 },
   skip: { minHeight: 44, justifyContent: "center", paddingHorizontal: 18 },
-  skipButton: { minHeight: 48, justifyContent: "center", paddingHorizontal: 18 },
-  skipText: { color: colors.textSecondary, fontSize: 14, fontWeight: "700" },
-  safetyActions: { flexDirection: "row", gap: 12, marginTop: 14 },
-  safetyButton: { minHeight: 40, flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 12, borderRadius: 18, backgroundColor: colors.offlineSurface },
-  safetyText: { color: colors.textSecondary, fontSize: 12, fontWeight: "700" },
+  skipButton: { flex: 1, minWidth: 96, minHeight: 50, justifyContent: "center", alignItems: "center", paddingHorizontal: 16, borderRadius: 25, borderWidth: 1, borderColor: colors.pinkBorder, backgroundColor: colors.white },
+  skipText: { color: colors.primaryPressed, fontSize: 14, fontWeight: "800" },
+  safetyActions: { width: "100%", flexDirection: "row", flexWrap: "wrap", gap: 10, marginTop: 18, paddingTop: 14, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
+  safetyButton: { flex: 1, minWidth: 96, minHeight: 48, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 7, paddingHorizontal: 12, borderRadius: 22, borderWidth: 1, borderColor: colors.pinkBorder, backgroundColor: colors.pinkSurface },
+  blockButton: { borderColor: colors.errorBorder, backgroundColor: colors.errorSurface },
+  safetyText: { color: colors.primaryPressed, fontSize: 13, fontWeight: "800" },
+  blockText: { color: colors.error },
   disabled: { opacity: 0.65 },
 });

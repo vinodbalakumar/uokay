@@ -26,3 +26,16 @@ export function getHomeCoinHeaderLayout(availableWidth: number, badgeWidth: numb
   const logoWidth = Math.min(112, Math.max(48, stacked ? availableWidth - 54 - 7 : logoRoom));
   return { stacked, logoWidth, actionsGap, controlsWidth, leftWidth };
 }
+
+/** Equal-width outer slots keep Connect's logo at the true header midpoint. */
+export function getConnectCenteredHeaderLayout(availableWidth: number, badgeWidth: number) {
+  const gap = 6;
+  const accountWidth = 46 + 8 + badgeWidth;
+  const plusWidth = 48;
+  const sideWidth = Math.max(accountWidth, plusWidth);
+  const preferredLogoWidth = 66;
+  const stacked = availableWidth < 2 * sideWidth + 2 * gap + preferredLogoWidth;
+  const reservedSideWidth = stacked ? plusWidth : sideWidth;
+  const logoWidth = Math.max(1, Math.min(preferredLogoWidth, availableWidth - 2 * reservedSideWidth - 2 * gap));
+  return { stacked, gap, reservedSideWidth, logoWidth };
+}
