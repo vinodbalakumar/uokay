@@ -6,6 +6,7 @@ import { ProfileAvatar } from "./ProfileAvatar";
 import { LocalizedText as Text } from "./localization";
 import { UOkayLogo } from "./UOkayLogo";
 import { UCoinHeaderBadge } from "./UCoinHeaderBadge";
+import { callerCallModeDisabledHint } from "./caller-call-mode";
 import { canStartProfileCall, connectColumnCount, connectProfileLocation, connectProfilePhotoSize, connectProfileStatus, prioritizeAvailableProfiles } from "./connect-profile-state";
 import { colors, radius, shadows, sizes } from "./theme";
 
@@ -41,6 +42,7 @@ export type ConnectScreenProps = {
 const online = (profile: UserProfile) => profile.presence === "AVAILABLE" && profile.online;
 const ProfileCard = memo(function ProfileCard({
   profile,
+  callerModes,
   favourite,
   disabled,
   onOpen,
@@ -48,6 +50,7 @@ const ProfileCard = memo(function ProfileCard({
   onFavourite,
 }: {
   profile: UserProfile;
+  callerModes: readonly CallMode[];
   favourite: boolean;
   disabled: boolean;
   onOpen: () => void;
@@ -62,12 +65,14 @@ const ProfileCard = memo(function ProfileCard({
   const statusColor = isOnline ? colors.success : colors.textMuted;
   const callEnabled = isOnline && profile.presence === "AVAILABLE";
   const callButton = (mode: CallMode) => {
-    const enabled = callEnabled && canStartProfileCall(profile, mode);
+    const ownModeEnabled = callerModes.includes(mode);
+    const enabled = ownModeEnabled && callEnabled && canStartProfileCall(profile, mode);
     return <Pressable
       key={mode}
       testID={`connect-${mode.toLowerCase()}-call`}
       accessibilityRole="button"
       accessibilityLabel={`${mode === "AUDIO" ? "Audio" : "Video"} call ${enabled ? "available" : "unavailable"} for ${profile.nickname}`}
+      accessibilityHint={ownModeEnabled ? undefined : callerCallModeDisabledHint(mode)}
       accessibilityState={{ disabled: !enabled || disabled }}
       disabled={!enabled || disabled}
       onPress={() => onCall(mode)}
@@ -110,12 +115,13 @@ export function ConnectScreen(props: ConnectScreenProps) {
   }, [props.profiles]);
   const renderItem = useCallback(({ item }: { item: UserProfile }) => <ProfileCard
     profile={item}
+    callerModes={props.enabledMatchModes}
     favourite={props.favouriteIds?.has(item.id) ?? false}
     disabled={props.callBusy || props.matchingMode !== null}
     onOpen={() => props.onOpenProfile(item)}
     onCall={mode => props.onCall(item, mode)}
     onFavourite={props.onToggleFavourite ? () => props.onToggleFavourite?.(item) : undefined}
-  />, [props.callBusy, props.favouriteIds, props.matchingMode, props.onCall, props.onOpenProfile, props.onToggleFavourite]);
+  />, [props.callBusy, props.enabledMatchModes, props.favouriteIds, props.matchingMode, props.onCall, props.onOpenProfile, props.onToggleFavourite]);
 
   const header = <View style={styles.header}>
     <View style={styles.topbar}>

@@ -1,3 +1,4 @@
+import { callerAllowsCallMode, callerCallModeDisabledHint } from "./caller-call-mode";
 import { Ionicons } from "@expo/vector-icons";
 import type { AuthSession, CallMode, CreatorDiscoveryProfile } from "@uokay/contracts";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
@@ -48,8 +49,8 @@ export function CreatorSpotlightScreen({ session, onBack, onRequestIntro, onRepo
 
   const renderCreator = ({ item }: { item: CreatorDiscoveryProfile }) => {
     const eligible = item.presence === "AVAILABLE";
-    const audio = eligible && item.audioCallsEnabled;
-    const video = eligible && item.videoCallsEnabled;
+    const audio = eligible && item.audioCallsEnabled && callerAllowsCallMode(session.user, "AUDIO");
+    const video = eligible && item.videoCallsEnabled && callerAllowsCallMode(session.user, "VIDEO");
     return <View style={[styles.card, columns === 2 && styles.cardWide]}>
       <View style={styles.identity}>
         <ProfileAvatar imageUri={item.avatarUrl} fallbackImageUri={item.defaultAvatar?.assetKey} displayName={item.displayName} gender={item.gender} variant="portrait" width={86} height={108} borderRadius={14} online={false} />
@@ -63,10 +64,10 @@ export function CreatorSpotlightScreen({ session, onBack, onRequestIntro, onRepo
       {item.bio?.trim() ? <Text numberOfLines={3} style={styles.bio}>{item.bio.trim()}</Text> : <Text style={styles.meta}>No creator introduction provided.</Text>}
       <Text style={styles.rights}>Creator supplied content. Ask permission before reposting. Spotlight does not offer investments, returns, or payouts.</Text>
       <View style={styles.actions}>
-        <Pressable accessibilityRole="button" accessibilityLabel={`Request audio intro with ${item.displayName}; they must accept the incoming call`} accessibilityState={{ disabled: !audio || busyId === item.id }} disabled={!audio || busyId === item.id} onPress={() => void requestIntro(item, "AUDIO")} style={[styles.action, styles.audioAction, !audio && styles.disabled]}>
+        <Pressable accessibilityRole="button" accessibilityLabel={`Request audio intro with ${item.displayName}; they must accept the incoming call`} accessibilityHint={callerAllowsCallMode(session.user, "AUDIO") ? undefined : callerCallModeDisabledHint("AUDIO")} accessibilityState={{ disabled: !audio || busyId === item.id }} disabled={!audio || busyId === item.id} onPress={() => void requestIntro(item, "AUDIO")} style={[styles.action, styles.audioAction, !audio && styles.disabled]}>
           <Ionicons name="call-outline" size={16} color={audio ? colors.white : colors.textMuted} /><Text style={[styles.actionText, !audio && styles.disabledText]}>{audio ? "Request audio intro" : "Audio unavailable"}</Text>
         </Pressable>
-        <Pressable accessibilityRole="button" accessibilityLabel={`Request video intro with ${item.displayName}; they must accept the incoming call`} accessibilityState={{ disabled: !video || busyId === item.id }} disabled={!video || busyId === item.id} onPress={() => void requestIntro(item, "VIDEO")} style={[styles.action, styles.videoAction, !video && styles.disabled]}>
+        <Pressable accessibilityRole="button" accessibilityLabel={`Request video intro with ${item.displayName}; they must accept the incoming call`} accessibilityHint={callerAllowsCallMode(session.user, "VIDEO") ? undefined : callerCallModeDisabledHint("VIDEO")} accessibilityState={{ disabled: !video || busyId === item.id }} disabled={!video || busyId === item.id} onPress={() => void requestIntro(item, "VIDEO")} style={[styles.action, styles.videoAction, !video && styles.disabled]}>
           <Ionicons name="videocam-outline" size={16} color={video ? colors.white : colors.textMuted} /><Text style={[styles.actionText, !video && styles.disabledText]}>{video ? "Request video intro" : "Video unavailable"}</Text>
         </Pressable>
       </View>
