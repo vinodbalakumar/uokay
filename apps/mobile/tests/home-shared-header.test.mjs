@@ -35,7 +35,9 @@ test("premium Home Spin banner uses one theme-based motif and preserves real ava
   assert.match(banner, /banner: \{ width: "100%", minHeight: 82, flexDirection: "row", alignItems: "center", gap: 9, paddingHorizontal: 12, paddingVertical: 10, borderRadius: 18, backgroundColor: colors\.pinkSurface/);
   assert.match(banner, /art: \{ width: 58, height: 58, alignItems: "center", justifyContent: "center", borderRadius: 29, backgroundColor: colors\.white/);
   assert.match(banner, /copy: \{ flex: 1, minWidth: 0, gap: 3/);
-  assert.match(banner, /action: \{ minHeight: 44, alignItems: "center", justifyContent: "center", paddingHorizontal: 14, borderRadius: 14, backgroundColor: colors\.primary/);
+  assert.match(banner, /action: \{ minHeight: 44, minWidth: 44, alignItems: "center", justifyContent: "center"/);
+  assert.match(banner, /actionPill: \{ minHeight: 28, paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999/);
+  assert.match(banner, /actionLabel: \{ color: colors\.white, fontSize: 11, fontWeight: "700"/);
   assert.match(banner, /width >= 350 \? <RewardGiftArt compact=\{width < 390\}/);
   assert.match(banner, /compactRewardArt: \{ width: 48, height: 46/);
   assert.match(banner, /rewardArt: \{ width: 74, height: 64/);

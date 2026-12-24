@@ -66,7 +66,7 @@ export function HomeSpinBanner({ subtitle, actionLabel, onOpen }: { subtitle: st
     <RewardWheelArt />
     <View style={styles.copy}><Text style={styles.title}>Spin &amp; Win</Text><Text numberOfLines={1} style={styles.subtitle}>{subtitle}</Text></View>
     {width >= 350 ? <RewardGiftArt compact={width < 390} /> : null}
-    <View style={styles.action}><Text style={styles.actionLabel}>{actionLabel}</Text></View>
+    <View style={styles.action}><View style={styles.actionPill}><Text style={styles.actionLabel}>{actionLabel}</Text></View></View>
   </Pressable>;
 }
 
@@ -76,8 +76,9 @@ const styles = StyleSheet.create({
   copy: { flex: 1, minWidth: 0, gap: 3 },
   title: { color: colors.textPrimary, fontSize: 16, fontWeight: "800" },
   subtitle: { color: colors.textMuted, fontSize: 12, lineHeight: 17 },
-  action: { minHeight: 44, alignItems: "center", justifyContent: "center", paddingHorizontal: 14, borderRadius: 14, backgroundColor: colors.primary },
-  actionLabel: { color: colors.white, fontSize: 12, fontWeight: "900" },
+  action: { minHeight: 44, minWidth: 44, alignItems: "center", justifyContent: "center" },
+  actionPill: { minHeight: 28, paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999, alignItems: "center", justifyContent: "center", backgroundColor: colors.primaryButton },
+  actionLabel: { color: colors.white, fontSize: 11, fontWeight: "700" },
   rewardArt: { width: 74, height: 64, alignItems: "center", justifyContent: "center" },
   compactRewardArt: { width: 48, height: 46 },
 });
