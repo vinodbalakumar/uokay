@@ -6,6 +6,7 @@ import { LocalizedText as Text } from "./localization";
 import { ProfileAvatar } from "./ProfileAvatar";
 import { UOkayLogo } from "./UOkayLogo";
 import { UCoinHeaderBadge } from "./UCoinHeaderBadge";
+import { callerCallModeDisabledHint } from "./caller-call-mode";
 import { canStartProfileCall, connectProfileStatus } from "./connect-profile-state";
 import { toggleFilterValue, type RecommendedFilters } from "./discovery-filters";
 import type { NearbyDiscoveryResponse } from "./nearby-discovery";
@@ -16,6 +17,7 @@ type Props = {
   momentsAvailable: boolean;
   momentsContent?: ReactNode;
   legacyContent?: ReactNode;
+  callerModes: readonly CallMode[];
   availableLanguages: readonly string[];
   availableTopics: readonly string[];
   selectedFilters: RecommendedFilters;
@@ -115,7 +117,7 @@ export function NearbyFriendsScreen(props: Props) {
           </Pressable>)}
         </ScrollView>
         <View style={styles.matches}>
-          {matches.map(({ profile, matchScope }) => <NearbyCard key={profile.id} profile={profile} scope={scopeText(matchScope)} onProfile={() => props.onProfile(profile)} onCall={props.onCall} />)}
+          {matches.map(({ profile, matchScope }) => <NearbyCard key={profile.id} profile={profile} callerModes={props.callerModes} scope={scopeText(matchScope)} onProfile={() => props.onProfile(profile)} onCall={props.onCall} />)}
         </View>
       </> : !props.error && !props.loading && props.response?.status === "NO_MATCHES" ? <View testID="nearby-no-matches" style={styles.emptyState}>
         <View style={styles.emptyIcon}><Ionicons name="people-outline" size={25} color={colors.primaryButton} /></View>
@@ -129,7 +131,7 @@ export function NearbyFriendsScreen(props: Props) {
           <View style={styles.sectionTitleCopy}><Text style={styles.sectionTitle}>People with shared languages</Text><Text style={styles.sectionSubtitle}>Shown separately from nearby matches</Text></View>
           <Ionicons name="language-outline" size={20} color={colors.primaryButton} />
         </View>
-        <View style={styles.matches}>{fallback.map(profile => <NearbyCard key={`language-${profile.id}`} profile={profile} scope="Language match" onProfile={() => props.onProfile(profile)} onCall={props.onCall} />)}</View>
+        <View style={styles.matches}>{fallback.map(profile => <NearbyCard key={`language-${profile.id}`} profile={profile} callerModes={props.callerModes} scope="Language match" onProfile={() => props.onProfile(profile)} onCall={props.onCall} />)}</View>
       </View> : null}
 
       {props.response?.status === "READY" && matches.length === 0 ? <View testID="nearby-empty-ready" style={styles.emptyState}><Text style={styles.emptyTitle}>Nearby friends will appear here</Text><Text style={styles.emptyBody}>Pull to refresh to check again.</Text></View> : null}
@@ -157,9 +159,9 @@ function LocationNotice({ testID, icon, title, body, onOpenSettings }: { testID:
   </View>;
 }
 
-function NearbyCard({ profile, scope, onProfile, onCall }: { profile: UserProfile; scope: string; onProfile: () => void; onCall: (profile: UserProfile, mode: CallMode) => void }) {
-  const audio = canStartProfileCall(profile, "AUDIO");
-  const video = canStartProfileCall(profile, "VIDEO");
+function NearbyCard({ profile, callerModes, scope, onProfile, onCall }: { profile: UserProfile; callerModes: readonly CallMode[]; scope: string; onProfile: () => void; onCall: (profile: UserProfile, mode: CallMode) => void }) {
+  const audio = callerModes.includes("AUDIO") && canStartProfileCall(profile, "AUDIO");
+  const video = callerModes.includes("VIDEO") && canStartProfileCall(profile, "VIDEO");
   const status = connectProfileStatus(profile);
   return <View testID={`nearby-card-${profile.id}`} style={styles.card}>
     <Pressable accessibilityRole="button" accessibilityLabel={`Open ${profile.nickname}'s profile`} onPress={onProfile} style={styles.profileButton}>
@@ -171,16 +173,16 @@ function NearbyCard({ profile, scope, onProfile, onCall }: { profile: UserProfil
       </View>
     </Pressable>
     <View style={styles.actions}>
-      <ModeButton testID={`nearby-audio-${profile.id}`} enabled={audio} mode="AUDIO" onPress={() => onCall(profile, "AUDIO")} />
-      <ModeButton testID={`nearby-video-${profile.id}`} enabled={video} mode="VIDEO" onPress={() => onCall(profile, "VIDEO")} />
+      <ModeButton testID={`nearby-audio-${profile.id}`} enabled={audio} callerModeEnabled={callerModes.includes("AUDIO")} mode="AUDIO" onPress={() => onCall(profile, "AUDIO")} />
+      <ModeButton testID={`nearby-video-${profile.id}`} enabled={video} callerModeEnabled={callerModes.includes("VIDEO")} mode="VIDEO" onPress={() => onCall(profile, "VIDEO")} />
     </View>
   </View>;
 }
 
-function ModeButton({ testID, mode, enabled, onPress }: { testID: string; mode: CallMode; enabled: boolean; onPress: () => void }) {
+function ModeButton({ testID, mode, enabled, callerModeEnabled, onPress }: { testID: string; mode: CallMode; enabled: boolean; callerModeEnabled: boolean; onPress: () => void }) {
   const audio = mode === "AUDIO";
   const label = audio ? "Audio" : "Video";
-  return <Pressable testID={testID} accessibilityRole="button" accessibilityLabel={`${label} call ${enabled ? "available" : "unavailable"}`} accessibilityState={{ disabled: !enabled }} disabled={!enabled} onPress={onPress} style={[styles.modeButton, audio ? styles.audioButton : styles.videoButton, !enabled && styles.disabledButton]}>
+  return <Pressable testID={testID} accessibilityRole="button" accessibilityLabel={`${label} call ${enabled ? "available" : "unavailable"}`} accessibilityHint={callerModeEnabled ? undefined : callerCallModeDisabledHint(mode)} accessibilityState={{ disabled: !enabled }} disabled={!enabled} onPress={onPress} style={[styles.modeButton, audio ? styles.audioButton : styles.videoButton, !enabled && styles.disabledButton]}>
     <Ionicons name={audio ? "call-outline" : "videocam-outline"} size={15} color={enabled ? audio ? colors.primaryButton : colors.secondaryPressed : colors.textMuted} />
     <Text style={[styles.modeLabel, enabled && (audio ? styles.audioLabel : styles.videoLabel)]}>{label}</Text>
   </Pressable>;

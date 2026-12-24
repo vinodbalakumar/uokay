@@ -4,6 +4,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { fetch } from "expo/fetch";
 import type { AuthSession, CallMode, FeedCard, FeedPage, UserProfile } from "@uokay/contracts";
 import { colors as c } from "./theme";
+import { callerAllowsCallMode } from "./caller-call-mode";
 import { callMode, MomentError, momentsApi, momentsEnabled } from "./services/moments";
 
 const flag = process.env.EXPO_PUBLIC_MOMENTS_QA;
@@ -126,6 +127,7 @@ function Timeline({ session, profiles, onCall, onBlocked, onUnavailable }: Momen
     const self = item.creatorId === session.user.id;
     const profile = profiles?.find(p => p.id === item.creatorId);
     const mode = callMode(profile);
+    const callerModeEnabled = mode !== null && callerAllowsCallMode(session.user, mode);
     const story = item.kind === "STORY";
     return <View key={item.id} style={[s.card, story && s.story]} testID={"moment-" + item.kind}>
       <View style={s.row}>
@@ -142,8 +144,8 @@ function Timeline({ session, profiles, onCall, onBlocked, onUnavailable }: Momen
       <Text style={s.badge}>{story ? "Free story · 24h" : item.kind === "FREE" ? "Free Moment"
         : item.locked ? "Premium Moment · Preview" : "Premium Moment · Unlocked"}</Text>
       {item.locked && <Button id="moment-unlock" label="Unlock for 5 UCoins (QA only)" disabled={busy} press={() => confirm("unlock", item)} />}
-      {!story && !self && profile && mode && onCall && <Button id="moment-call" disabled={busy}
-        label={mode === "AUDIO" ? "Audio call" : "Video call"} press={() => onCall(profile, mode)} />}
+      {!story && !self && profile && mode && onCall && <Button id="moment-call" disabled={busy || !callerModeEnabled}
+        label={callerModeEnabled ? mode === "AUDIO" ? "Audio call" : "Video call" : mode === "AUDIO" ? "Audio off in your settings" : "Video off in your settings"} press={() => onCall(profile, mode)} />}
     </View>;
   }
   return <FlatList testID="moments-feed" data={page.posts} contentContainerStyle={s.list}

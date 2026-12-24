@@ -9,6 +9,7 @@ import { colors, radius, sizes, spacing } from "./theme";
 import { getCallHistoryPage } from "./services/api";
 import { favouritesStore, useFavouritesStore } from "./favourites-store";
 import { disableFavouriteOnlinePush, enableFavouriteOnlinePush } from "./NativePushRegistration";
+import { callerAllowsCallMode, callerCallModeDisabledHint, type CallerCallPreferences } from "./caller-call-mode";
 import { callStatusLabel, canStartCall, contextMenuPosition, formatConnectedDuration, groupCallHistoryByDate } from "./sessions-model";
 
 type Tab = "recents" | "favourites";
@@ -160,6 +161,7 @@ export function SessionsScreen({ session, balance, balanceLoading, onWallet, onC
 
   const renderHistory = ({ item }: { item: CallHistoryItem }) => <HistoryRow
     item={item}
+    caller={session.user}
     callsEnabled={!historyOffline && !historyError && session.user.presence === "AVAILABLE" && session.user.online}
     isBlocked={historyOffline || item.interactionAllowed === false || Boolean(item.participant && blockedUserIds.has(item.participant.id))}
     changing={changingFavourite === item.participant?.id}
@@ -208,7 +210,7 @@ export function SessionsScreen({ session, balance, balanceLoading, onWallet, onC
         sections={[{ title: "", data: favourites }]}
         keyExtractor={profile => profile.id}
         renderSectionHeader={() => <NotificationPreference enabled={notifyWhenOnline} saving={savingPreference} onToggle={() => void toggleNotifications()} onLearnMore={() => setLearnMore(true)} />}
-        renderItem={({ item }) => <FavouriteRow profile={item} changing={changingFavourite === item.id} callsEnabled={!favouritesError && session.user.presence === "AVAILABLE" && session.user.online} onCall={onCall} onProfile={onProfile} onMenu={showMenu} />}
+        renderItem={({ item }) => <FavouriteRow profile={item} caller={session.user} changing={changingFavourite === item.id} callsEnabled={!favouritesError && session.user.presence === "AVAILABLE" && session.user.online} onCall={onCall} onProfile={onProfile} onMenu={showMenu} />}
         refreshing={favouritesLoading && favourites.length > 0}
         onRefresh={() => void loadFavourites()}
         stickySectionHeadersEnabled={false}
@@ -235,10 +237,10 @@ export function SessionsScreen({ session, balance, balanceLoading, onWallet, onC
   </View>;
 }
 
-function HistoryRow({ item, changing, callsEnabled, isBlocked, onCall, onProfile, onMenu }: { item: CallHistoryItem; changing: boolean; callsEnabled: boolean; isBlocked: boolean; onCall: (profile: UserProfile, mode: CallMode) => void; onProfile: (profile: UserProfile) => void; onMenu: (profile: UserProfile, event: GestureResponderEvent) => void }) {
+function HistoryRow({ item, caller, changing, callsEnabled, isBlocked, onCall, onProfile, onMenu }: { item: CallHistoryItem; caller: CallerCallPreferences; changing: boolean; callsEnabled: boolean; isBlocked: boolean; onCall: (profile: UserProfile, mode: CallMode) => void; onProfile: (profile: UserProfile) => void; onMenu: (profile: UserProfile, event: GestureResponderEvent) => void }) {
   const profile = item.participant;
-  const canCallAudio = canStartCall(profile, "AUDIO", callsEnabled && !isBlocked);
-  const canCallVideo = canStartCall(profile, "VIDEO", callsEnabled && !isBlocked);
+  const canCallAudio = canStartCall(profile, "AUDIO", callsEnabled && !isBlocked && callerAllowsCallMode(caller, "AUDIO"));
+  const canCallVideo = canStartCall(profile, "VIDEO", callsEnabled && !isBlocked && callerAllowsCallMode(caller, "VIDEO"));
   const at = Date.parse(item.createdAt);
   const time = Number.isNaN(at) ? "Time unavailable" : new Date(at).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
   const duration = (item as CallHistoryItem & { connectedDurationSeconds?: number | null }).connectedDurationSeconds;
@@ -248,24 +250,24 @@ function HistoryRow({ item, changing, callsEnabled, isBlocked, onCall, onProfile
       <View style={styles.identityCopy}><View style={styles.nameLine}><Text numberOfLines={1} style={styles.name}>{profile.nickname}</Text>{profile.presence === "AVAILABLE" && profile.online ? <View accessibilityLabel="Online" style={styles.onlineDot} /> : null}</View><Text style={styles.detail}>{item.direction === "INCOMING" ? "Incoming" : "Outgoing"} · {time}</Text><View style={styles.callTypeLine}><Ionicons name={item.mode === "AUDIO" ? "call-outline" : "videocam-outline"} size={12} color={colors.textMuted} /><Text style={styles.detail}>{callStatusLabel(item.status)}{duration !== null && duration !== undefined ? ` · ${formatConnectedDuration(duration)}` : ""}</Text></View></View>
     </Pressable> : <View style={styles.identity}><ProfileAvatar displayName="Unavailable participant" size={48} /><View style={styles.identityCopy}><Text style={styles.name}>Unavailable participant</Text><Text style={styles.detail}>{time} · {callStatusLabel(item.status)}</Text>{duration !== null && duration !== undefined ? <Text style={styles.detail}>{formatConnectedDuration(duration)}</Text> : null}</View></View>}
     <View style={styles.actions}>
-      <Pressable accessibilityRole="button" accessibilityLabel={`Audio call ${profile?.nickname ?? "participant"}`} disabled={!profile || !canCallAudio || changing} onPress={() => profile && onCall(profile, "AUDIO")} style={[styles.callButton, canCallAudio ? styles.audioEnabled : styles.disabledCall]}><Ionicons name="call-outline" size={17} color={canCallAudio ? colors.primaryButton : colors.textMuted} /></Pressable>
-      <Pressable accessibilityRole="button" accessibilityLabel={`Video call ${profile?.nickname ?? "participant"}`} disabled={!profile || !canCallVideo || changing} onPress={() => profile && onCall(profile, "VIDEO")} style={[styles.callButton, canCallVideo ? styles.videoEnabled : styles.disabledCall]}><Ionicons name="videocam-outline" size={17} color={canCallVideo ? colors.secondaryPressed : colors.textMuted} /></Pressable>
+      <Pressable accessibilityRole="button" accessibilityLabel={`Audio call ${profile?.nickname ?? "participant"}`} accessibilityHint={callerAllowsCallMode(caller, "AUDIO") ? undefined : callerCallModeDisabledHint("AUDIO")} accessibilityState={{ disabled: !profile || !canCallAudio || changing }} disabled={!profile || !canCallAudio || changing} onPress={() => profile && onCall(profile, "AUDIO")} style={[styles.callButton, canCallAudio ? styles.audioEnabled : styles.disabledCall]}><Ionicons name="call-outline" size={17} color={canCallAudio ? colors.primaryButton : colors.textMuted} /></Pressable>
+      <Pressable accessibilityRole="button" accessibilityLabel={`Video call ${profile?.nickname ?? "participant"}`} accessibilityHint={callerAllowsCallMode(caller, "VIDEO") ? undefined : callerCallModeDisabledHint("VIDEO")} accessibilityState={{ disabled: !profile || !canCallVideo || changing }} disabled={!profile || !canCallVideo || changing} onPress={() => profile && onCall(profile, "VIDEO")} style={[styles.callButton, canCallVideo ? styles.videoEnabled : styles.disabledCall]}><Ionicons name="videocam-outline" size={17} color={canCallVideo ? colors.secondaryPressed : colors.textMuted} /></Pressable>
       {profile && !isBlocked ? <Pressable accessibilityRole="button" accessibilityLabel={`More options for ${profile.nickname}`} onPress={event => onMenu(profile, event)} style={styles.more}><Ionicons name="ellipsis-vertical" size={19} color={colors.textSecondary} /></Pressable> : null}
     </View>
   </View>;
 }
 
-function FavouriteRow({ profile, changing, callsEnabled, onCall, onProfile, onMenu }: { profile: UserProfile; changing: boolean; callsEnabled: boolean; onCall: (profile: UserProfile, mode: CallMode) => void; onProfile: (profile: UserProfile) => void; onMenu: (profile: UserProfile, event: GestureResponderEvent) => void }) {
-  const audio = canStartCall(profile, "AUDIO", callsEnabled && profile.presence === "AVAILABLE");
-  const video = canStartCall(profile, "VIDEO", callsEnabled && profile.presence === "AVAILABLE");
+function FavouriteRow({ profile, caller, changing, callsEnabled, onCall, onProfile, onMenu }: { profile: UserProfile; caller: CallerCallPreferences; changing: boolean; callsEnabled: boolean; onCall: (profile: UserProfile, mode: CallMode) => void; onProfile: (profile: UserProfile) => void; onMenu: (profile: UserProfile, event: GestureResponderEvent) => void }) {
+  const audio = canStartCall(profile, "AUDIO", callsEnabled && profile.presence === "AVAILABLE" && callerAllowsCallMode(caller, "AUDIO"));
+  const video = canStartCall(profile, "VIDEO", callsEnabled && profile.presence === "AVAILABLE" && callerAllowsCallMode(caller, "VIDEO"));
   return <View style={styles.favouriteRow}>
     <Pressable accessibilityRole="button" accessibilityLabel={`Open ${profile.nickname} profile`} onPress={() => onProfile(profile)} style={styles.identity}>
       <ProfileAvatar imageUri={profile.avatarUrl} fallbackImageUri={profile.defaultAvatar?.assetKey} displayName={profile.nickname} gender={profile.gender} size={48} />
       <View style={styles.identityCopy}><View style={styles.nameLine}><Text numberOfLines={1} style={styles.name}>{profile.nickname}</Text>{profile.presence === "AVAILABLE" && profile.online ? <View accessibilityLabel="Online" style={styles.onlineDot} /> : null}</View><Text style={styles.detail}>{profile.presence === "AVAILABLE" && profile.online ? "Available" : profile.presence === "BUSY" ? "Busy" : "Offline"}</Text></View>
     </Pressable>
     <View style={styles.actions}>
-      <Pressable accessibilityRole="button" accessibilityLabel={`Audio call ${profile.nickname}`} disabled={!audio || changing} onPress={() => onCall(profile, "AUDIO")} style={[styles.callButton, audio ? styles.audioEnabled : styles.disabledCall]}><Ionicons name="call-outline" size={17} color={audio ? colors.primaryButton : colors.textMuted} /></Pressable>
-      <Pressable accessibilityRole="button" accessibilityLabel={`Video call ${profile.nickname}`} disabled={!video || changing} onPress={() => onCall(profile, "VIDEO")} style={[styles.callButton, video ? styles.videoEnabled : styles.disabledCall]}><Ionicons name="videocam-outline" size={17} color={video ? colors.secondaryPressed : colors.textMuted} /></Pressable>
+      <Pressable accessibilityRole="button" accessibilityLabel={`Audio call ${profile.nickname}`} accessibilityHint={callerAllowsCallMode(caller, "AUDIO") ? undefined : callerCallModeDisabledHint("AUDIO")} accessibilityState={{ disabled: !audio || changing }} disabled={!audio || changing} onPress={() => onCall(profile, "AUDIO")} style={[styles.callButton, audio ? styles.audioEnabled : styles.disabledCall]}><Ionicons name="call-outline" size={17} color={audio ? colors.primaryButton : colors.textMuted} /></Pressable>
+      <Pressable accessibilityRole="button" accessibilityLabel={`Video call ${profile.nickname}`} accessibilityHint={callerAllowsCallMode(caller, "VIDEO") ? undefined : callerCallModeDisabledHint("VIDEO")} accessibilityState={{ disabled: !video || changing }} disabled={!video || changing} onPress={() => onCall(profile, "VIDEO")} style={[styles.callButton, video ? styles.videoEnabled : styles.disabledCall]}><Ionicons name="videocam-outline" size={17} color={video ? colors.secondaryPressed : colors.textMuted} /></Pressable>
       <Pressable accessibilityRole="button" accessibilityLabel={`More options for ${profile.nickname}`} onPress={event => onMenu(profile, event)} style={styles.more}><Ionicons name="ellipsis-vertical" size={19} color={colors.textSecondary} /></Pressable>
     </View>
   </View>;

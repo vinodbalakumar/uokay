@@ -1,5 +1,6 @@
 import { refreshLocalInstallation } from "./src/installation-identity-platform";
 import { getRandomCallModeChoices } from "./src/random-call-modes";
+import { callerAllowsCallMode, callerCallModeDisabledHint } from "./src/caller-call-mode";
 import { RandomCallTypeSheet } from "./src/RandomCallTypeSheet";
 import { UCoinHeaderBadge } from "./src/UCoinHeaderBadge";
 import { HomeSpinBanner } from "./src/HomeSpinBanner";
@@ -178,8 +179,9 @@ function formatOfflineDuration(value: string): string | null {
   return `${days}d ${hours % 24}h`;
 }
 
-const HomeProfileCard = React.memo(function HomeProfileCard({ profile, width, busy, onOpen, onCall, index, scrollX, snapInterval }: {
+const HomeProfileCard = React.memo(function HomeProfileCard({ profile, callerModes, width, busy, onOpen, onCall, index, scrollX, snapInterval }: {
   profile: UserProfile;
+  callerModes: readonly CallMode[];
   width: number;
   busy: boolean;
   onOpen: () => void;
@@ -211,9 +213,10 @@ const HomeProfileCard = React.memo(function HomeProfileCard({ profile, width, bu
         {profile.languages.length ? <View style={homeCardStyles.metaRow}><Ionicons name="globe-outline" size={14} color={colors.textMuted} /><Text numberOfLines={2} style={homeCardStyles.languages}>{profile.languages.join(" · ")}</Text></View> : null}
         {modes.length ? <View style={homeCardStyles.actions}>{modes.map(mode => {
           const audio = mode === "AUDIO";
-          return <Pressable key={mode} accessibilityRole="button" accessibilityLabel={`${audio ? "Join Audio" : "Join Video"} with ${profile.nickname}`} accessibilityState={{ disabled: busy, busy }} disabled={busy} onPress={() => onCall(mode)} style={({ pressed }) => [homeCardStyles.callButton, audio ? homeCardStyles.audioButton : homeCardStyles.videoButton, modes.length === 1 && homeCardStyles.singleAction, busy && homeCardStyles.disabled, pressed && !busy && homeCardStyles.callButtonPressed]}>
-            {busy ? <ActivityIndicator size="small" color={audio ? colors.primaryButton : colors.secondaryPressed} /> : <Ionicons name={audio ? "call" : "videocam"} size={16} color={audio ? colors.primaryButton : colors.secondaryPressed} />}
-            <Text numberOfLines={1} style={homeCardStyles.callLabel}>{audio ? "Audio" : "Video"}</Text>
+          const ownModeEnabled = callerModes.includes(mode);
+          return <Pressable key={mode} accessibilityRole="button" accessibilityLabel={`${audio ? "Join Audio" : "Join Video"} with ${profile.nickname}${ownModeEnabled ? "" : ", unavailable in your Call Settings"}`} accessibilityHint={ownModeEnabled ? undefined : callerCallModeDisabledHint(mode)} accessibilityState={{ disabled: busy || !ownModeEnabled, busy }} disabled={busy || !ownModeEnabled} onPress={() => onCall(mode)} style={({ pressed }) => [homeCardStyles.callButton, audio ? homeCardStyles.audioButton : homeCardStyles.videoButton, modes.length === 1 && homeCardStyles.singleAction, (busy || !ownModeEnabled) && homeCardStyles.disabled, !ownModeEnabled && { backgroundColor: colors.offlineSurface, borderColor: colors.border }, pressed && !busy && ownModeEnabled && homeCardStyles.callButtonPressed]}>
+            {busy ? <ActivityIndicator size="small" color={audio ? colors.primaryButton : colors.secondaryPressed} /> : <Ionicons name={audio ? "call" : "videocam"} size={16} color={ownModeEnabled ? audio ? colors.primaryButton : colors.secondaryPressed : colors.textMuted} />}
+            <Text numberOfLines={1} style={[homeCardStyles.callLabel, !ownModeEnabled && { color: colors.textMuted }]}>{audio ? "Audio" : "Video"}</Text>
           </Pressable>;
         })}</View> : <View style={homeCardStyles.actions}><Pressable accessibilityRole="button" accessibilityLabel={`View ${profile.nickname}'s profile`} onPress={onOpen} style={homeCardStyles.viewProfile}><Text style={homeCardStyles.viewProfileText}>View Profile</Text></Pressable></View>}
       </View>
@@ -1315,7 +1318,9 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
   };
 
   const callProfile = async (target: UserProfile, mode: CallMode) => {
-    if (!session || busy || callStartingRef.current || !await requestCallPermissions(mode)) return;
+    if (!session || busy || callStartingRef.current) return;
+    if (!callerAllowsCallMode(session.user, mode)) { notify(callerCallModeDisabledHint(mode), true); return; }
+    if (!await requestCallPermissions(mode)) return;
     setBusy(true); setMessage(""); callStartingRef.current = true;
     userEndedCallIdRef.current = null;
     try {
@@ -1661,7 +1666,7 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
       horizontal
       data={homeProfiles}
       keyExtractor={profile => profile.id}
-      renderItem={({ item: profile, index }) => <HomeProfileCard profile={profile} index={index} scrollX={homeScrollX} snapInterval={homeSnapInterval} width={homeCardWidth} busy={busy} onOpen={() => { setPerson(profile); setScreen("person"); }} onCall={mode => void callProfile(profile, mode)} />}
+      renderItem={({ item: profile, index }) => <HomeProfileCard profile={profile} callerModes={randomCallModes} index={index} scrollX={homeScrollX} snapInterval={homeSnapInterval} width={homeCardWidth} busy={busy} onOpen={() => { setPerson(profile); setScreen("person"); }} onCall={mode => void callProfile(profile, mode)} />}
       ItemSeparatorComponent={() => <View style={{ width: 12 }} />}
       contentInsetAdjustmentBehavior="never"
       automaticallyAdjustContentInsets={false}
@@ -1822,6 +1827,7 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
         onUnavailable={() => { setMomentsAvailable(false); setUokaySection("nearby"); }}
       /> : null}
       legacyContent={friendsAndChatsContent}
+      callerModes={randomCallModes}
       availableLanguages={session?.user.languages ?? []}
       availableTopics={session?.user.interests ?? []}
       selectedFilters={nearbyFilters}
@@ -2072,7 +2078,7 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
   const walletPage = session ? <ScrollView contentContainerStyle={[s.page, centered]}><View style={profileStyles.navigation}><Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => setScreen(walletReturnScreen)} style={profileStyles.back}><Ionicons name="chevron-back" size={23} color={colors.textPrimary} /></Pressable><Text style={profileStyles.navigationTitle}>Demo Wallet</Text><View style={profileStyles.navigationSpacer} /></View><WalletPanel session={session} /></ScrollView> : welcome;
   const hostPage = session ? <ScrollView contentContainerStyle={[s.page, centered]}><View style={profileStyles.navigation}><Pressable accessibilityRole="button" accessibilityLabel="Back to profile" onPress={closeProfileChild} style={profileStyles.back}><Ionicons name="chevron-back" size={23} color={colors.textPrimary} /></Pressable><Text style={profileStyles.navigationTitle}>Creator & Host</Text><View style={profileStyles.navigationSpacer} /></View><CreatorApplicationPanel session={session} onLiveStarted={openStartedCreatorLive} /></ScrollView> : welcome;
 
-  const personPage = <ScrollView contentContainerStyle={[s.page, centered]}><Pressable accessibilityRole="button" accessibilityLabel="Back to Connect" onPress={() => setScreen("discover")} style={s.back}><Ionicons name="chevron-back" size={24} color={colors.textPrimary} /></Pressable>{person ? <><View style={s.personHead}><Avatar profile={person} size={106} /><Text style={s.heading}>{person.nickname}</Text><Text style={person.presence === "AVAILABLE" ? s.online : person.presence === "BUSY" ? { color: colors.warning, fontSize: 12, fontWeight: "700" } : s.offline}>{profilePresenceCopy(person)}</Text></View><Card><Text style={s.eyebrow}>ABOUT</Text><Text style={s.body}>{person.bio || "Open to a friendly conversation."}</Text><View style={s.chips}>{[...person.languages, ...person.interests].map((x, i) => <Text key={`${x}${i}`} style={[s.chip, i >= person.languages.length && s.chipViolet]}>{x}</Text>)}</View></Card>{availableCallModes(person).length ? <View style={s.connectActions}>{availableCallModes(person).map(mode => <Pressable key={mode} accessibilityRole="button" disabled={busy} onPress={() => void callProfile(person, mode)} style={[mode === "AUDIO" ? s.connectModeAudio : s.connectModeVideo, busy && s.disabled]}><Ionicons name={mode === "AUDIO" ? "call-outline" : "videocam-outline"} size={17} color={colors.white} /><Text style={s.connectModeText}>{mode === "AUDIO" ? "Join Audio Call" : "Join Video Call"}</Text></Pressable>)}</View> : null}{friendsOverview?.friends.some(friend => friend.id === person.id) ? <Notice text="You're friends. Open Friends to start a private text conversation." /> : friendsOverview?.outgoing.some(request => request.user.id === person.id) ? <Notice text="Your friend request is pending." /> : <Button label="Add friend" icon="person-add-outline" variant="outline" onPress={() => void sendFriendRequest(person)} loading={busy} />}{person.presence === "BUSY" ? <Notice text="This person is busy and is not taking new calls." /> : null}<Button label="Report this person" icon="flag-outline" variant="outline" onPress={() => startReport(person)} /><Button label="Block this person" icon="ban-outline" variant="danger" onPress={() => block(person)} /></> : <Empty icon="person-outline" title="Profile unavailable" body="This suggestion is no longer available." action="Back to Connect" onPress={() => setScreen("discover")} />}</ScrollView>;
+  const personPage = <ScrollView contentContainerStyle={[s.page, centered]}><Pressable accessibilityRole="button" accessibilityLabel="Back to Connect" onPress={() => setScreen("discover")} style={s.back}><Ionicons name="chevron-back" size={24} color={colors.textPrimary} /></Pressable>{person ? <><View style={s.personHead}><Avatar profile={person} size={106} /><Text style={s.heading}>{person.nickname}</Text><Text style={person.presence === "AVAILABLE" ? s.online : person.presence === "BUSY" ? { color: colors.warning, fontSize: 12, fontWeight: "700" } : s.offline}>{profilePresenceCopy(person)}</Text></View><Card><Text style={s.eyebrow}>ABOUT</Text><Text style={s.body}>{person.bio || "Open to a friendly conversation."}</Text><View style={s.chips}>{[...person.languages, ...person.interests].map((x, i) => <Text key={`${x}${i}`} style={[s.chip, i >= person.languages.length && s.chipViolet]}>{x}</Text>)}</View></Card>{availableCallModes(person).length ? <View style={s.connectActions}>{availableCallModes(person).map(mode => <Pressable key={mode} accessibilityRole="button" accessibilityLabel={`${mode === "AUDIO" ? "Join Audio Call" : "Join Video Call"}${randomCallModes.includes(mode) ? "" : ", unavailable in your Call Settings"}`} accessibilityHint={randomCallModes.includes(mode) ? undefined : callerCallModeDisabledHint(mode)} accessibilityState={{ disabled: busy || !randomCallModes.includes(mode) }} disabled={busy || !randomCallModes.includes(mode)} onPress={() => void callProfile(person, mode)} style={[mode === "AUDIO" ? s.connectModeAudio : s.connectModeVideo, (busy || !randomCallModes.includes(mode)) && s.disabled, !randomCallModes.includes(mode) && { backgroundColor: colors.offlineSurface }]}><Ionicons name={mode === "AUDIO" ? "call-outline" : "videocam-outline"} size={17} color={randomCallModes.includes(mode) ? colors.white : colors.textMuted} /><Text style={[s.connectModeText, !randomCallModes.includes(mode) && { color: colors.textMuted }]}>{mode === "AUDIO" ? "Join Audio Call" : "Join Video Call"}</Text></Pressable>)}</View> : null}{availableCallModes(person).some(mode => !randomCallModes.includes(mode)) ? <Notice text={availableCallModes(person).filter(mode => !randomCallModes.includes(mode)).map(callerCallModeDisabledHint).join(" ")} /> : null}{friendsOverview?.friends.some(friend => friend.id === person.id) ? <Notice text="You're friends. Open Friends to start a private text conversation." /> : friendsOverview?.outgoing.some(request => request.user.id === person.id) ? <Notice text="Your friend request is pending." /> : <Button label="Add friend" icon="person-add-outline" variant="outline" onPress={() => void sendFriendRequest(person)} loading={busy} />}{person.presence === "BUSY" ? <Notice text="This person is busy and is not taking new calls." /> : null}<Button label="Report this person" icon="flag-outline" variant="outline" onPress={() => startReport(person)} /><Button label="Block this person" icon="ban-outline" variant="danger" onPress={() => block(person)} /></> : <Empty icon="person-outline" title="Profile unavailable" body="This suggestion is no longer available." action="Back to Connect" onPress={() => setScreen("discover")} />}</ScrollView>;
 
   const incomingRinging = Boolean(call && callDirection === "INCOMING" && call.status === "RINGING");
   const callPage = call?.status === "ENDED" && call.startedAt && call.participant && session
@@ -2190,7 +2196,7 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
 
 function Loading({ label }: { label: string }) { return <View style={s.loading}><ActivityIndicator color={colors.primaryButton} /><Text style={s.small}>{label}</Text></View>; }
 function Empty({ icon, title, body, action, onPress }: { icon: keyof typeof Ionicons.glyphMap; title: string; body: string; action: string; onPress: () => void }) { return <Card><Ionicons name={icon} size={25} color={colors.primaryButton} /><Text style={s.sectionTitle}>{title}</Text><Text style={s.body}>{body}</Text><Button label={action} variant="outline" onPress={onPress} /></Card>; }
-function RecentCallRow({ call, onAddFriend, onViewProfile, alreadyFriend, requestPending, busy, onCall }: { call: CallHistoryItem; onAddFriend?: () => void; onViewProfile?: () => void; alreadyFriend: boolean; requestPending: boolean; busy: boolean; onCall?: (mode: CallMode) => void }) {
+function RecentCallRow({ call, callerModes, onAddFriend, onViewProfile, alreadyFriend, requestPending, busy, onCall }: { call: CallHistoryItem; callerModes: readonly CallMode[]; onAddFriend?: () => void; onViewProfile?: () => void; alreadyFriend: boolean; requestPending: boolean; busy: boolean; onCall?: (mode: CallMode) => void }) {
   const participant = call.participant;
   const modes = participant ? availableCallModes(participant) : [];
   const date = new Date(call.createdAt);
@@ -2205,7 +2211,7 @@ function RecentCallRow({ call, onAddFriend, onViewProfile, alreadyFriend, reques
       </View>
     </Pressable>
     {participant && !alreadyFriend && !requestPending ? <Pressable accessibilityRole="button" accessibilityLabel={`Add ${participant.nickname} as a friend`} disabled={busy} onPress={onAddFriend} style={[s.addFriendAction, busy && s.disabled]}><Ionicons name="add-circle" size={22} color={colors.primary} /></Pressable> : <View style={s.recentFriendState}><Text style={s.recentFriendStateText}>{alreadyFriend ? "Friends" : "Sent"}</Text></View>}
-    {modes.length ? <View style={s.recentOnlineActions}>{modes.map(mode => <Pressable key={mode} accessibilityRole="button" accessibilityLabel={`${mode === "AUDIO" ? "Start audio call" : "Start video call"} with ${participant?.nickname ?? "participant"}`} disabled={busy || !onCall} onPress={() => onCall?.(mode)} style={[s.recentModeAction, busy && s.disabled]}><Ionicons name={mode === "AUDIO" ? "call" : "videocam"} size={13} color={colors.primary} /><Text style={s.recentModeLabel}>{mode === "AUDIO" ? "Audio" : "Video"}</Text></Pressable>)}</View> : <Text style={[s.offlineBadge, participant?.presence === "BUSY" && { color: colors.warning }]}>{participant ? profilePresenceCopy(participant) : "Offline"}</Text>}
+    {modes.length ? <View style={s.recentOnlineActions}>{modes.map(mode => <Pressable key={mode} accessibilityRole="button" accessibilityLabel={`${mode === "AUDIO" ? "Start audio call" : "Start video call"} with ${participant?.nickname ?? "participant"}`} accessibilityHint={callerModes.includes(mode) ? undefined : callerCallModeDisabledHint(mode)} accessibilityState={{ disabled: busy || !onCall || !callerModes.includes(mode) }} disabled={busy || !onCall || !callerModes.includes(mode)} onPress={() => onCall?.(mode)} style={[s.recentModeAction, (busy || !callerModes.includes(mode)) && s.disabled]}><Ionicons name={mode === "AUDIO" ? "call" : "videocam"} size={13} color={colors.primary} /><Text style={s.recentModeLabel}>{mode === "AUDIO" ? "Audio" : "Video"}</Text></Pressable>)}</View> : <Text style={[s.offlineBadge, participant?.presence === "BUSY" && { color: colors.warning }]}>{participant ? profilePresenceCopy(participant) : "Offline"}</Text>}
   </View>;
 }
 

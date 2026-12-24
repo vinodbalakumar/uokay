@@ -1,3 +1,4 @@
+import { callerAllowsCallMode, callerCallModeDisabledHint } from "./caller-call-mode";
 import { Ionicons } from "@expo/vector-icons";
 import type { AuthSession, CallMode, CreatorDiscoveryProfile } from "@uokay/contracts";
 import React, { useCallback, useEffect, useState } from "react";
@@ -75,7 +76,7 @@ export function CelebrityConnectScreen({ session, onBack, onJoinRoom, onCall }: 
         {!item.liveRoom && item.bio?.trim() ? <Text numberOfLines={2} style={styles.bio}>{item.bio.trim()}</Text> : null}
         <View style={styles.actions}>
           {item.liveRoom && onJoinRoom ? <Pressable accessibilityRole="button" accessibilityLabel={`Join live ${item.liveRoom.mediaMode.toLowerCase()} broadcast ${item.liveRoom.title}`} onPress={() => onJoinRoom(item.liveRoom!.id, item.liveRoom!.mediaMode)} style={styles.join}><Ionicons name="radio" size={15} color={colors.white} /><Text style={styles.joinText}>Join Live</Text></Pressable> : null}
-          {modes.length && onCall ? modes.map(mode => <Pressable key={mode} accessibilityRole="button" onPress={() => onCall(item, mode)} style={[styles.call, mode === "AUDIO" ? styles.audio : styles.video]}><Ionicons name={mode === "AUDIO" ? "call" : "videocam"} size={15} color={colors.white} /><Text style={styles.callText}>{mode === "AUDIO" ? "Audio Call" : "Video Call"}</Text></Pressable>) : null}
+          {modes.length && onCall ? modes.map(mode => <Pressable key={mode} accessibilityRole="button" accessibilityHint={callerAllowsCallMode(session.user, mode) ? undefined : callerCallModeDisabledHint(mode)} accessibilityState={{ disabled: !callerAllowsCallMode(session.user, mode) }} disabled={!callerAllowsCallMode(session.user, mode)} onPress={() => onCall(item, mode)} style={[styles.call, mode === "AUDIO" ? styles.audio : styles.video, !callerAllowsCallMode(session.user, mode) && styles.disabled]}><Ionicons name={mode === "AUDIO" ? "call" : "videocam"} size={15} color={colors.white} /><Text style={styles.callText}>{mode === "AUDIO" ? "Audio Call" : "Video Call"}</Text></Pressable>) : null}
         </View>
       </View>
     </View>;
