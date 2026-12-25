@@ -8,7 +8,7 @@ import { HomeSpinBanner } from "./src/HomeSpinBanner";
 import { HomeFavouritesRail } from "./src/HomeFavouritesRail";
 import { GroupLiveRoom } from "./src/GroupLiveRoom";
 import { Ionicons } from "@expo/vector-icons";
-import type { AuthSession, AuthenticatedUserProfile, BlockedAccountView, CallHistoryItem, CallMode, CallSession, ChatMessage, ConversationSummary, CreatorApplicationView, CreatorDiscoveryProfile, CreatorLiveStartResult, FriendRequestView, FriendsOverview, LiveRoomDetail, LiveRoomSummary, NotificationView, ProfileUpdate, RandomConnectPricing, RoomCategory, SafetyReport, SpinClaimHistoryItem, SpinClaimReceipt, SpinClaimSource, SpinStatus, UserProfile } from "@uokay/contracts";
+import type { AuthSession, AuthenticatedUserProfile, BlockedAccountView, CallHistoryItem, CallMode, CallSession, ChatMessage, ConversationSummary, CreatorApplicationView, CreatorDiscoveryProfile, CreatorLiveStartResult, FriendsOverview, LiveRoomDetail, LiveRoomSummary, NotificationView, ProfileUpdate, RandomConnectPricing, RoomCategory, SafetyReport, SpinClaimHistoryItem, SpinClaimReceipt, SpinClaimSource, SpinStatus, UserProfile } from "@uokay/contracts";
 import { StatusBar } from "expo-status-bar";
 import * as SplashScreen from "expo-splash-screen";
 import * as SecureStore from "expo-secure-store";
@@ -78,7 +78,7 @@ import { CallRecordingStatusNotice } from "./src/CallRecordingConsentControl";
 import { callHangupAction, stopMediaBeforeCallSignal, withCallSignalDeadline } from "./src/call-hangup";
 import { DEFAULT_LANGUAGE_PREFERENCES, UI_LANGUAGE_OPTIONS, CONVERSATION_LANGUAGE_OPTIONS, getSettingsCopy, mergeConversationLanguage, type LanguagePreferences, type UiLanguage } from "./src/language-preferences";
 import { loadLanguagePreferences, saveLanguagePreferences } from "./src/language-preference-storage";
-import { acceptCall, acceptFriendRequest, ApiRequestError, blockUser, cancelCall, claimSpinReward, clearSession, confirmSessionSwitch, consumeSessionReplacedNotice, createConversation, createFriendRequest, createLiveRoom, disconnectPresence, endCall, endLiveRoom, getBlockedAccounts, getCall, getCurrentCall, getConversationMessages, getConversations, getCreatorApplication, getCreatorDiscovery, getDemoWallet, getFriends, getLiveRoom, getLiveRooms, getNotifications, getOnboardingStatus, getRandomConnectPricing, getRecommended, getSpinHistory, getSpinStatus, joinLiveRoom, joinLiveRoomWithConsent, leaveLiveRoom, markAllNotificationsRead as markAllNotificationsReadApi, markNotificationRead, promoteLiveRoomSpeaker, refreshPresence, revalidateSession, removeFriendRequest, requestOtp, restoreSession, sendConversationMessage, startDirectCall, startMatch, submitReport, subscribeSessionInvalidated, unblockUser, updateProfile, verifyOtp } from "./src/services/api";
+import { acceptCall, ApiRequestError, blockUser, cancelCall, claimSpinReward, clearSession, confirmSessionSwitch, consumeSessionReplacedNotice, createConversation, createLiveRoom, disconnectPresence, endCall, endLiveRoom, getBlockedAccounts, getCall, getCurrentCall, getConversationMessages, getConversations, getCreatorApplication, getCreatorDiscovery, getDemoWallet, getFriends, getLiveRoom, getLiveRooms, getNotifications, getOnboardingStatus, getRandomConnectPricing, getRecommended, getSpinHistory, getSpinStatus, joinLiveRoom, joinLiveRoomWithConsent, leaveLiveRoom, markAllNotificationsRead as markAllNotificationsReadApi, markNotificationRead, promoteLiveRoomSpeaker, refreshPresence, revalidateSession, requestOtp, restoreSession, sendConversationMessage, startDirectCall, startMatch, submitReport, subscribeSessionInvalidated, unblockUser, updateProfile, verifyOtp } from "./src/services/api";
 import { colors, radius, roomCategorySurfaces, sizes } from "./src/theme";
 import { needsProfileOnboarding } from "./src/onboarding";
 import { scheduleSplashCompletion } from "./src/splash-layout";
@@ -1492,30 +1492,6 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
     { text: translateMessage("Block", languagePreferences.uiLanguage), style: "destructive", onPress: () => { if (!session) return; setBusy(true); blockUser(session, target.id).then(() => { setProfiles(rows => rows.filter(row => row.id !== target.id)); setScreen(screen === "chat" ? "friends" : "discover"); void refreshSocial(); notify(`${target.nickname} has been blocked.`); }).catch(e => notify(errorText(e), true)).finally(() => setBusy(false)); } },
   ]);
 
-  const sendFriendRequest = async (target: UserProfile) => {
-    if (!session || target.id === session.user.id) return;
-    if (friendsOverview?.friends.some(friend => friend.id === target.id)) return notify("You're already friends.");
-    if (friendsOverview?.outgoing.some(request => request.user.id === target.id)) return notify("A friend request is already pending.");
-    setBusy(true); setMessage("");
-    try {
-      const created = await createFriendRequest(session, { userId: target.id });
-      setFriendsOverview(current => current ? { ...current, outgoing: [created, ...current.outgoing] } : current);
-      notify("Friend request sent.");
-    } catch (e) { notify(errorText(e), true); }
-    finally { setBusy(false); }
-  };
-
-  const handleFriendRequest = async (request: FriendRequestView, action: "accept" | "decline" | "cancel") => {
-    if (!session) return; setBusy(true); setMessage("");
-    try {
-      if (action === "accept") await acceptFriendRequest(session, request.id);
-      else await removeFriendRequest(session, request.id);
-      await refreshSocial();
-      notify(action === "accept" ? `You and ${request.user.nickname} are now friends.` : action === "decline" ? "Friend request declined." : "Friend request cancelled.");
-    } catch (e) { notify(errorText(e), true); }
-    finally { setBusy(false); }
-  };
-
   const openConversationWith = async (participant: UserProfile, existing?: ConversationSummary) => {
     if (!session || !friendsOverview?.friends.some(friend => friend.id === participant.id)) {
       notify("You can message someone after they accept your friend request.", true); return;
@@ -1784,7 +1760,7 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
         setLiveRooms([]); setRoomsError(""); setSelectedRoomCategory(category.id); setScreen("room-category");
       }} style={homeRoomStyles.card}>{category.artwork ? <Image source={category.artwork} resizeMode="cover" style={homeRoomStyles.artwork} /> : <View style={[homeRoomStyles.artwork, homeRoomStyles.artworkFallback, { backgroundColor: category.tint }]}><Ionicons name={category.icon} size={37} color={colors.primaryButton} /></View>}<View style={[homeRoomStyles.titlePanel, { backgroundColor: category.tint }]}><Text numberOfLines={2} style={homeRoomStyles.title}>{category.title}</Text></View></Pressable>)}
     </ScrollView>
-    {session ? <HomeFavouritesRail sessionUserId={session.user.id} snapshot={favouritesState} onViewAll={openFavouritesFromPush} onRetry={() => void favouritesStore.load(session)} onOpenProfile={profile => { if (sessionRef.current?.user.id !== session.user.id) return; openPerson(profile,"home",true); }} /> : null}
+    {session ? <HomeFavouritesRail sessionUserId={session.user.id} snapshot={favouritesState} featured={homeCreators.find(profile=>profile.featuredCelebrity === true)} onViewAll={openFavouritesFromPush} onRetry={() => void favouritesStore.load(session)} onOpenProfile={profile => { if (sessionRef.current?.user.id !== session.user.id) return; openPerson(profile,"home",profile.featuredCelebrity !== true); }} /> : null}
     {homeCreators.length ? <>
       <View style={s.sectionHeading}><Text style={s.sectionTitle}>Celebrity Connect</Text></View>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={homeCreatorStyles.carousel}>
@@ -1889,12 +1865,8 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
     {socialLoading && !friendsOverview ? <Loading label="Loading friends and conversations…" /> : null}
     {!socialLoading && socialError && !friendsOverview ? <Button label="Try again" icon="refresh-outline" variant="outline" onPress={() => void refreshSocial()} /> : null}
     {friendsOverview ? <>
-      <View style={s.rowBetween}><Text style={s.sectionTitle}>Friend requests</Text><Text style={s.small}>{friendsOverview.incoming.length} incoming · {friendsOverview.outgoing.length} sent</Text></View>
-      {friendsOverview.incoming.length === 0 && friendsOverview.outgoing.length === 0 ? <Text style={s.small}>No pending requests.</Text> : null}
-      {friendsOverview.incoming.map(request => <Card key={`incoming-${request.id}`} style={s.socialCard}><Avatar profile={request.user} size={46} /><View style={{ flex: 1 }}><Text style={s.profileName}>{request.user.nickname}</Text><Text style={s.small}>Wants to connect</Text></View><Button label="Accept" onPress={() => void handleFriendRequest(request, "accept")} loading={busy} /><Button label="Decline" variant="outline" onPress={() => void handleFriendRequest(request, "decline")} loading={busy} /></Card>)}
-      {friendsOverview.outgoing.map(request => <Card key={`outgoing-${request.id}`} style={s.socialCard}><Avatar profile={request.user} size={46} /><View style={{ flex: 1 }}><Text style={s.profileName}>{request.user.nickname}</Text><Text style={s.small}>Request pending</Text></View><Button label="Cancel" variant="outline" onPress={() => void handleFriendRequest(request, "cancel")} loading={busy} /></Card>)}
       <Text style={s.sectionTitle}>Your friends</Text>
-      {friendsOverview.friends.length === 0 ? <Card><Text style={s.body}>No friends yet. Visit Connect and send someone a request.</Text><Button label="Find people" icon="compass-outline" variant="outline" onPress={() => setScreen("discover")} /></Card> : null}
+      {friendsOverview.friends.length === 0 ? <Card><Text style={s.body}>No private chat connections yet. Visit Connect to follow people.</Text><Button label="Find people" icon="compass-outline" variant="outline" onPress={() => setScreen("discover")} /></Card> : null}
       {friendsOverview.friends.map(friend => <Card key={friend.id} style={s.socialCard}><Avatar profile={friend} size={50} /><View style={{ flex: 1 }}><Text style={s.profileName}>{friend.nickname}</Text><Text style={s.small}>{profilePresenceCopy(friend)}</Text></View><Button label="Open chat" icon="chatbubble-ellipses-outline" onPress={() => void openConversationWith(friend)} loading={busy} /></Card>)}
       <Text style={s.sectionTitle}>Recent chats</Text>
       {acceptedConversations.length === 0 ? <Text style={s.small}>Your text conversations will appear here.</Text> : null}
@@ -2177,6 +2149,7 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
   const personFresh = !personFromFavourite || Boolean(currentFavouritePerson && !favouritesState.error && favouritesState.loadedAt !== null && Date.now() - favouritesState.loadedAt <= HOME_FAVOURITES_MAX_AGE_MS && Date.now() >= favouritesState.loadedAt);
   const personBlocked = Boolean(displayPerson && blockedAccounts.some(account => account.id === displayPerson.id));
   const personPage = <PublicPersonProfile
+    session={session}
     profile={displayPerson}
     fresh={personFresh}
     blocked={personBlocked}
@@ -2185,12 +2158,10 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
     favourite={Boolean(displayPerson && favouritesState.favouriteIds.has(displayPerson.id))}
     favouriteReady={Boolean(session && displayPerson && favouritesState.loadedAt !== null && !favouritesState.error && !favouriteUpdatingId && !personBlocked)}
     alreadyFriend={Boolean(displayPerson && friendsOverview?.friends.some(friend => friend.id === displayPerson.id))}
-    requestPending={Boolean(displayPerson && friendsOverview?.outgoing.some(request => request.user.id === displayPerson.id))}
     notice={message} noticeError={error}
     onBack={() => setScreen(personReturnScreen)}
     onFavourite={() => { if (displayPerson) void toggleConnectFavourite(displayPerson); }}
     onCall={mode => { if (displayPerson && personFresh && !personBlocked) void callProfile(displayPerson, mode); }}
-    onAddFriend={() => { if (displayPerson) void sendFriendRequest(displayPerson); }}
     onReport={() => { if (displayPerson) startReport(displayPerson); }}
     onBlock={() => { if (displayPerson) block(displayPerson); }}
   />;

@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useState } from "react";
-import { AdminApiError, changeAdminPassword, getAdminCallRouting, type AdminCallRoutingStatus } from "./api";
+import { AdminApiError, canCreateAdminAccounts, createAdminAccount, type CreateAdminAccountInput, changeAdminPassword, getAdminCallRouting, type AdminCallRoutingStatus } from "./api";
 
 type PasswordField = "current" | "next" | "confirm";
 
@@ -53,7 +53,7 @@ export function AdminSettingsSection({ token, role, onPasswordChanged, onSignOut
       <p className="admin-password-hint">Passwords must be 16–256 characters. Your password is sent only to the authenticated API and is never saved in this browser.</p>
       <button className="button button-primary" type="submit" disabled={busy}>{busy ? <><span className="spinner" /> Changing password…</> : "Change password"}</button>
     </form>
-  </section>{role === "ADMIN" ? <CallRoutingStatus token={token} /> : null}</>;
+  </section>{role === "ADMIN" ? <><CallRoutingStatus token={token} /><AdminAccountCreation token={token} /></> : null}</>;
 }
 
 function CallRoutingStatus({ token }: { token: string }) {
@@ -74,5 +74,33 @@ function CallRoutingStatus({ token }: { token: string }) {
       <select id="route-mode" value={status.selectedRoute} disabled><option value="LIVEKIT">LiveKit</option><option value="P2P" disabled>Peer-to-peer (not ready)</option></select>
       <p>{status.p2pUnavailableReason} Routing changes are disabled; existing calls are unaffected.</p>
     </>}
+  </section>;
+}
+
+function AdminAccountCreation({token}:{token:string}) {
+  const [allowed,setAllowed]=useState(false);
+  const empty=():CreateAdminAccountInput=>({email:"",displayName:"",role:"SUPPORT",currentPassword:"",newPassword:"",confirmPassword:""});
+  const [input,setInput]=useState(empty);
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState("");
+  const [notice,setNotice]=useState("");
+  useEffect(()=>{let active=true;setAllowed(false);void canCreateAdminAccounts(token).then(value=>{if(active)setAllowed(value);}).catch(()=>{});return()=>{active=false;};},[token]);
+  if(!allowed)return null;
+  async function submit(event:FormEvent<HTMLFormElement>) {
+    event.preventDefault(); if(busy)return;
+    setBusy(true);setError("");setNotice("");
+    try{await createAdminAccount(token,input);setNotice("Administrator created.");setInput(empty());}
+    catch(reason){setError(reason instanceof AdminApiError?reason.message:"Could not create administrator.");setInput(old=>({...old,currentPassword:"",newPassword:"",confirmPassword:""}));}
+    finally{setBusy(false);}
+  }
+  const fields=[["displayName","Display name","text"],["email","Email","email"],["currentPassword","Your current password","password"],["newPassword","New account password","password"],["confirmPassword","Confirm new account password","password"]] as const;
+  return <section className="panel data-panel admin-settings-panel">
+    <div className="panel-heading"><div><span className="panel-kicker">TEAM ACCESS</span><h2>Create administrator</h2><p>Choose the minimum necessary role. Confirm with your current password.</p></div></div>
+    {error?<p role="alert">{error}</p>:null}{notice?<p role="status">{notice}</p>:null}
+    <form className="admin-password-form" onSubmit={event=>void submit(event)}>
+      {fields.map(([key,label,type])=><div key={key} className="admin-password-field"><label htmlFor={"admin-create-"+key}>{label}</label><input id={"admin-create-"+key} type={type} required autoComplete={key==="currentPassword"?"current-password":type==="password"?"new-password":key==="email"?"email":"name"} minLength={key==="newPassword"||key==="confirmPassword"?16:undefined} maxLength={key==="displayName"?100:key==="email"?254:256} value={input[key]} onChange={e=>setInput(old=>({...old,[key]:e.target.value}))}/></div>)}
+      <label htmlFor="admin-create-role">Role</label><select id="admin-create-role" value={input.role} onChange={e=>setInput(old=>({...old,role:e.target.value as CreateAdminAccountInput["role"]}))}><option value="SUPPORT">Support</option><option value="MODERATOR">Moderator</option><option value="ADMIN">Administrator</option></select>
+      <button className="button button-primary" disabled={busy} type="submit">{busy?"Creating...":"Create administrator"}</button>
+    </form>
   </section>;
 }

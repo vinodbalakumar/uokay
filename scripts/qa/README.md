@@ -2,6 +2,8 @@
 
 ## Windows Android 10
 
+**Required stage lifecycle:** one managed disposable short-path stage and one build at a time; audit existing stage before starting. Prefer compatible prepared stage. If rejected, export and verify artifacts, then safely retire the exact old stage before replacement, never bypass its native-input/RAM guards or accumulate stages. Copy signed APKs, checksum/signature evidence and QA report outside the disposable tree; verify again. Preserve canonical checkout, unmerged changes, active dependencies, databases/volumes, rollback and shared caches; detach junctions safely without traversing targets. Measure C: free-space change. The runner does not automate this retention/retirement policy. Partial runs retain independently verified artifacts and are labelled incomplete.
+
 Run from a clean checkout with Node/pnpm, Android SDK/build-tools, Java, and the project's existing locked dependencies available:
 
 ```powershell

@@ -113,3 +113,27 @@ describe("SocialService blocked conversation guard", () => {
     expect(result.friends).toHaveLength(0);
   });
 });
+
+describe("directional follows preserve friendship records",()=>{
+  const first="00000000-0000-4000-8000-000000000001", second="00000000-0000-4000-8000-000000000002";
+  function fixture(blocked=false) {
+    const rows=new Set<string>();
+    const db={user:{findMany:async()=>[{id:first,status:"ACTIVE"},{id:second,status:"ACTIVE"}]},userBlock:{findFirst:async()=>blocked?{id:"blocked"}:null},creatorFollow:{
+      findUnique:async({where}:any)=>rows.has(where.followerId_creatorId.followerId+where.followerId_creatorId.creatorId)?{followerId:first}:null,
+      upsert:async({create}:any)=>{rows.add(create.followerId+create.creatorId);},
+      deleteMany:async({where}:any)=>{rows.delete(where.followerId+where.creatorId);}
+    }};
+    return {service:new SocialService(db as any),rows};
+  }
+  it("idempotently follows/unfollows with directional readback",async()=>{
+    const {service,rows}=fixture();
+    await service.followMember(first,second);await service.followMember(first,second);
+    expect(rows.size).toBe(1);expect((await service.followStatus(first,second)).isFollowing).toBe(true);
+    expect((await service.followStatus(second,first)).isFollowing).toBe(false);
+    await service.unfollowMember(first,second);expect(rows.size).toBe(0);
+  });
+  it("rejects blocked or self follow without writes",async()=>{
+    const {service,rows}=fixture(true);await expect(service.followMember(first,second)).rejects.toThrow();
+    await expect(service.followMember(first,first)).rejects.toThrow();expect(rows.size).toBe(0);
+  });
+});

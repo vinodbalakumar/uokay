@@ -1065,3 +1065,6 @@ export function submitRoomTriviaAnswer(session: AuthSession, roomId: string, opt
 export function advanceRoomTriviaGame(session: AuthSession, roomId: string) {
   return request<RoomTriviaGame>(API_ROUTES.nextRoomGameRound(roomId), { method: "POST" }, accessToken(session));
 }
+
+export function getMemberFollow(session:AuthSession,id:string) {return request<CreatorFollowResult>(`/api/v1/friends/following/${encodeURIComponent(id)}`,{},accessToken(session));}
+export function setMemberFollow(session:AuthSession,id:string,follow:boolean) {return request<CreatorFollowResult>(`/api/v1/friends/following/${encodeURIComponent(id)}`,{method:follow?"POST":"DELETE"},accessToken(session));}

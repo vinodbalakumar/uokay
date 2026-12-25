@@ -20,9 +20,9 @@ const sections: Section[] = [
   { id: "reports", label: "Trust & safety", icon: "reports", endpoint: "/admin/reports", description: "Review reports and recorded moderation decisions.", group: "Trust & safety" },
   { id: "deletions", label: "Account deletion", icon: "deletions", endpoint: "/admin/account-deletion-requests", description: "Review requests and verify ownership before action.", group: "Trust & safety" },
   { id: "contact", label: "Contact inquiries", icon: "contact", endpoint: "/admin/contact-inquiries", description: "Review public website contact requests.", group: "Trust & safety" },
-  { id: "finance", label: "Demo ledger", icon: "finance", endpoint: "/admin/finance", description: "Simulated UCoins ledger. No purchases or payouts.", group: "Monetization" },
-  { id: "spin", label: "Spin & Win", icon: "spin", endpoint: "/admin/spin/config", description: "Configure local demo rewards and review claims.", group: "Monetization" },
-  { id: "advertiser-analytics", label: "Advertiser analytics", icon: "activity", endpoint: "/admin/advertiser-analytics", description: "Private QA campaign, video and aggregate playback evidence. Billing disabled.", group: "Monetization" },
+  { id: "finance", label: "UCoins ledger", icon: "finance", endpoint: "/admin/finance", description: "Non-redeemable UCoins ledger. Purchases and payouts unavailable.", group: "Monetization" },
+  { id: "spin", label: "Spin & Win", icon: "spin", endpoint: "/admin/spin/config", description: "Configure rewards and review non-redeemable claims.", group: "Monetization" },
+  { id: "advertiser-analytics", label: "Advertiser analytics", icon: "activity", endpoint: "/admin/advertiser-analytics", description: "Campaign, video and aggregate playback evidence. Billing disabled.", group: "Monetization" },
   { id: "release-notes", label: "Release notes", icon: "release-notes", endpoint: "/admin/release-notes", description: "Manage versioned platform notes with explicit publication.", group: "Content" },
   { id: "audit", label: "Audit log", icon: "audit", endpoint: "/admin/audit-logs", description: "Review recorded administrator decisions.", group: "System" },
   { id: "qa-codes", label: "QA sign-in codes", icon: "qa-codes", description: "Issue temporary codes for approved development QA accounts.", group: "System" },
@@ -115,7 +115,7 @@ function Login({ onSignedIn, notice }: { onSignedIn: (session: AdminSession) => 
           </button>
         </form>
         <div className="login-security"><span className="shield-icon">✓</span><span>Access is restricted to authorized UOkay administrators.</span></div>
-        <div className="login-footnote">No local or demo sign-in is enabled. Admin authentication must be provided by the API.</div>
+        <div className="login-footnote">Administrator sign-in requires server authentication.</div>
       </div>
     </section>
   </main>;
@@ -290,7 +290,7 @@ function DataSection({ section, loading, error, rows, page, pageSize, total, tot
   return <section className="panel data-panel"><div className="panel-heading"><div><span className="panel-kicker">{section.label.toUpperCase()}</span><h2>{section.label} records</h2><p>Records returned by the secured admin API.</p></div><span className="record-count">{loading ? "Loading" : error ? "Unavailable" : `${total} ${total === 1 ? "record" : "records"}`}</span></div>
     {error && <div className="notice notice-error data-error" role="status"><span className="notice-icon">!</span><div><strong>Data unavailable</strong><p>{error}</p></div></div>}
     {section.id === "finance" && <div className="notice data-error"><span className="notice-icon">i</span><div><strong>Local simulation · DEMO_UCOINS</strong><p>These ledger credits have no cash value. They cannot be purchased, redeemed, or paid out.</p></div></div>}
-    {section.id === "finance" && Object.keys(totals).length > 0 && <div className="finance-summary">{Object.entries(totals).map(([key, value]) => <div className="finance-stat" key={key}><span>{key.replace(/([A-Z])/g, " $1").replace(/[_-]/g, " ")}</span><strong>{displayValue(value, key)}</strong><small>Demo ledger · no cash value</small></div>)}</div>}
+    {section.id === "finance" && Object.keys(totals).length > 0 && <div className="finance-summary">{Object.entries(totals).map(([key, value]) => <div className="finance-stat" key={key}><span>{key.replace(/([A-Z])/g, " $1").replace(/[_-]/g, " ")}</span><strong>{displayValue(value, key)}</strong><small>UCoins ledger · no cash value</small></div>)}</div>}
     {section.id === "users" ? <MemberSearchForm filters={memberFilters} onApply={onMemberFilters} /> : null}
     {loading ? <div className="loading-large"><span className="spinner spinner-dark" /> Loading {section.label.toLowerCase()}…</div> : rows.length ? section.id === "users" ? <MembersQueue rows={rows} token={token} canReview={canReview} onRefresh={onRefresh} /> : section.id === "creators" ? <CreatorQueue rows={rows} token={token} canReview={canReview} onRefresh={onRefresh} /> : section.id === "reports" ? <ReportQueue rows={rows} token={token} canReview={canReview} onRefresh={onRefresh} /> : section.id === "contact" || section.id === "deletions" ? <PublicRequestQueue kind={section.id === "contact" ? "contact-inquiries" : "account-deletion-requests"} rows={rows} token={token} canManage={canManageSupport} onRefresh={onRefresh} /> : <DataTable rows={rows} /> : <EmptyState title={error ? "Endpoint not available" : `No ${section.label.toLowerCase()} yet`} detail={error ? "This view will populate after its admin API endpoint is implemented and authorized." : "When the API returns records, they will appear here."} icon={section.icon} />}
     {!loading && !error && total > pageSize && <div className="pagination"><span>Showing {((page - 1) * pageSize) + 1}–{Math.min(page * pageSize, total)} of {total}</span><div><button type="button" disabled={page <= 1} onClick={() => onPage(page - 1)}>Previous</button><span>Page {page} of {totalPages}</span><button type="button" disabled={page >= totalPages} onClick={() => onPage(page + 1)}>Next</button></div></div>}
@@ -368,7 +368,7 @@ function SpinAdminSection({ config, configLoading, configError, token, page, ref
         cooldownHours: cooldown,
         rewards: rewards.map((reward) => ({ ...(reward.id ? { id: reward.id } : {}), displayName: reward.displayName.trim(), color: reward.color, sortOrder: Number(reward.sortOrder), credits: Number(reward.credits), weightBasisPoints: parsePercentBasisPoints(reward.percent) ?? 0 })),
       });
-      setSaveNotice("Spin & Win settings saved for the local demo.");
+      setSaveNotice("Spin & Win settings saved.");
       onRefresh();
     } catch (reason) {
       setSaveError(reason instanceof AdminApiError ? reason.message : "Could not save Spin & Win settings.");
@@ -403,11 +403,11 @@ function SpinAdminSection({ config, configLoading, configError, token, page, ref
 
   return <div className="spin-admin-grid">
     <section className="panel data-panel spin-admin-panel">
-      <div className="panel-heading"><div><span className="panel-kicker">REWARD POLICY</span><h2>Spin &amp; Win configuration</h2><p>Set local demo reward eligibility, cooldown and weighted outcomes.</p></div><span className="spin-demo-tag">DEMO_UCOINS · no cash value</span></div>
+      <div className="panel-heading"><div><span className="panel-kicker">REWARD POLICY</span><h2>Spin &amp; Win configuration</h2><p>Set reward eligibility, cooldown and weighted outcomes.</p></div><span className="spin-demo-tag">DEMO_UCOINS · no cash value</span></div>
       {configError ? <div className="notice notice-error" role="alert"><span className="notice-icon">!</span><div><strong>Configuration unavailable</strong><p>{configError}</p></div></div> : null}
       {configLoading ? <div className="loading-large"><span className="spinner spinner-dark" /> Loading reward configuration…</div> : config ? <form className="spin-config-form" onSubmit={(event) => void save(event)}>
         <div className="spin-config-fields">
-          <label className="spin-enabled"><input type="checkbox" checked={enabled} onChange={(event) => { setEnabled(event.target.checked); setSaveNotice(""); }} /><span><strong>Reward claims enabled</strong><small>Applies to the local demo spin endpoint.</small></span></label>
+          <label className="spin-enabled"><input type="checkbox" checked={enabled} onChange={(event) => { setEnabled(event.target.checked); setSaveNotice(""); }} /><span><strong>Reward claims enabled</strong><small>Applies to non-redeemable reward claims.</small></span></label>
           <label className="spin-cooldown">Cooldown hours<input type="number" min={1} max={8760} step={1} value={cooldownHours} onChange={(event) => { setCooldownHours(event.target.value); setSaveNotice(""); }} /></label>
         </div>
         <div className="spin-reward-heading"><div><strong>Reward outcomes</strong><small>Chance shares total exactly 100.00%. One 0-credit Better Luck outcome is allowed.</small></div><button className="button button-quiet" type="button" disabled={rewards.length >= 20} onClick={() => { setRewards((current) => [...current, newSpinRewardDraft(current.length ? Math.max(...current.map((reward) => Number(reward.sortOrder) || 0)) + 1 : 0)]); setSaveNotice(""); }}>Add outcome</button></div>
@@ -415,7 +415,7 @@ function SpinAdminSection({ config, configLoading, configError, token, page, ref
           <label>Display name<input aria-label={`Outcome ${index + 1} display name`} type="text" maxLength={80} value={reward.displayName} onChange={(event) => updateReward(index, "displayName", event.target.value)} /></label>
           <label>Wheel color<input aria-label={`Outcome ${index + 1} color`} className="spin-color-input" type="color" value={/^#[\da-f]{6}$/i.test(reward.color) ? reward.color : "#EC008C"} onChange={(event) => updateReward(index, "color", event.target.value)} /></label>
           <label>Sort order<input aria-label={`Outcome ${index + 1} sort order`} type="number" min={0} max={10000} step={1} value={reward.sortOrder} onChange={(event) => updateReward(index, "sortOrder", event.target.value)} /></label>
-          <label>{reward.credits === "0" ? `${reward.displayName || "Better Luck"} · DEMO_UCOINS` : "DEMO_UCOINS"}<input aria-label={`Outcome ${index + 1} demo UCoins`} type="number" min={0} max={2_000_000_000} step={1} value={reward.credits} onChange={(event) => updateReward(index, "credits", event.target.value)} />{reward.credits === "0" ? <small className="spin-zero-reward-note">No demo credits awarded</small> : null}</label>
+          <label>{reward.credits === "0" ? `${reward.displayName || "Better Luck"} · DEMO_UCOINS` : "UCoins"}<input aria-label={`Outcome ${index + 1} UCoins`} type="number" min={0} max={2_000_000_000} step={1} value={reward.credits} onChange={(event) => updateReward(index, "credits", event.target.value)} />{reward.credits === "0" ? <small className="spin-zero-reward-note">No credits awarded</small> : null}</label>
           <label>Chance (%)<input aria-label={`Outcome ${index + 1} chance percent`} type="number" min={0.01} max={100} step={0.01} value={reward.percent} onChange={(event) => updateReward(index, "percent", event.target.value)} /></label>
           <span className="spin-basis-points">{parsePercentBasisPoints(reward.percent) === null ? "— bp" : `${parsePercentBasisPoints(reward.percent)} bp`}</span>
           <button className="button button-quiet spin-remove" type="button" aria-label={`Remove outcome ${index + 1}`} disabled={rewards.length <= 1} onClick={() => { setRewards((current) => current.filter((_, itemIndex) => itemIndex !== index)); setSaveNotice(""); }}>Remove</button>
@@ -424,12 +424,12 @@ function SpinAdminSection({ config, configLoading, configError, token, page, ref
         {validationError ? <div className="notice notice-error spin-form-message" role="alert"><span className="notice-icon">!</span><div><strong>Review configuration</strong><p>{validationError}</p></div></div> : null}
         {saveError ? <div className="notice notice-error spin-form-message" role="alert"><span className="notice-icon">!</span><div><strong>Settings not saved</strong><p>{saveError}</p></div></div> : null}
         {saveNotice ? <div className="notice spin-success" role="status"><span className="notice-icon">✓</span><div><strong>Saved</strong><p>{saveNotice}</p></div></div> : null}
-        <div className="spin-save-row"><small>Last updated {displayValue(config.updatedAt, "updatedAt")}. Saving updates the local demo policy.</small><button className="button button-primary" type="submit" disabled={saving || Boolean(validationError) || !config}>{saving ? "Saving…" : "Save configuration"}</button></div>
+        <div className="spin-save-row"><small>Last updated {displayValue(config.updatedAt, "updatedAt")}. Saving updates reward policy.</small><button className="button button-primary" type="submit" disabled={saving || Boolean(validationError) || !config}>{saving ? "Saving…" : "Save configuration"}</button></div>
       </form> : null}
     </section>
 
     <section className="panel data-panel spin-claims-panel">
-      <div className="panel-heading"><div><span className="panel-kicker">CLAIM ACTIVITY</span><h2>Spin &amp; Win claims</h2><p>Server-recorded reward claims; values are demo credits only.</p></div><span className="record-count">{claimsLoading ? "Loading" : claimsError ? "Unavailable" : `${claims?.total ?? 0} claims`}</span></div>
+      <div className="panel-heading"><div><span className="panel-kicker">CLAIM ACTIVITY</span><h2>Spin &amp; Win claims</h2><p>Server-recorded reward claims; credits have no cash value.</p></div><span className="record-count">{claimsLoading ? "Loading" : claimsError ? "Unavailable" : `${claims?.total ?? 0} claims`}</span></div>
       <form className="spin-claim-filter" onSubmit={applyClaimFilter}>
         <label>Filter by member UUID<input value={userIdInput} maxLength={36} onChange={(event) => setUserIdInput(event.target.value)} placeholder="Optional member UUID" /></label>
         <button className="button button-primary" type="submit">Apply filter</button><button className="button button-quiet" type="button" onClick={clearClaimFilter}>Clear</button>
@@ -443,7 +443,7 @@ function SpinAdminSection({ config, configLoading, configError, token, page, ref
 }
 
 function SpinClaimRow({ claim }: { claim: SpinClaim }) {
-  return <tr><td>{displayValue(claim.claimedAt, "claimedAt")}</td><td>{claim.user.nickname}<br /><small>{claim.user.id}{claim.user.isDevelopmentSeed ? " · Local test account" : ""}</small></td><td>{claim.credits} DEMO_UCOINS</td><td><code>{claim.id}</code></td></tr>;
+  return <tr><td>{displayValue(claim.claimedAt, "claimedAt")}</td><td>{claim.user.nickname}<br /><small>{claim.user.id}{claim.user.isDevelopmentSeed ? " · Local test account" : ""}</small></td><td>{claim.credits} UCoins</td><td><code>{claim.id}</code></td></tr>;
 }
 
 function validateSpinDraft(cooldownHours: string, rewards: SpinRewardDraft[], totalBasisPoints: number): string {
@@ -458,7 +458,7 @@ function validateSpinDraft(cooldownHours: string, rewards: SpinRewardDraft[], to
     if (!reward.displayName.trim() || reward.displayName.trim().length > 60) return `Outcome ${index + 1} needs a display name of 1 to 60 characters.`;
     if (!/^#[\da-f]{6}$/i.test(reward.color)) return `Outcome ${index + 1} needs a valid six-digit hex color.`;
     if (!reward.sortOrder.trim() || !Number.isSafeInteger(sortOrder) || sortOrder < 0 || sortOrder > 19) return `Outcome ${index + 1} sort order must be a whole number from 0 to 19.`;
-    if (!reward.credits.trim() || !Number.isSafeInteger(credits) || credits < 0 || credits > 2_000_000_000) return `Outcome ${index + 1} credits must be a whole number from 0 to 2,000,000,000 DEMO_UCOINS.`;
+    if (!reward.credits.trim() || !Number.isSafeInteger(credits) || credits < 0 || credits > 2_000_000_000) return `Outcome ${index + 1} credits must be a whole number from 0 to 2,000,000,000 UCoins.`;
     if (basisPoints === null || basisPoints < 1 || basisPoints > 10_000) return `Outcome ${index + 1} chance must use a value from 0.01% to 100.00%, in 0.01% steps.`;
     creditAmounts.push(credits);
   }

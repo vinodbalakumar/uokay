@@ -1,6 +1,6 @@
-import React from "react";
+import React, {useEffect,useState} from "react";
 import { Ionicons } from "@expo/vector-icons";
-import type { CallMode, UserProfile } from "@uokay/contracts";
+import type { AuthSession, CallMode, UserProfile } from "@uokay/contracts";
 import { ScrollView, StyleSheet, View, useWindowDimensions } from "react-native";
 import { LocalizedPressable as Pressable, LocalizedText as Text } from "./localization";
 import { ProfileAvatar } from "./ProfileAvatar";
@@ -11,7 +11,10 @@ import { connectProfileLocation, publicProfileAvailability, publicProfileCallEna
 import { callerCallModeDisabledHint } from "./caller-call-mode";
 import { colors, sizes, radius, shadows } from "./theme";
 
+import {getMemberFollow,setMemberFollow} from "./services/api";
+
 type Props = {
+  session:AuthSession|null;
   profile: UserProfile | null;
   fresh: boolean;
   blocked: boolean;
@@ -20,13 +23,11 @@ type Props = {
   favourite: boolean;
   favouriteReady: boolean;
   alreadyFriend: boolean;
-  requestPending: boolean;
   notice: string;
   noticeError: boolean;
   onBack: () => void;
   onFavourite: () => void;
   onCall: (mode: CallMode) => void;
-  onAddFriend: () => void;
   onReport: () => void;
   onBlock: () => void;
 };
@@ -34,6 +35,17 @@ type Props = {
 export function PublicPersonProfile(props: Props) {
   const { width } = useWindowDimensions();
   const p = props.profile;
+  const [follow,setFollow]=useState<{id:string;following:boolean}|null>(null);
+  const [working,setWorking]=useState(false);
+  const [followError,setFollowError]=useState("");
+  useEffect(()=>{let active=true;setFollow(null);setFollowError("");if(props.session && p && !props.blocked){void getMemberFollow(props.session,p.id).then(r=>{if(active)setFollow({id:p.id,following:r.isFollowing});}).catch(()=>{if(active)setFollowError("Follow status unavailable.");});}return()=>{active=false;};},[props.session?.accessToken,p?.id,props.blocked]);
+  async function toggleFollow(){
+    if(!props.session||!p||follow?.id!==p.id||working||props.blocked)return;
+    const targetId=p.id;setWorking(true);setFollowError("");
+    try{const r=await setMemberFollow(props.session,targetId,!follow.following);setFollow({id:targetId,following:r.isFollowing});}
+    catch{setFollowError("Could not update follow. Try again.");}
+    finally{setWorking(false);}
+  }
   const portraitSize = Math.max(88, Math.min(112, width - 96));
   const status = p ? publicProfileAvailability(p, props.fresh, props.blocked) : null;
   const statusColor = status ? presenceColor(status.presence) : colors.textMuted;
@@ -54,7 +66,7 @@ export function PublicPersonProfile(props: Props) {
       <View testID="public-person-hero" style={styles.hero}>
         <View style={styles.portrait}><ProfileAvatar imageUri={p.avatarUrl} fallbackImageUri={p.defaultAvatar?.assetKey} displayName={p.nickname} gender={p.gender} size={portraitSize}/></View>
         <Text accessibilityRole="header" style={styles.name}>{p.nickname}</Text>
-        {p.celebrityApproved === true && props.fresh && !props.blocked ? <View accessibilityLabel="Celebrity" style={styles.celebrityBadge}><Ionicons name="star" color={colors.secondaryPressed} size={13}/><Text style={styles.celebrityLabel}>Celebrity</Text></View> : null}
+        {(p.celebrityApproved === true || p.featuredCelebrity === true) && props.fresh && !props.blocked ? <View accessibilityLabel="Celebrity" style={styles.celebrityBadge}><Ionicons name="star" color={colors.secondaryPressed} size={13}/><Text style={styles.celebrityLabel}>Celebrity</Text></View> : null}
         <View style={styles.status} accessibilityLabel={status.label}><View style={[styles.dot,{backgroundColor:statusColor}]}/><Text style={styles.statusText}>{status.label}</Text></View>
         {location ? <View style={styles.location}><Ionicons name="location-outline" color={colors.textMuted} size={15}/><Text style={styles.detail}>{location}</Text></View> : null}
         <View style={styles.callRow}>{(["AUDIO","VIDEO"] as const).map(mode => {
@@ -76,7 +88,7 @@ export function PublicPersonProfile(props: Props) {
         {p.languages.length ? <><Text accessibilityRole="header" style={styles.sectionTitle}>Languages</Text><View style={styles.chips}>{p.languages.map((item,index)=><View key={`language-${index}`} style={[styles.chip,styles.language]}><Text style={styles.chipText}>{item}</Text></View>)}</View></> : null}
         {p.interests.length ? <><Text accessibilityRole="header" style={styles.sectionTitle}>Interests</Text><View style={styles.chips}>{p.interests.map((item,index)=><View key={`interest-${index}`} style={[styles.chip,styles.interest]}><Text style={styles.chipText}>{item}</Text></View>)}</View></> : null}
       </View> : null}
-      <View style={styles.section}>{props.alreadyFriend?<Text style={styles.detail}>You're friends. Open Friends to start a private text conversation.</Text>:props.requestPending?<Text style={styles.detail}>Your friend request is pending.</Text>:rowAction("Add friend","person-add-outline",props.onAddFriend,props.busy || props.blocked)}</View>
+      <View style={styles.section}>{rowAction(follow?.id!==p.id?"Follow":follow.following?"Following · Unfollow":"Follow",follow?.id===p.id&&follow.following?"person-remove-outline":"person-add-outline",()=>void toggleFollow(),working||props.busy||props.blocked||follow?.id!==p.id,false,follow?.id===p.id&&follow.following)}{followError?<Text accessibilityRole="alert" style={styles.dangerText}>{followError}</Text>:null}{props.alreadyFriend?<Text style={styles.detail}>Open Friends for your existing private conversations.</Text>:null}</View>
       {props.notice ? <Text accessibilityLiveRegion="polite" accessibilityRole={props.noticeError?"alert":undefined} style={[styles.notice,props.noticeError&&styles.dangerText]}>{props.notice}</Text> : null}
       <View style={styles.section}><Text accessibilityRole="header" style={styles.sectionTitle}>Safety</Text>{rowAction("Report this person","flag-outline",props.onReport)}{rowAction("Block this person","ban-outline",props.onBlock,props.blocked,true)}</View>
     </> : <View style={styles.section}><Text accessibilityRole="header" style={styles.sectionTitle}>Profile unavailable</Text><Text style={styles.detail}>This profile is no longer available.</Text></View>}

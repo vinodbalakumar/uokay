@@ -19,7 +19,7 @@ async function bound(account: BoundAccount) {
 export async function qaFeaturedTarget(account: BoundAccount, adminId: string) {
   return qaFeaturedEnabled() && adminId === configuration.qaOtpOwnerAdminId && account.phoneE164 === getQaOtpAdminTarget("1680")?.phoneE164 && await bound(account);
 }
-export async function getQaFeaturedCelebrity(db: Pick<Prisma.TransactionClient,"user"|"userBlock">, viewerId:string): Promise<CreatorDiscoveryProfile|null> {
+export async function getQaFeaturedCelebrity(db: Pick<Prisma.TransactionClient,"user"|"userBlock"|"creatorFollow">, viewerId:string): Promise<CreatorDiscoveryProfile|null> {
   if(!qaFeaturedEnabled()) return null;
   const phone=getQaOtpAdminTarget("1680")?.phoneE164;
   if(!phone) return null;
@@ -33,5 +33,5 @@ export async function getQaFeaturedCelebrity(db: Pick<Prisma.TransactionClient,"
   if(!target || target.id === viewerId || target.featuredCelebrityQa !== true || target.celebrityApproved || !(await bound(target))) return null;
   if(await db.userBlock.findFirst({where:{OR:[{blockerId:viewerId,blockedId:target.id},{blockerId:target.id,blockedId:viewerId}]},select:{id:true}}))return null;
   // No automatic room or creator application. A designation alone is not live media.
-  return {...toUserProfile(target),featuredCelebrity:true,displayName:target.nickname,isFollowing:false,liveRoom:null};
+  return {...toUserProfile(target),featuredCelebrity:true,displayName:target.nickname,isFollowing:!!await db.creatorFollow.findUnique({where:{followerId_creatorId:{followerId:viewerId,creatorId:target.id}},select:{followerId:true}}),liveRoom:null};
 }

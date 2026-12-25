@@ -22,3 +22,6 @@ UOkay is an adult-only (18+) social audio/video product for India-first launch, 
 - `docs`: product, architecture, operations, feature status, risks, and evidence.
 
 Root scripts own dependency installation and the pnpm lockfile. Avoid changing another app's files unless explicitly coordinating an integration change.
+
+## Windows Android build lifecycle
+Use one reusable managed canonical short-path stage and one build at a time. Never accumulate full stages. Verify signed APKs, package, ABI, endpoint, signature, SHA-256 and retain required artifacts, checksums and QA report outside the disposable worktree. Audit exact paths, git registration, active jobs, dirty/unmerged work, junctions, unique output and dependency use before retiring only the disposable stage. Preserve canonical repository, active work, approved backups, databases/volumes, rollback images, SDK/AVD and shared caches. Do not follow reparse points into shared data. Measure actual C: free space before/after cleanup; stop if unsafe. The current runner does not enforce retention/cleanup automatically.

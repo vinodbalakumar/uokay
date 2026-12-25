@@ -18,6 +18,23 @@ const userSelect = {
 export class SocialService {
   constructor(private readonly prisma: PrismaService) {}
 
+  async followStatus(userId:string,targetId:string) {
+    await this.ensureDistinct(userId,targetId);await this.ensureActivePair(userId,targetId);await this.ensureNotBlocked(userId,targetId);
+    return {creatorId:targetId,isFollowing:!!await this.prisma.creatorFollow.findUnique({where:{followerId_creatorId:{followerId:userId,creatorId:targetId}},select:{followerId:true}})};
+  }
+
+  async followMember(userId:string,targetId:string) {
+    await this.followStatus(userId,targetId);
+    await this.prisma.creatorFollow.upsert({where:{followerId_creatorId:{followerId:userId,creatorId:targetId}},create:{followerId:userId,creatorId:targetId},update:{}});
+    return {creatorId:targetId,isFollowing:true};
+  }
+
+  async unfollowMember(userId:string,targetId:string) {
+    await this.ensureDistinct(userId,targetId);
+    await this.prisma.creatorFollow.deleteMany({where:{followerId:userId,creatorId:targetId}});
+    return {creatorId:targetId,isFollowing:false};
+  }
+
   async friends(userId: string): Promise<FriendsOverview> {
     const [acceptedRows, incomingRows, outgoingRows] = await Promise.all([
       this.prisma.friendRequest.findMany({

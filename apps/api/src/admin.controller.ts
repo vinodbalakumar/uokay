@@ -13,7 +13,7 @@ import { CurrentAdmin } from "./admin-current.decorator.js";
 import type { AdminClaims } from "./admin-auth.guard.js";
 import { canManageCelebrityDesignation, canManagePublicSupport, canManageUserAccess, canReadAdminResource, canReadUserDetails, canReviewCreator, canReviewSafetyReports, type AdminReadResource } from "./admin-authorization.js";
 import { PublicSupportService } from "./public-support.service.js";
-import { ChangeAdminPasswordDto } from "./admin-password.dto.js";
+import { ChangeAdminPasswordDto, CreateAdminAccountDto } from "./admin-password.dto.js";
 import { AdminPasswordService } from "./admin-password.service.js";
 import { callRoutingStatus, canManageCallRouting, routingSelectionDecision } from "./call-routing-policy.js";
 import { liveKitCallMediaConfigured } from "./call-media-rtc.js";
@@ -43,6 +43,16 @@ export class AdminController {
   @HttpCode(HttpStatus.OK)
   async changePassword(@CurrentAdmin() admin: AdminClaims, @Body() body: ChangeAdminPasswordDto) {
     return data(await this.passwords.changePassword(admin.sub, body.currentPassword, body.newPassword, body.confirmPassword));
+  }
+
+  @Get("accounts/capability")
+  async adminAccountCapability(@CurrentAdmin() admin: AdminClaims) {
+    return data({canCreate:await this.passwords.canCreateAdminAccounts(admin.sub)});
+  }
+
+  @Post("accounts")
+  async createAdminAccount(@CurrentAdmin() admin: AdminClaims, @Body() body: CreateAdminAccountDto) {
+    return data(await this.passwords.createAdminAccount(admin.sub,body));
   }
 
   @Get("call-routing")

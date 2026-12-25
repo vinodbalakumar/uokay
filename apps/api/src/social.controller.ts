@@ -16,6 +16,13 @@ export class FriendsController {
     return data(await this.social.friends(user.sub));
   }
 
+  @Get("following/:id")
+  async followStatus(@CurrentUser() user:UserClaims,@Param("id",ParseUUIDPipe) id:string) {return data(await this.social.followStatus(user.sub,id));}
+  @Post("following/:id")
+  async followMember(@CurrentUser() user:UserClaims,@Param("id",ParseUUIDPipe) id:string) {return data(await this.social.followMember(user.sub,id));}
+  @Delete("following/:id")
+  async unfollowMember(@CurrentUser() user:UserClaims,@Param("id",ParseUUIDPipe) id:string) {return data(await this.social.unfollowMember(user.sub,id));}
+
   @Post("requests")
   @HttpCode(HttpStatus.CREATED)
   async request(@CurrentUser() user: UserClaims, @Body() body: CreateFriendRequestDto): Promise<{ data: FriendRequestView }> {

@@ -283,3 +283,12 @@ export async function updateAdminUserAccess(id: string, status: AdminUserAccessS
 export async function registerInternalQaAdFixture(token: string): Promise<void> {
   await request("/admin/advertiser-analytics/register-internal-qa", token, { method: "POST", body: "{}" });
 }
+
+export type CreateAdminAccountInput = {email:string; displayName:string; role:"ADMIN"|"MODERATOR"|"SUPPORT"; currentPassword:string; newPassword:string; confirmPassword:string};
+export async function canCreateAdminAccounts(token:string):Promise<boolean> {
+  const result=unwrapData(await request<unknown>("/admin/accounts/capability",token));
+  return !!result && typeof result==="object" && "canCreate" in result && result.canCreate===true;
+}
+export async function createAdminAccount(token:string,body:CreateAdminAccountInput):Promise<void> {
+  await request("/admin/accounts",token,{method:"POST",body:JSON.stringify(body)});
+}

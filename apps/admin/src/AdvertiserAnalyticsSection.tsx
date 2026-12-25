@@ -47,7 +47,7 @@ export function AdvertiserAnalyticsSection({ token, loading, error, report, onRe
       : rows.length === 0 ? <div className="empty-state"><strong>No recorded ad creatives</strong><p>Register the approved internal QA video metadata to measure future authorized test playback. This does not create a real advertiser or any views.</p>
         <button className="button button-secondary" type="button" disabled={registering} onClick={() => void register()}>{registering ? "Registering..." : "Register internal QA fixture"}</button></div>
       : <div className="table-scroll" tabIndex={0} role="region" aria-label="Advertiser analytics results">
-        <table><caption className="sr-only">Private QA counts per creative; never invoices or paid views</caption>
+        <table><caption className="sr-only">Playback counts per creative; never invoices or paid views</caption>
           <thead><tr><th scope="col">Advertiser</th><th scope="col">Campaign / video</th><th scope="col">Attempts</th><th scope="col">Media views</th><th scope="col">Unique viewers</th><th scope="col">Client completions</th><th scope="col">Time-qualified QA</th><th scope="col">Dropped / expired</th><th scope="col">Pending</th><th scope="col">No media</th><th scope="col">Completion without media</th><th scope="col">Verified billable</th></tr></thead>
           <tbody>{rows.map(row => <tr key={str(row.creativeId)}>
             <td>{str(row.advertiser)}</td><td>{str(row.campaign)}<br />{str(row.creative)}</td>

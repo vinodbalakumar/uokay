@@ -9,9 +9,10 @@ import { ProfileAvatar } from "./ProfileAvatar";
 import { presenceColor, presenceLabel } from "./presence";
 import { colors, radius, sizes } from "./theme";
 
-export function HomeFavouritesRail({ sessionUserId, snapshot, onViewAll, onRetry, onOpenProfile }: {
+export function HomeFavouritesRail({ sessionUserId, snapshot, featured, onViewAll, onRetry, onOpenProfile }: {
   sessionUserId: string;
   snapshot: FavouritesSnapshot;
+  featured?: UserProfile;
   onViewAll: () => void;
   onRetry: () => void;
   onOpenProfile: (profile: UserProfile) => void;
@@ -29,6 +30,7 @@ export function HomeFavouritesRail({ sessionUserId, snapshot, onViewAll, onRetry
       <Text accessibilityRole="header" style={styles.headingText}>Favorites</Text>
       <Pressable testID="home-favourites-view-all" accessibilityRole="button" accessibilityLabel="View all favourites" onPress={onViewAll} style={styles.link}><Text style={styles.linkText}>View all</Text><Ionicons name="chevron-forward" size={15} color={colors.primaryButton} /></Pressable>
     </View>
+    {featured?.featuredCelebrity === true && featured.id !== sessionUserId ? <Pressable accessibilityRole="button" onPress={()=>onOpenProfile(featured)} style={styles.notice}><ProfileAvatar imageUri={featured.avatarUrl} fallbackImageUri={featured.defaultAvatar?.assetKey} displayName={featured.nickname} gender={featured.gender} size={40}/><View style={{flex:1}}><Text style={styles.name}>{featured.nickname}</Text><Text style={styles.status}>Featured Celebrity</Text></View><Ionicons name="star" size={18} color={colors.secondaryPressed}/></Pressable>:null}
     {view.kind === "ready" ? <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.rail}>
       {view.items.map(profile => <Pressable key={profile.id} accessibilityRole="button" accessibilityLabel={`Open ${profile.nickname}, ${presenceLabel(profile.presence)}`} onPress={() => {
         if (homeFavouritesView(snapshot, sessionUserId, Date.now()).kind === "ready") onOpenProfile(profile);

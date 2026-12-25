@@ -45,7 +45,7 @@ test("Public person UI uses real profile, original logo, consistent accessible a
 
 test("Home Favorites and other real entry points preserve origin, server state, explicit actions",()=>{
   const app=readFileSync(new URL("../App.tsx",import.meta.url),"utf8");
-  assert.match(app,/<HomeFavouritesRail[^\n]*openPerson\(profile,"home",true\)/);
+  assert.match(app,/<HomeFavouritesRail[^\n]*openPerson\(profile,"home",profile.featuredCelebrity !== true\)/);
   assert.match(app,/openPerson\(profile,"discover"\)/);
   assert.match(app,/openPerson\(profile,"history",sessionsInitialTab==="favourites"\)/);
   assert.match(app,/openPerson\(profile,"friends"\)/);
@@ -63,7 +63,7 @@ test("Celebrity stamp is exact explicit server classification only, not creator 
   const contracts=readFileSync(new URL("../../../packages/contracts/src/index.ts",import.meta.url),"utf8");
   assert.match(contracts,/admin-approved creator application. No verification or schedule is implied/);
   const screen=readFileSync(new URL("../src/PublicPersonProfile.tsx",import.meta.url),"utf8");
-  assert.match(screen,/p.celebrityApproved === true && props.fresh && !props.blocked/);
+  assert.match(screen,/p.celebrityApproved === true \|\| p.featuredCelebrity === true\) && props.fresh && !props.blocked/);
   assert.match(screen,/accessibilityLabel="Celebrity"/);
   assert.doesNotMatch(screen,/checkmark-circle|verified celebrity|identity verified|creatorApplication|qaTemporary/i);
 });
