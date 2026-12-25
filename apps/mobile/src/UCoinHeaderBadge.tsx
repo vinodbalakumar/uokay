@@ -1,6 +1,7 @@
 import React from "react";
 import { StyleSheet, View, useWindowDimensions } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
+import Svg, { Circle, Path } from "react-native-svg";
 import { LocalizedPressable as Pressable, LocalizedText as Text } from "./localization";
 import { colors, sizes } from "./theme";
 import { getUCoinHeaderMetrics } from "./ucoin-header-layout";
@@ -17,7 +18,18 @@ export type UCoinHeaderBadgeProps = {
 };
 
 export function UCoinIcon({ size }: { size: number }) {
-  return <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={{ width: size, height: size, flexShrink: 0, alignItems: "center", justifyContent: "center" }}><Ionicons name="ellipse" size={size} color={colors.coins} /><Text style={{ position: "absolute", color: colors.coinText, fontSize: Math.max(7, size * 0.48), lineHeight: size, fontWeight: "900" }}>U</Text></View>;
+  // Fixed vector glyph, independent of device font and font scale. The surrounding
+  // amount/action supplies the meaningful accessibility label.
+  const mark = colors.ucoinMark;
+  return <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={{ width: size, height: size, flexShrink: 0, alignItems: "center", justifyContent: "center" }}>
+    <Svg width={size} height={size} viewBox="0 0 24 24" accessible={false}>
+      <Circle cx={12} cy={12} r={11.5} fill={mark.rim} />
+      <Circle cx={12} cy={12} r={10.35} fill={mark.rimGold} />
+      <Circle cx={12} cy={12} r={8.55} fill={mark.face} stroke={mark.innerRing} strokeWidth={0.9} />
+      <Path d="M4.6 8.6 A8.15 8.15 0 0 1 13.5 4" stroke={mark.highlight} strokeWidth={1.1} strokeLinecap="round" fill="none" />
+      <Path d="M8.2 7.7 V12.8 C8.2 15.5 9.8 16.7 12 16.7 C14.2 16.7 15.8 15.5 15.8 12.8 V7.7" fill="none" stroke={mark.glyph} strokeWidth={2.35} strokeLinecap="round" strokeLinejoin="round" />
+    </Svg>
+  </View>;
 }
 
 

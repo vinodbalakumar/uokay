@@ -2,7 +2,7 @@ import { refreshLocalInstallation } from "./src/installation-identity-platform";
 import { getRandomCallModeChoices } from "./src/random-call-modes";
 import { callerAllowsCallMode, callerCallModeDisabledHint } from "./src/caller-call-mode";
 import { RandomCallTypeSheet } from "./src/RandomCallTypeSheet";
-import { UCoinHeaderBadge } from "./src/UCoinHeaderBadge";
+import { UCoinHeaderBadge, UCoinIcon } from "./src/UCoinHeaderBadge";
 import { getHomeCoinHeaderLayout, getUCoinHeaderMetrics } from "./src/ucoin-header-layout";
 import { HomeSpinBanner } from "./src/HomeSpinBanner";
 import { HomeFavouritesRail } from "./src/HomeFavouritesRail";
@@ -2121,7 +2121,7 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
       <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
     </Pressable>
     <View style={referenceScreenStyles.profileStatsRow}>
-      <Pressable accessibilityRole="button" accessibilityLabel="Open UCoin balance" onPress={() => openProfileRoute("demoWallet")} style={referenceScreenStyles.profileMetric}><View style={referenceScreenStyles.profileMetricIcon}><Ionicons name="wallet-outline" size={17} color={colors.primaryButton} /></View><Text style={referenceScreenStyles.profileMetricValue}>{demoBalance === null ? balanceLoading ? "…" : "—" : demoBalance.toLocaleString()}</Text><Text style={referenceScreenStyles.profileMetricLabel}>UCoins</Text></Pressable>
+      <Pressable accessibilityRole="button" accessibilityLabel="Open UCoin balance" onPress={() => openProfileRoute("demoWallet")} style={referenceScreenStyles.profileMetric}><View style={referenceScreenStyles.profileMetricIcon}><UCoinIcon size={20} /></View><Text style={referenceScreenStyles.profileMetricValue}>{demoBalance === null ? balanceLoading ? "…" : "—" : demoBalance.toLocaleString()}</Text><Text style={referenceScreenStyles.profileMetricLabel}>UCoins</Text></Pressable>
       <Pressable accessibilityRole="button" accessibilityLabel="Open friends" onPress={() => setScreen("friends")} style={referenceScreenStyles.profileMetric}><View style={referenceScreenStyles.profileMetricIcon}><Ionicons name="people-outline" size={17} color={colors.primaryButton} /></View><Text style={referenceScreenStyles.profileMetricValue}>{friendsOverview ? friendsOverview.friends.length : socialLoading ? "…" : "—"}</Text><Text style={referenceScreenStyles.profileMetricLabel}>Friends</Text></Pressable>
       <Pressable accessibilityRole="button" accessibilityLabel="Edit language preferences" onPress={() => openProfileRoute("languages")} style={referenceScreenStyles.profileMetric}><View style={referenceScreenStyles.profileMetricIcon}><Ionicons name="globe-outline" size={17} color={colors.primaryButton} /></View><Text style={referenceScreenStyles.profileMetricValue}>{session?.user.languages.length ?? 0}</Text><Text style={referenceScreenStyles.profileMetricLabel}>Languages</Text></Pressable>
     </View>

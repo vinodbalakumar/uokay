@@ -1,4 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
+import { UCoinIcon } from "./UCoinHeaderBadge";
 import type { AuthSession } from "@uokay/contracts";
 import { randomUUID } from "expo-crypto";
 import * as SecureStore from "expo-secure-store";
@@ -130,7 +131,7 @@ export function CallGiftTray({ session, callId, peerId, balance, onBalanceChange
               catalogState === "error" ? <View style={styles.notice}><Ionicons name="cloud-offline-outline" size={23} color={colors.textMuted}/><Text style={styles.noticeTitle}>Couldn't load gifts</Text><Pressable accessibilityRole="button" onPress={() => { setCatalogState("loading"); refreshCatalogRef.current(); }} style={styles.retry}><Text style={styles.retryText}>Try again</Text></Pressable></View> :
               catalogState === "unavailable" ? <View style={styles.notice}><Ionicons name="gift-outline" size={25} color={colors.textMuted}/><Text style={styles.noticeTitle}>Gifts unavailable</Text><Text style={styles.caption}>No gifts can be sent on this call.</Text></View> :
               <>
-                <View style={styles.balanceRow}><Text style={styles.caption}>Available balance</Text><View style={styles.balance}><Ionicons name="ellipse" size={15} color={colors.coins}/><Text style={styles.balanceText}>{balance === null ? "Unavailable" : balance.toLocaleString()} UCoins</Text></View></View>
+                <View style={styles.balanceRow}><Text style={styles.caption}>Available balance</Text><View style={styles.balance}><UCoinIcon size={15} /><Text style={styles.balanceText}>{balance === null ? "Unavailable" : balance.toLocaleString()} UCoins</Text></View></View>
                 <View style={styles.choices}>{items.map(item => {
                   const isSelected = chosen?.code === item.code;
                   const disabled = busy || !mediaAvailable || !storageReady || (pending !== null ? pending.giftCode !== item.code : balance === null || balance < item.credits);

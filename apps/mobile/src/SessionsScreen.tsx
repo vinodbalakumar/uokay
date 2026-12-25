@@ -5,6 +5,7 @@ import type { AuthSession, CallHistoryItem, CallMode, UserProfile } from "@uokay
 import { LocalizedPressable as Pressable, LocalizedText as Text } from "./localization";
 import { ProfileAvatar } from "./ProfileAvatar";
 import { UOkayLogo } from "./UOkayLogo";
+import { UCoinIcon } from "./UCoinHeaderBadge";
 import { colors, radius, sizes, spacing } from "./theme";
 import { getCallHistoryPage } from "./services/api";
 import { favouritesStore, useFavouritesStore } from "./favourites-store";
@@ -214,7 +215,7 @@ export function SessionsScreen({ session, balance, balanceLoading, onWallet, onC
       <View style={styles.topbar}>
         <UOkayLogo width={92} height={44} />
         <Pressable accessibilityRole="button" accessibilityLabel={balance === null ? "Retry UCoin balance" : `UCoin balance ${balance}`} onPress={onWallet} style={styles.balance}>
-          <View accessibilityElementsHidden style={styles.coinIcon}><Ionicons name="ellipse" size={16} color={colors.coins} /><Text style={styles.coinLetter}>U</Text></View>
+          <UCoinIcon size={16} />
           <Text numberOfLines={1} style={styles.balanceText}>{balance === null ? (balanceLoading ? "Loading" : "Retry") : balance.toLocaleString()}</Text>
           <Ionicons name="add-circle" size={19} color={colors.primaryButton} />
         </Pressable>
@@ -326,7 +327,7 @@ function EmptyState({ icon, title, body }: { icon: keyof typeof Ionicons.glyphMa
 
 const styles = StyleSheet.create({
   root: { flex: 1, alignItems: "center", backgroundColor: colors.background }, content: { flex: 1, paddingHorizontal: 14, paddingTop: 8, paddingBottom: 8, alignSelf: "center" },
-  topbar: { minHeight: 54, flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 10 }, balance: { minHeight: 40, maxWidth: 170, flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 10, borderRadius: 22, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white }, balanceText: { color: colors.textPrimary, fontSize: 13, fontWeight: "700", flexShrink: 1 }, coinIcon: { width: 16, height: 16, alignItems: "center", justifyContent: "center" }, coinLetter: { position: "absolute", color: colors.coinText, fontSize: 8, lineHeight: 16, fontWeight: "900" },
+  topbar: { minHeight: 54, flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 10 }, balance: { minHeight: 40, maxWidth: 170, flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 10, borderRadius: 22, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white }, balanceText: { color: colors.textPrimary, fontSize: 13, fontWeight: "700", flexShrink: 1 },
   heading: { color: colors.textPrimary, fontSize: 25, fontWeight: "800", marginBottom: 12 }, tabCards: { flexDirection: "row", gap: spacing.xsmall, padding: spacing.xsmall, marginBottom: 8, borderRadius: radius.pill, backgroundColor: colors.pinkSurfaceSoft }, tabCard: { flex: 1, minHeight: sizes.button.minHeight, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: spacing.small, paddingHorizontal: spacing.small, borderWidth: 1, borderColor: colors.border, borderRadius: radius.pill, backgroundColor: colors.white }, tabCardActive: { borderColor: colors.primaryButton, backgroundColor: colors.primaryButton }, tabLabel: { color: colors.textPrimary, fontSize: 15, fontWeight: "700" }, tabLabelActive: { color: colors.white },
   list: { flex: 1 }, listContent: { paddingBottom: 18, flexGrow: 1 }, dateHeader: { color: colors.textSecondary, fontSize: 12, fontWeight: "800", letterSpacing: 0.5, paddingTop: 12, paddingBottom: 5 }, row: { minHeight: 80, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8, paddingVertical: 10, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: colors.border }, favouriteRow: { minHeight: 76, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8, paddingVertical: 9, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
   identity: { flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 10 }, identityCopy: { flex: 1, minWidth: 0, gap: 3 }, nameLine: { flexDirection: "row", alignItems: "center", gap: 5 }, name: { color: colors.textPrimary, fontSize: 15, fontWeight: "700", flexShrink: 1 }, detail: { color: colors.textMuted, fontSize: 11 }, callTypeLine: { flexDirection: "row", alignItems: "center", gap: 4 }, onlineDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: colors.success }, actions: { flexDirection: "row", alignItems: "center", gap: 6 }, callButton: { width: sizes.touchTarget, height: sizes.touchTarget, alignItems: "center", justifyContent: "center", borderRadius: 14, borderWidth: 1 }, audioEnabled: { borderColor: colors.pinkBorder, backgroundColor: colors.pinkSurface }, videoEnabled: { borderColor: colors.blueBorder, backgroundColor: colors.blueSurface }, disabledCall: { borderColor: colors.border, backgroundColor: colors.offlineSurface }, more: { width: sizes.touchTarget, height: sizes.touchTarget, alignItems: "center", justifyContent: "center" },

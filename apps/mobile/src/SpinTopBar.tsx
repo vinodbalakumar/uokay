@@ -3,6 +3,7 @@ import React from "react";
 import { StyleSheet, View, useWindowDimensions } from "react-native";
 import { LocalizedPressable as Pressable, LocalizedText as Text } from "./localization";
 import { UOkayLogo } from "./UOkayLogo";
+import { UCoinIcon } from "./UCoinHeaderBadge";
 import { colors, sizes } from "./theme";
 
 type Props = {
@@ -26,7 +27,7 @@ export function SpinTopBar({ balance, onBack, onHistory, onRules, close = false 
     </View>
     <View style={styles.actions}>
       <View accessible accessibilityLabel={balance === undefined ? "UCoin balance loading" : `UCoin balance ${balance}`} style={styles.balance}>
-        <View style={styles.coin}><Text style={styles.coinText}>U</Text></View>
+        <UCoinIcon size={20} />
         <Text numberOfLines={1} style={styles.balanceText}>{balance === undefined ? "—" : balance.toLocaleString()}</Text>
       </View>
       {onHistory ? <Pressable testID="spin-history-action" accessibilityRole="button" accessibilityLabel="Spin history" hitSlop={6} onPress={onHistory} style={styles.button}>
@@ -45,7 +46,5 @@ const styles = StyleSheet.create({
   logo: { flex: 1, minWidth: 0, alignItems: "center", justifyContent: "center" },
   actions: { flexDirection: "row", alignItems: "center", gap: 2 },
   balance: { height: 32, minWidth: 45, maxWidth: 86, flexShrink: 1, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 3, paddingHorizontal: 4, borderRadius: 12, backgroundColor: colors.white },
-  coin: { width: 20, height: 20, alignItems: "center", justifyContent: "center", borderRadius: 10, borderWidth: 1, borderColor: colors.white, backgroundColor: colors.coins },
-  coinText: { color: colors.coinText, fontSize: 13, fontWeight: "900", fontStyle: "italic" },
   balanceText: { flexShrink: 1, minWidth: 0, color: colors.textPrimary, fontSize: 11, fontWeight: "900" },
 });

@@ -11,6 +11,7 @@ const banner = read("../src/HomeSpinBanner.tsx");
 const layout = read("../src/ucoin-header-layout.ts");
 import { getUCoinHeaderMetrics, getHomeCoinHeaderLayout } from "../src/ucoin-header-layout.ts";
 import { getHomeSpinBannerLayout } from "../src/home-spin-banner-layout.ts";
+import { colors } from "../src/theme.ts";
 test("Home, Connect, Groups, and UOkay use one wallet badge and the real shared QA balance", () => {
   for (const id of ["home-open-wallet", "groups-open-wallet"]) assert.match(app, new RegExp(`<UCoinHeaderBadge testID="${id}" balance=\\{demoBalance\\} balanceLoading=\\{balanceLoading\\} balanceError=\\{balanceError\\}`));
   for (const [screen, id] of [[connect, "connect-open-wallet"], [nearby, "nearby-open-wallet"]]) {
@@ -136,4 +137,30 @@ test("Home and Connect conditionally render real compact locations without clipp
   for (const path of ["../src/SessionsScreen.tsx", "../src/HomeFavouritesRail.tsx"]) {
     assert.doesNotMatch(read(path), /Location not shared|Location unavailable|location-outline/);
   }
+});
+
+test("one premium UCoin vector mark is readable at existing sizes and is decorative around real balances/rates", () => {
+  const component = badge.slice(badge.indexOf("export function UCoinIcon"), badge.indexOf("export function UCoinHeaderBadge"));
+  assert.match(component, /const mark = colors.ucoinMark/);
+  assert.match(component, /width: size, height: size, flexShrink: 0/);
+  assert.match(component, /accessibilityElementsHidden importantForAccessibility="no-hide-descendants"/);
+  assert.match(component, /<Svg width=\{size\} height=\{size\} viewBox="0 0 24 24" accessible=\{false\}/);
+  assert.match(component, /<Circle[^\n]*fill=\{mark.rim\}/);
+  assert.match(component, /<Circle[^\n]*fill=\{mark.face\} stroke=\{mark.innerRing\}/);
+  assert.match(component, /<Path[^\n]*stroke=\{mark.glyph\} strokeWidth=\{2.35\}/);
+  assert.doesNotMatch(component, /<Text|<Ionicons|LinearGradient|id="/);
+  const luminance = hex => {
+    const channel = hex.slice(1).match(/../g).map(x => parseInt(x, 16) / 255)
+      .map(v => v <= 0.04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4);
+    return .2126 * channel[0] + .7152 * channel[1] + .0722 * channel[2];
+  };
+  assert.ok((luminance(colors.ucoinMark.face) + .05) / (luminance(colors.ucoinMark.glyph) + .05) >= 7);
+  assert.match(connect, /<UCoinIcon size=\{12\}\/>/);
+  for (const [path, size] of [["../src/SessionsScreen.tsx", 16], ["../src/SpinTopBar.tsx", 20], ["../src/SpinHistoryScreen.tsx", 42], ["../src/CallGiftTray.tsx", 15]]) {
+    const source = read(path);
+    assert.match(source, new RegExp(`<UCoinIcon size=\\{${size}\\} \\/>`));
+    assert.doesNotMatch(source, /name="ellipse"[^\n]*colors.coins|>U<\/Text>/);
+  }
+  assert.match(app, /accessibilityLabel="Open UCoin balance"[^\n]*<UCoinIcon size=\{20\} \/>[^\n]*demoBalance.toLocaleString\(\)/);
+  assert.match(badge, /metrics.exact\} UCoins, no cash value/);
 });

@@ -3,6 +3,7 @@ import React, { useCallback, useMemo, useState } from "react";
 import { ActivityIndicator, FlatList, Modal, Pressable as NativePressable, RefreshControl, ScrollView, StyleSheet, View } from "react-native";
 import { LocalizedPressable as Pressable, LocalizedText as Text } from "./localization";
 import { SpinTopBar } from "./SpinTopBar";
+import { UCoinIcon } from "./UCoinHeaderBadge";
 import { colors, sizes } from "./theme";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -71,7 +72,7 @@ function SpinHistoryRow({ item, onPress }: { item: SpinHistoryItem; onPress: () 
   const date = new Date(item.claimedAt);
   const claimedAt = Number.isNaN(date.getTime()) ? "Date unavailable" : date.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
   return <Pressable accessibilityRole="button" accessibilityLabel={`Spin transaction details, ${item.credits > 0 ? `${item.credits} UCoins` : "zero UCoins"}, ${claimedAt}`} onPress={onPress} style={styles.row}>
-    <View style={styles.rewardIcon}><Text style={styles.coinMark}>U</Text></View>
+    <UCoinIcon size={42} />
     <View style={styles.rowContent}><Text style={styles.rewardTitle}>{item.credits > 0 ? "Spin reward" : "Better luck next time"}</Text><Text style={styles.claimedAt}>{claimedAt}</Text><View style={styles.creditGranted}><Ionicons name={item.credits > 0 ? "checkmark-circle" : "information-circle"} size={12} color={item.credits > 0 ? colors.success : colors.textMuted} /><Text style={[styles.creditGrantedText, item.credits === 0 && styles.zeroHistoryText]}>{item.credits > 0 ? "Added to UCoin balance" : "No UCoins awarded"}</Text></View></View>
     <View style={styles.creditValue}><Text style={[styles.creditNumber, item.credits === 0 && styles.zeroHistoryNumber]}>{item.credits > 0 ? `+${item.credits}` : "0"}</Text><Text style={styles.creditUnit}>UCOINS</Text></View>
     <Ionicons name="chevron-forward" size={17} color={colors.textMuted} />
@@ -157,8 +158,6 @@ const styles = StyleSheet.create({
   demoDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: colors.primary },
   demoPillText: { color: colors.primaryButton, fontSize: 9, fontWeight: "800", letterSpacing: 0.5 },
   row: { minHeight: 76, flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 13, paddingVertical: 12, borderRadius: 16, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface },
-  rewardIcon: { width: 42, height: 42, alignItems: "center", justifyContent: "center", borderRadius: 21, backgroundColor: colors.coins },
-  coinMark: { color: colors.coinText, fontSize: 23, fontWeight: "900", fontStyle: "italic" },
   rowContent: { flex: 1, minWidth: 0, gap: 4 },
   rewardTitle: { color: colors.textPrimary, fontSize: 13, fontWeight: "800" },
   claimedAt: { color: colors.textMuted, fontSize: 10 },
