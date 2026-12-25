@@ -173,7 +173,7 @@ export function ProfileSettingsScreens({ session, currentProfile, initialScreen,
         // Show the saved preferences immediately while optional location lookup runs.
         setProfile(updated);
         setLocationNotice(updated.autoLocationEnabled ? "Preferences saved. Checking your approximate location..." : "Location preferences saved.");
-        const lookup = await refreshSavedLocation(updated, () => refreshForegroundApproximateLocation(session, updated));
+        const lookup = await refreshSavedLocation(updated, () => refreshForegroundApproximateLocation(session, updated, !profile.autoLocationEnabled && updated.autoLocationEnabled));
         updated = lookup.profile;
         setLocationNotice(lookup.result === "disabled" ? "Location preferences saved."
           : lookup.result === "unavailable" ? "Preferences saved. Could not refresh the approximate location yet. Try again."
@@ -211,7 +211,7 @@ export function ProfileSettingsScreens({ session, currentProfile, initialScreen,
     }
     setLoading(true);
     try {
-      const updated = await refreshForegroundApproximateLocation(session, profile);
+      const updated = await refreshForegroundApproximateLocation(session, profile, true);
       setProfile(updated);
       setManualLocationName(updated.manualLocationName ?? "");
       onSaved(updated, true);

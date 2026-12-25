@@ -75,7 +75,7 @@ test("native boundary foreground-only, asks once on undetermined permission, ser
   const app=readFileSync(new URL("../App.tsx",import.meta.url),"utf8");
   const config=JSON.parse(readFileSync(new URL("../app.json",import.meta.url),"utf8"));
   const packageJson=JSON.parse(readFileSync(new URL("../package.json",import.meta.url),"utf8"));
-  assert.match(native,/permission\.status === "undetermined"/);
+  assert.match(native,/shouldRequestContextualPermission\(permission, explicitPermissionAction, active\(\)\)/);
   assert.match(native,/!attemptedPermission\.has\(accountId\)/);
   assert.match(native,/Location\.Accuracy\.Low/);
   assert.match(native,/Location\.reverseGeocodeAsync/);

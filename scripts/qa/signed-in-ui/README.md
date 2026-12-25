@@ -1,6 +1,6 @@
 # Signed-in mobile UI regression
 
-These Maestro flows exercise the installed UOkay app through its native UI on Android and iOS. They reuse the app's current data (`clearState: false`); they do not enter credentials, request an OTP, reset app data, or mutate the user's location preferences. Run `first-run-permission-primer.yaml` on a QA install whose primer has not yet been completed, then run `signed-in-home-profile-spin.yaml` with an already signed-in QA session. The first flow checks the one-time permission explanation and `Not now` path. The second opens Profile Settings and inspects location controls without changing them, then opens Spin and Win and checks that the legacy plural label `Test Spins` is absent.
+These Maestro flows exercise the installed UOkay app through its native UI on Android and iOS. They reuse the app's current data (`clearState: false`); they do not enter credentials, request an OTP, reset app data, or mutate the user's location preferences. Run `first-run-welcome.yaml` on a fresh signed-out QA install, then run `signed-in-home-profile-spin.yaml` with an already signed-in QA session. The first flow verifies direct Welcome navigation, with no permission screen or permission grants. OS prompts occur only on an intended call or explicit optional location choice. The second opens Profile Settings and inspects location controls without changing them, then opens Spin and Win and checks that the legacy plural label `Test Spins` is absent.
 
 ## Run on Android (Windows)
 
@@ -13,7 +13,7 @@ maestro test .maestro/flows/signed-in-home-profile-spin.yaml
 For a fresh QA installation, run the non-destructive primer flow first:
 
 ```powershell
-maestro test .maestro/flows/first-run-permission-primer.yaml
+maestro test .maestro/flows/first-run-welcome.yaml
 ```
 
 Do not use `maestro --clear-state` or any flow that enters an account or OTP. The flow uses the installed app package `com.uokay.app`.
@@ -29,7 +29,7 @@ maestro test .maestro/flows/signed-in-home-profile-spin.yaml
 For a fresh QA installation, run the non-destructive primer flow first:
 
 ```sh
-maestro test .maestro/flows/first-run-permission-primer.yaml
+maestro test .maestro/flows/first-run-welcome.yaml
 ```
 
 Maestro selects the connected platform runtime. Do not clear app data or enter an account/OTP. No iOS runtime was available from the Windows source environment, so this flow must be run by the parent on the Mac after the next binaries are ready.

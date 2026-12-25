@@ -1,6 +1,8 @@
 import Constants from "expo-constants";
+import { getRecordingPermissionsAsync } from "expo-audio";
+import { getCameraPermissionsAsync } from "expo-image-picker";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, AppState, PermissionsAndroid, Platform, StyleSheet, View } from "react-native";
+import { ActivityIndicator, AppState, Platform, StyleSheet, View } from "react-native";
 import { LocalizedPressable as Pressable, LocalizedText as Text } from "./localization";
 import type { AuthSession, CallMode } from "@uokay/contracts";
 import { CallRecordingInlineStatus } from "./CallRecordingInlineStatus";
@@ -112,19 +114,10 @@ function NativeRoom({ serverUrl, participantToken, callId, mode, sdk, onRetry, r
     return {
       startAudio: () => {
         audioStart = Promise.resolve().then(async () => {
-          if (Platform.OS === "android") {
-            const mic = PermissionsAndroid.PERMISSIONS.RECORD_AUDIO;
-            if (!(await PermissionsAndroid.check(mic)) &&
-                await PermissionsAndroid.request(mic) !== PermissionsAndroid.RESULTS.GRANTED) {
-              throw new Error("Microphone permission is required to start the call.");
-            }
-            ensureActive();
-            // Android 13+ requires permission for a visible ongoing-call
-            // notification. No background microphone exemption if denied.
-            if (Number(Platform.Version) >= 33) {
-              const notification = PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS;
-              if (!(await PermissionsAndroid.check(notification))) await PermissionsAndroid.request(notification);
-            }
+          // The intended call action checked the OS permission. Recovery/reconnect must
+          // never trigger a new native sensor prompt.
+          if (!(await getRecordingPermissionsAsync()).granted) {
+            throw new Error("Microphone permission is required to start the call.");
           }
           ensureActive();
           const ready = await startCallBackgroundAudio(callId);
@@ -261,6 +254,8 @@ function NativeRoomControls({ callId, mode, room, sdk, diagnostics, registerCont
         return;
       }
       if (participant.isCameraEnabled) return;
+      if (!(await getCameraPermissionsAsync()).granted) throw new Error("Camera permission required.");
+      if (!shouldEnable()) return;
       const devices = await navigator.mediaDevices.enumerateDevices();
       if (!devices.some(device => device.kind === "videoinput")) throw new Error("No camera input is available on this device.");
       if (!shouldEnable()) return;
@@ -320,6 +315,8 @@ function NativeRoomControls({ callId, mode, room, sdk, diagnostics, registerCont
     void (async () => {
       const errors: string[] = [];
       try {
+        if (!(await getRecordingPermissionsAsync()).granted) throw new Error("Microphone permission required.");
+        if (!mounted.current || room.state !== "connected" || AppState.currentState !== "active") return;
         await room.localParticipant.setMicrophoneEnabled(true);
         if (!room.localParticipant.isMicrophoneEnabled) errors.push("Microphone did not publish. Retry using Unmute mic.");
       } catch { errors.push("Microphone could not start. Check permission or device and retry."); }
@@ -394,7 +391,12 @@ function NativeRoomControls({ callId, mode, room, sdk, diagnostics, registerCont
     controlLock.current = true;
     setControlBusy(true);
     try {
-      if (kind === "audio") await room.localParticipant.setMicrophoneEnabled(!room.localParticipant.isMicrophoneEnabled);
+      if (kind === "audio") {
+        const enabling = !room.localParticipant.isMicrophoneEnabled;
+        if (enabling && !(await getRecordingPermissionsAsync()).granted) throw new Error("Microphone permission required.");
+        if (enabling && AppState.currentState !== "active") return;
+        await room.localParticipant.setMicrophoneEnabled(enabling);
+      }
       else {
         if (!appForeground.current || AppState.currentState !== "active") return;
         cameraWanted.current = !room.localParticipant.isCameraEnabled;

@@ -1,5 +1,7 @@
+import { getRecordingPermissionsAsync } from "expo-audio";
+import { getCameraPermissionsAsync } from "expo-image-picker";
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { AppState, PermissionsAndroid, Platform, StyleSheet, View } from "react-native";
+import { AppState, Platform, StyleSheet, View } from "react-native";
 import type { AuthSession, CallMode } from "@uokay/contracts";
 import { AudioSession, AndroidAudioTypePresets } from "@livekit/react-native";
 import { RTCView, mediaDevices, type MediaStream } from "@livekit/react-native-webrtc";
@@ -57,14 +59,9 @@ export function P2pMediaCall({ session, callId, mode, registerLocalStop, registe
       const config = await getP2pMediaConfig(currentSession.current, callId);
       if (stopped.current) return;
       if ((config.role !== "OFFERER" && config.role !== "ANSWERER") || config.relayOnly !== true || !Array.isArray(config.iceServers) || !config.iceServers.length) throw new Error("Unsupported media configuration");
-      if (Platform.OS === "android") {
-        const audio = PermissionsAndroid.PERMISSIONS.RECORD_AUDIO;
-        if (!(await PermissionsAndroid.check(audio)) && await PermissionsAndroid.request(audio) !== PermissionsAndroid.RESULTS.GRANTED) throw new Error("Microphone not allowed");
-        if (mode === "VIDEO") {
-          const video = PermissionsAndroid.PERMISSIONS.CAMERA;
-          if (!(await PermissionsAndroid.check(video)) && await PermissionsAndroid.request(video) !== PermissionsAndroid.RESULTS.GRANTED) throw new Error("Camera not allowed");
-        }
-      }
+      // No additional prompt during recovery or native media setup; the call action owns permission.
+      if (!(await getRecordingPermissionsAsync()).granted) throw new Error("Microphone not allowed");
+      if (mode === "VIDEO" && !(await getCameraPermissionsAsync()).granted) throw new Error("Camera not allowed");
       if (stopped.current || AppState.currentState !== "active") { await stop(); return; }
       audioStart.current = (async () => {
         await AudioSession.configureAudio({ android: { audioTypeOptions: AndroidAudioTypePresets.communication, preferredOutputList: ["bluetooth", "headset", "earpiece", "speaker"] }, ios: { defaultOutput: "earpiece" } });

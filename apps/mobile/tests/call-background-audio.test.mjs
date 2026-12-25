@@ -63,7 +63,12 @@ test("bridge refuses unsafe start, awaits native readiness, and releases only it
 
 test("active audio and video call audio persists through background only with confirmed exemption", () => {
   const room = read("../src/LiveMediaCall.native.tsx");
-  assert.match(room, /PermissionsAndroid\.PERMISSIONS\.POST_NOTIFICATIONS/);
+  const app = readFileSync(new URL("../App.tsx", import.meta.url), "utf8");
+  const callAction = app.slice(app.indexOf("const requestCallPermissions"), app.indexOf("const match ="));
+  assert.match(callAction, /Notifications\.getPermissionsAsync/);
+  assert.match(callAction, /shouldRequestContextualPermission\(currentNotification, true,/);
+  assert.match(callAction, /Notifications\.requestPermissionsAsync/);
+  assert.doesNotMatch(room, /PermissionsAndroid\.request|requestPermissionsAsync/);
   assert.match(room, /await startCallBackgroundAudio\(callId\)/);
   assert.match(room, /backgroundReady\.current = ready\.ready/);
   assert.match(room, /state === "background" && !backgroundReady\.current/);

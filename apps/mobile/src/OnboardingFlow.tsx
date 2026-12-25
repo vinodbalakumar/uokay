@@ -156,7 +156,7 @@ export function OnboardingFlow({ session, initialProfile, onComplete, onBack, on
           fullName: fullName.trim(), nickname: nickname.trim(), avatarUrl: photoUri ?? initialProfile.avatarUrl, bio: bio.trim() || null,
           autoLocationEnabled, showLocation,
         });
-        // After onboarding completes the foreground hook offers native permission and detects best-effort.
+        // After explicit completion, Home may offer the optional native permission best-effort.
       }
       if (step === 6) {
         await updateV2Preferences(session, { audioCallsEnabled: audioEnabled, videoCallsEnabled: videoEnabled });

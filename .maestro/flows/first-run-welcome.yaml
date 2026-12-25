@@ -1,0 +1,7 @@
+appId: com.uokay.app
+---
+# Foreground the fresh signed-out QA app before this check; no launchApp or OS permission changes.
+- assertVisible:
+    id: welcome-screen
+- assertNotVisible:
+    id: permission-primer-screen

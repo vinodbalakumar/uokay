@@ -7,8 +7,7 @@ const homeBanner = readFileSync(new URL("../src/HomeSpinBanner.tsx", import.meta
 const settings = readFileSync(new URL("../src/ProfileSettingsScreens.tsx", import.meta.url), "utf8");
 const spin = readFileSync(new URL("../src/SpinWinScreen.tsx", import.meta.url), "utf8");
 const flow = readFileSync(new URL("../../../.maestro/flows/signed-in-home-profile-spin.yaml", import.meta.url), "utf8");
-const primerFlow = readFileSync(new URL("../../../.maestro/flows/first-run-permission-primer.yaml", import.meta.url), "utf8");
-const primer = readFileSync(new URL("../src/PermissionPrimer.tsx", import.meta.url), "utf8");
+const primerFlow = readFileSync(new URL("../../../.maestro/flows/first-run-welcome.yaml", import.meta.url), "utf8");
 
 test("native signed-in UI flow selectors are exposed by the actual screens", () => {
   for (const selector of ["home-screen", "home-profile-navigation", "home-spin-navigation", "profile-screen", "profile-location-settings", "profile-back-navigation"]) {
@@ -30,19 +29,12 @@ test("signed-in flow preserves app state and contains no login, OTP, or destruct
   assert.doesNotMatch(flow, /clearState:\s*true|clearKeychain:\s*true|OTP|password|phone number|reset/i);
 });
 
-test("first-run flow offers independent permission choices and a non-blocking skip", () => {
-  for (const selector of ["permission-primer-screen", "permission-primer-continue", "permission-primer-skip"]) {
-    assert.ok(primer.includes(`testID="${selector}"`), `Permission primer must expose ${selector}`);
-  }
-  assert.ok(primer.includes("testID={`permission-primer-${choice}`}"), "Permission primer must expose one stable selector per permission kind");
-  assert.doesNotMatch(primerFlow, /^\s*-\s*launchApp:/m);
-  assert.match(primerFlow, /id: permission-primer-skip/);
-  assert.match(primerFlow, /id: permission-primer-location/);
-  assert.match(primerFlow, /id: permission-primer-microphone/);
-  assert.match(primerFlow, /id: permission-primer-camera/);
+test("first-run flow reaches Welcome directly without permission choices or permission grants", () => {
+  assert.doesNotMatch(app, /PermissionPrimer|permission-primer/);
+  assert.match(primerFlow, /id: welcome-screen/);
   assert.match(primerFlow, /assertNotVisible:[\s\S]*id: permission-primer-screen/);
+  assert.doesNotMatch(primerFlow, /tapOn|launchApp:|setPermissions:/);
 });
-
 
 test("local Maestro flows never implicitly grant permissions through launchApp", () => {
   const dir = new URL("../../../.maestro/flows/", import.meta.url);

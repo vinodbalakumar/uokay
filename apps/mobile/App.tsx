@@ -14,10 +14,11 @@ import { StatusBar } from "expo-status-bar";
 import * as SplashScreen from "expo-splash-screen";
 import * as SecureStore from "expo-secure-store";
 import * as ImagePicker from "expo-image-picker";
+import * as Notifications from "expo-notifications";
 import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AccessibilityInfo, ActivityIndicator, Alert, Animated, AppState, BackHandler, FlatList, Image, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Vibration, View, useWindowDimensions } from "react-native";
-import { requestRecordingPermissionsAsync, setAudioModeAsync, useAudioPlayer } from "expo-audio";
+import { getRecordingPermissionsAsync, requestRecordingPermissionsAsync, setAudioModeAsync, useAudioPlayer } from "expo-audio";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { getDeviceRegionCode } from "./src/CountryCodePicker";
 import { LegalDocumentSheet, type LegalDocument } from "./src/LegalDocumentSheet";
@@ -39,8 +40,6 @@ import { BlockedAccounts } from "./src/BlockedAccounts";
 import { AboutUOkay } from "./src/AboutUOkay";
 import { SplashScreenView } from "./src/SplashScreenView";
 import { WelcomeScreen } from "./src/WelcomeScreen";
-import { PermissionPrimer } from "./src/PermissionPrimer";
-import { completePermissionPrimer, permissionPrimerWasCompleted } from "./src/permission-primer-state";
 import { LoginScreen } from "./src/LoginScreen";
 import { OnboardingFlow } from "./src/OnboardingFlow";
 import { ProfileAvatar } from "./src/ProfileAvatar";
@@ -86,11 +85,12 @@ import { needsProfileOnboarding } from "./src/onboarding";
 import { scheduleSplashCompletion } from "./src/splash-layout";
 import { parseMobileNumber } from "./src/phone-input";
 import { sessionSwitchPrompt } from "./src/session-switch-copy";
+import { shouldRequestContextualPermission } from "./src/contextual-permission";
 import { refreshForegroundApproximateLocation } from "./src/device-location";
 
 void SplashScreen.preventAutoHideAsync().catch(() => undefined);
 
-type Screen = "permission-primer" | "welcome" | "about" | "auth" | "verify" | "onboarding" | "home" | "discover" | "creator-connect" | "spotlight" | "friends" | "rooms" | "flirt-rooms" | "room-category" | "room" | "games" | "history" | "spin" | "spin-history" | "spin-rules" | "profile" | "edit-profile" | "photo" | "gender-settings" | "discovery-settings" | "language-settings" | "location-settings" | "interest-settings" | "call-settings" | "avatar-selection" | "wallet" | "host" | "privacy" | "person" | "call" | "chat" | "report" | "settings" | "notifications" | "blocked" | "release-notes";
+type Screen = "welcome" | "about" | "auth" | "verify" | "onboarding" | "home" | "discover" | "creator-connect" | "spotlight" | "friends" | "rooms" | "flirt-rooms" | "room-category" | "room" | "games" | "history" | "spin" | "spin-history" | "spin-rules" | "profile" | "edit-profile" | "photo" | "gender-settings" | "discovery-settings" | "language-settings" | "location-settings" | "interest-settings" | "call-settings" | "avatar-selection" | "wallet" | "host" | "privacy" | "person" | "call" | "chat" | "report" | "settings" | "notifications" | "blocked" | "release-notes";
 type Tab = Extract<Screen, "home" | "discover" | "friends" | "rooms" | "history">;
 type PendingAuth = { countryCode: string; phoneNumber: string };
 const API_BOOTSTRAP_TIMEOUT_MS = 3_500;
@@ -306,7 +306,6 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
   }, []);
   const maxWidth = wide ? 760 : 600;
   const [screen, setScreen] = useState<Screen>("welcome");
-  const [permissionPrimerReturnScreen, setPermissionPrimerReturnScreen] = useState<Screen>("welcome");
   const [sessionsInitialTab, setSessionsInitialTab] = useState<"recents" | "favourites">("recents");
   const [profileReturnScreen, setProfileReturnScreen] = useState<Screen>("home");
   const [walletReturnScreen, setWalletReturnScreen] = useState<Screen>("home");
@@ -543,6 +542,29 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
     });
     return () => subscription.remove();
   }, [session, reconcileCurrentCall]);
+  const applyApproximateLocationResult = useCallback((target: AuthSession, profile: AuthenticatedUserProfile) => {
+    setSession(current => {
+      if (!current || current.user.id !== target.user.id || !current.user.autoLocationEnabled) return current;
+      const previous = current.user;
+      // Do not apply a late result over a newer edit, privacy toggle or account switch.
+      if (previous.manualLocationName !== target.user.manualLocationName || previous.showLocation !== target.user.showLocation) return current;
+      if (previous.locationUpdatedAt && (!profile.locationUpdatedAt || Date.parse(previous.locationUpdatedAt) > Date.parse(profile.locationUpdatedAt))) return current;
+      if (profile.locationDetectedAt === previous.locationDetectedAt && profile.locationName === previous.locationName) return current;
+      return { ...current, user: {
+        ...previous,
+        locationName: profile.locationName,
+        locationCity: profile.locationCity,
+        locationState: profile.locationState,
+        locationCountry: profile.locationCountry,
+        locationCountryCode: profile.locationCountryCode,
+        locationSource: profile.locationSource,
+        locationIsApproximate: profile.locationIsApproximate,
+        locationDetectedAt: profile.locationDetectedAt,
+        locationUpdatedAt: profile.locationUpdatedAt,
+      } };
+    });
+  }, []);
+
   useEffect(() => {
     const run = () => {
       const target = sessionRef.current;
@@ -556,32 +578,13 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
       if (last?.accountId === target.user.id && Date.now() - last.attemptedAt < 5 * 60 * 1000) return;
       locationAttemptRef.current = { accountId: target.user.id, attemptedAt: Date.now() };
       void refreshForegroundApproximateLocation(target, target.user).then(profile => {
-        setSession(current => {
-          if (!current || current.user.id !== target.user.id || !current.user.autoLocationEnabled) return current;
-          const previous = current.user;
-          // Do not apply a late result over a newer edit, privacy toggle or account switch.
-          if (previous.manualLocationName !== target.user.manualLocationName || previous.showLocation !== target.user.showLocation) return current;
-          if (previous.locationUpdatedAt && (!profile.locationUpdatedAt || Date.parse(previous.locationUpdatedAt) > Date.parse(profile.locationUpdatedAt))) return current;
-          if (profile.locationDetectedAt === previous.locationDetectedAt && profile.locationName === previous.locationName) return current;
-          return { ...current, user: {
-            ...previous,
-            locationName: profile.locationName,
-            locationCity: profile.locationCity,
-            locationState: profile.locationState,
-            locationCountry: profile.locationCountry,
-            locationCountryCode: profile.locationCountryCode,
-            locationSource: profile.locationSource,
-            locationIsApproximate: profile.locationIsApproximate,
-            locationDetectedAt: profile.locationDetectedAt,
-            locationUpdatedAt: profile.locationUpdatedAt,
-          } };
-        });
+        applyApproximateLocationResult(target, profile);
       }).catch(() => undefined);
     };
     run();
     const subscription = AppState.addEventListener("change", state => { if (state === "active") run(); });
     return () => subscription.remove();
-  }, [session?.user.id, session?.user.autoLocationEnabled, session?.user.onboardingCompleted]);
+  }, [session?.user.id, session?.user.autoLocationEnabled, session?.user.onboardingCompleted, applyApproximateLocationResult]);
   const isIncomingRinging = appIsForeground && callDirection === "INCOMING" && call?.status === "RINGING";
   useEffect(() => {
     let wasBackgrounded = AppState.currentState !== "active";
@@ -741,11 +744,6 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
     return status ? (status.onboardingCompleted ? "home" as const : "onboarding" as const) : (needsProfileOnboarding(saved.user) ? "onboarding" as const : "home" as const);
   }, [reconcileCurrentCall]);
 
-  const finishPermissionPrimer = useCallback(async () => {
-    try { await completePermissionPrimer(SecureStore); } catch { /* Permission choices never block app access. */ }
-    setScreen(permissionPrimerReturnScreen);
-  }, [permissionPrimerReturnScreen]);
-
   const onSplashVisible = useCallback((timestamp: number) => {
     if (splashShownRef.current) return;
     splashShownRef.current = true;
@@ -769,16 +767,14 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
       Promise.all([
         loadLanguagePreferences().catch(() => DEFAULT_LANGUAGE_PREFERENCES),
         restoreSession(sessionCheck.signal),
-        permissionPrimerWasCompleted(SecureStore),
       ]),
       boundedStartup,
-    ]).then(async ([preferences, savedSession, primerCompleted]) => {
+    ]).then(async ([preferences, savedSession]) => {
       if (!mounted) return;
       setLanguagePreferences(preferences);
       const destination = await applySavedSession(savedSession);
       if (!mounted) return;
-      setPermissionPrimerReturnScreen(destination);
-      setScreen(primerCompleted ? destination : "permission-primer");
+      setScreen(destination);
       const sessionNotice = await consumeSessionReplacedNotice();
       if (sessionNotice) Alert.alert("Signed out", sessionNotice);
       setStartupError(null);
@@ -814,9 +810,7 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
     try {
       const saved = await Promise.race([restoreSession(sessionCheck.signal), timedOut]);
       const destination = await applySavedSession(saved);
-      setPermissionPrimerReturnScreen(destination);
-      if (await permissionPrimerWasCompleted(SecureStore)) setScreen(destination);
-      else setScreen("permission-primer");
+      setScreen(destination);
       setStartupError(null);
     } catch {
       setStartupError("We still can’t check your sign-in. Check your connection and try again.");
@@ -1349,13 +1343,29 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
     if (callPermissionCheckRef.current) return false;
     callPermissionCheckRef.current = true;
     try {
-      const microphone = await requestRecordingPermissionsAsync();
+      if (AppState.currentState !== "active") return false;
+      const currentMicrophone = await getRecordingPermissionsAsync();
+      const microphone = shouldRequestContextualPermission(currentMicrophone, true, AppState.currentState === "active")
+        ? await requestRecordingPermissionsAsync() : currentMicrophone;
       if (!microphone.granted) { notify("Allow microphone access in device settings before starting a call.", true); return false; }
       if (mode === "VIDEO") {
-        const camera = await ImagePicker.requestCameraPermissionsAsync();
+        if (AppState.currentState !== "active") return false;
+        const currentCamera = await ImagePicker.getCameraPermissionsAsync();
+        const camera = shouldRequestContextualPermission(currentCamera, true, AppState.currentState === "active")
+          ? await ImagePicker.requestCameraPermissionsAsync() : currentCamera;
         if (!camera.granted) { notify("Allow camera access in device settings before starting a video call.", true); return false; }
       }
-      return true;
+      // Android's ongoing-call notification is optional; denial does not block the call.
+      // Ask only from this intended call action, never during recovery/startup.
+      if (Platform.OS === "android" && Number(Platform.Version) >= 33 && AppState.currentState === "active") {
+        try {
+          const currentNotification = await Notifications.getPermissionsAsync();
+          if (shouldRequestContextualPermission(currentNotification, true, AppState.currentState === "active")) {
+            await Notifications.requestPermissionsAsync();
+          }
+        } catch { /* Call can continue in foreground without background audio. */ }
+      }
+      return AppState.currentState === "active";
     } catch {
       notify("We couldn't check call permissions. Please try again.", true);
       return false;
@@ -1664,7 +1674,6 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
   const welcome = <WelcomeScreen onGetStarted={() => { resetAuthForm(); setScreen("auth"); }} onAbout={() => setScreen("about")} onLegal={setLegalDocument} startupError={startupError} retryingStartup={retryingStartup} onRetryStartup={() => { void retryStartup(); }} />;
 
   const about = <AboutUOkay onBack={goBackFromAbout} />;
-  const permissionPrimer = <PermissionPrimer onDone={() => { void finishPermissionPrimer(); }} />;
 
   const auth = <LoginScreen
     regionCode={regionCode}
@@ -1700,6 +1709,13 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
       setFullName(user.fullName ?? ""); setName(user.nickname); setAvatarUrl(user.avatarUrl); setBio(user.bio ?? "");
       setScreen("home");
       notify("Your profile is ready. Welcome to UOkay!");
+      // Explicitly completing opted-in onboarding may request location after navigation.
+      // Do not await permission or location; neither can delay Home.
+      if (user.autoLocationEnabled) {
+        const target = { ...session, user };
+        void refreshForegroundApproximateLocation(target, user, true)
+          .then(profile => applyApproximateLocationResult(target, profile)).catch(() => undefined);
+      }
     }}
   /> : welcome;
 
@@ -2321,7 +2337,7 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
 
   const blockedAccountsPage = <ScrollView contentContainerStyle={[s.page, centered]}><Pressable accessibilityRole="button" accessibilityLabel="Back to Settings" onPress={() => setScreen("settings")} style={s.back}><Ionicons name="chevron-back" size={24} color={colors.textPrimary} /></Pressable><Text style={s.eyebrow}>PRIVACY & SAFETY</Text><Text style={s.title}>Blocked accounts</Text>{message ? <Notice text={message} error={error} /> : null}<BlockedAccounts accounts={blockedAccounts} loading={blockedAccountsLoading} error={blockedAccountsError} unblockingId={blockedAccountsUpdatingId} onRefresh={() => void refreshBlockedAccounts()} onUnblock={(account) => void unblockAccount(account)} /></ScrollView>;
 
-  const page = ({ "permission-primer": permissionPrimer, welcome, about, auth, verify, onboarding, home, discover, "creator-connect": session ? <CelebrityConnectScreen session={session} onBack={() => setScreen("home")} onJoinRoom={(roomId, mediaMode) => void openCreatorRoom(roomId, mediaMode)} onCall={(creator: CreatorDiscoveryProfile, mode) => void callProfile(creator, mode)} /> : welcome, spotlight: session ? <CreatorSpotlightScreen session={session} onBack={() => setScreen("home")} onRequestIntro={(creator, mode) => callProfile(creator, mode)} onReport={startReport} onBlock={block} /> : welcome, friends: friendsPage, rooms: roomsPage, "flirt-rooms": flirtRoomsPage, "room-category": roomCategoryPage, room: roomPage, games: <ConversationGames onBack={() => setScreen("home")} />, chat: chatScreen, history: historyPage, spin: spinPage, "spin-history": spinHistoryPage, "spin-rules": spinRulesPage, profile, "edit-profile": profileEdit, photo: profilePhoto, "gender-settings": profileSettingsPage, "discovery-settings": profileSettingsPage, "language-settings": profileSettingsPage, "location-settings": profileSettingsPage, "interest-settings": profileSettingsPage, "call-settings": profileSettingsPage, "avatar-selection": avatarSelectionPage, wallet: walletPage, host: hostPage, privacy: privacyPage, person: personPage, call: callPage, report: reportPage, settings, "release-notes": <ReleaseNotesScreen onBack={() => setScreen("settings")} />, notifications: notificationsPage, blocked: blockedAccountsPage } as const)[screen];
+  const page = ({ welcome, about, auth, verify, onboarding, home, discover, "creator-connect": session ? <CelebrityConnectScreen session={session} onBack={() => setScreen("home")} onJoinRoom={(roomId, mediaMode) => void openCreatorRoom(roomId, mediaMode)} onCall={(creator: CreatorDiscoveryProfile, mode) => void callProfile(creator, mode)} /> : welcome, spotlight: session ? <CreatorSpotlightScreen session={session} onBack={() => setScreen("home")} onRequestIntro={(creator, mode) => callProfile(creator, mode)} onReport={startReport} onBlock={block} /> : welcome, friends: friendsPage, rooms: roomsPage, "flirt-rooms": flirtRoomsPage, "room-category": roomCategoryPage, room: roomPage, games: <ConversationGames onBack={() => setScreen("home")} />, chat: chatScreen, history: historyPage, spin: spinPage, "spin-history": spinHistoryPage, "spin-rules": spinRulesPage, profile, "edit-profile": profileEdit, photo: profilePhoto, "gender-settings": profileSettingsPage, "discovery-settings": profileSettingsPage, "language-settings": profileSettingsPage, "location-settings": profileSettingsPage, "interest-settings": profileSettingsPage, "call-settings": profileSettingsPage, "avatar-selection": avatarSelectionPage, wallet: walletPage, host: hostPage, privacy: privacyPage, person: personPage, call: callPage, report: reportPage, settings, "release-notes": <ReleaseNotesScreen onBack={() => setScreen("settings")} />, notifications: notificationsPage, blocked: blockedAccountsPage } as const)[screen];
   const activeTabKey: Tab = screen === "creator-connect" || screen === "profile" ? "friends" : screen as Tab;
   const showTabBar = tabs.some(tab => tab.key === screen) || screen === "creator-connect" || screen === "profile";
   const tabBar = session && showTabBar ? <View style={[s.tabs, wide && s.rail]}>{wide ? <View style={{ paddingHorizontal: 12, paddingBottom: 22 }}><Brand /></View> : null}{tabs.map(tab => <Pressable key={tab.key} testID={`tab-${tab.key}`} accessibilityRole="tab" accessibilityState={{ selected: activeTabKey === tab.key }} onPress={() => { setScreen(tab.key); setMessage(""); }} style={[s.tab, wide && s.tabWide, activeTabKey === tab.key && s.tabActive]}><Ionicons name={tab.icon} size={21} color={activeTabKey === tab.key ? colors.primaryButton : colors.textMuted} /><Text style={[s.tabLabel, activeTabKey === tab.key && s.tabLabelActive]}>{tab.label}</Text></Pressable>)}</View> : null;
