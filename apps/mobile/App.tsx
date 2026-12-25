@@ -1473,7 +1473,8 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
       const accepted = await acceptCall(session, call.id);
       if (sessionRef.current?.user.id !== session.user.id || callRef.current?.id !== requestedCallId || terminalCallKeysRef.current.has(callKey(session.user.id, requestedCallId))) return;
       callRef.current = accepted; setCall(accepted); setScreen("call");
-      notify("Call accepted. Connecting your audio session…");
+      if (accepted.status !== "ACTIVE" || accepted.provider !== "LIVEKIT_LOCAL") notify("Calls are unavailable right now. Please try again later.", true);
+      else notify("Call accepted. Connecting your audio session.");
     } catch (e) { notify(errorText(e), true); }
     finally { setBusy(false); }
   };
@@ -2166,6 +2167,7 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
     onBlock={() => { if (displayPerson) block(displayPerson); }}
   />;
 
+  const unavailableLegacyCall = Boolean(call && call.provider !== "LIVEKIT_LOCAL" && ["QUEUED","RINGING","ACTIVE"].includes(call.status));
   const incomingRinging = Boolean(call && callDirection === "INCOMING" && call.status === "RINGING");
   const isCallEngaged = Boolean(call && ["QUEUED", "RINGING", "ACTIVE"].includes(call.status));
   const mediaFooter = call?.status === "ACTIVE" && call.provider === "LIVEKIT_LOCAL" && localMediaStoppedCallId !== call.id && activeMediaControls?.callId === call.id ? activeMediaControls.controls : null;
@@ -2185,7 +2187,7 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
             onPress={() => !isCallEngaged || call.status === "ACTIVE" ? setScreen("home") : void stopCall()}
             style={callStyles.backButton}
           ><Ionicons name={call.status === "ACTIVE" ? "chevron-back" : "close"} size={21} color={colors.textPrimary} /></Pressable>
-          <Text style={callStyles.headerTitle}>{!isCallEngaged ? "Call closed" : call.status === "ACTIVE" ? "Call accepted" : incomingRinging ? "Incoming call" : "Calling"}</Text>
+          <Text style={callStyles.headerTitle}>{unavailableLegacyCall ? "Call unavailable" : !isCallEngaged ? "Call closed" : call.status === "ACTIVE" ? "Call accepted" : incomingRinging ? "Incoming call" : "Calling"}</Text>
           {call.status === "ACTIVE" && call.provider === "LIVEKIT_LOCAL" && call.participant ? <View accessibilityLabel="Private call" style={callStyles.secureTag}><Ionicons name="lock-closed" size={13} color={colors.success} /><Text style={callStyles.secureTagText}>Private call</Text></View> : <View style={{ width: 48 }} />}
         </View>
         {!activeVideoSurface && isCallEngaged ? <View style={callStyles.stageBadge}>
@@ -2193,7 +2195,7 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
           <Ionicons name={call.mode === "AUDIO" ? "call" : "videocam"} size={14} color={call.mode === "VIDEO" ? colors.secondary : colors.primaryButton} />
           <Text style={callStyles.stageBadgeText}>{call.mode === "AUDIO" ? "AUDIO CALL" : "VIDEO CALL"}</Text>
           <Text style={callStyles.stageDivider}>·</Text>
-          <Text style={callStyles.stageBadgeText}>{call.status === "ACTIVE" ? "ACCEPTED" : incomingRinging ? "INCOMING" : "OUTGOING"}</Text>
+          <Text style={callStyles.stageBadgeText}>{unavailableLegacyCall ? "UNAVAILABLE" : call.status === "ACTIVE" ? "ACCEPTED" : incomingRinging ? "INCOMING" : "OUTGOING"}</Text>
         </View> : null}
         {!activeVideoSurface ? <View style={callStyles.hero}>
           <CallStageHalos enabled={appIsForeground && (call.status === "QUEUED" || call.status === "RINGING")} />
@@ -2204,11 +2206,11 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
         </View> : null}
         <View style={callStyles.identity}>
           <Text numberOfLines={1} style={callStyles.name}>{incomingRinging ? `${call.participant?.nickname ?? "A UOkay member"} is calling` : call.participant?.nickname ?? "Finding someone to talk to"}</Text>
-          <Text style={callStyles.statusTitle}>{call.status === "MISSED" ? "Call missed" : call.status === "CANCELLED" ? "Call cancelled" : call.status === "DECLINED" ? "Call declined" : call.status === "FAILED" ? "Call unavailable" : call.status === "ENDED" ? "Call ended" : call.status === "QUEUED" ? "Connecting you." : call.status === "RINGING" ? incomingRinging ? "Ready when you are" : "Ringing." : "Call accepted"}</Text>
-          {call.status === "ACTIVE" && call.startedAt ? <CallElapsed startedAt={call.startedAt} /> : null}
-          {!activeVideoSurface && isCallEngaged ? <Text style={callStyles.statusCopy}>{incomingRinging ? "Accept to start your private conversation." : call.status === "QUEUED" ? "We’re finding someone available for a conversation." : call.status === "RINGING" ? `Waiting for ${call.participant?.nickname ?? "them"} to answer.` : "The other person accepted. Check the media status below before speaking."}</Text> : null}
+          <Text style={callStyles.statusTitle}>{unavailableLegacyCall ? "Call unavailable" : call.status === "MISSED" ? "Call missed" : call.status === "CANCELLED" ? "Call cancelled" : call.status === "DECLINED" ? "Call declined" : call.status === "FAILED" ? "Call unavailable" : call.status === "ENDED" ? "Call ended" : call.status === "QUEUED" ? "Connecting you." : call.status === "RINGING" ? incomingRinging ? "Ready when you are" : "Ringing." : "Call accepted"}</Text>
+          {!unavailableLegacyCall && call.status === "ACTIVE" && call.startedAt ? <CallElapsed startedAt={call.startedAt} /> : null}
+          {!unavailableLegacyCall && !activeVideoSurface && isCallEngaged ? <Text style={callStyles.statusCopy}>{incomingRinging ? "Accept to start your private conversation." : call.status === "QUEUED" ? "We’re finding someone available for a conversation." : call.status === "RINGING" ? `Waiting for ${call.participant?.nickname ?? "them"} to answer.` : "The other person accepted. Check the media status below before speaking."}</Text> : null}
         </View>
-        {call.status === "ACTIVE" && call.provider === "LIVEKIT_LOCAL" && session && localMediaStoppedCallId !== call.id ? <View style={[callStyles.media, activeVideoSurface && callStyles.videoMedia]}><LiveMediaCall session={session} callId={call.id} mode={call.mode} registerLocalStop={registerCallMediaStop} registerControls={registerActiveMediaControls} /></View> : call.status === "ACTIVE" && localMediaStoppedCallId !== call.id ? <Notice text="This call is using local signaling only. Start the local media service to enable audio and video." /> : null}
+        {call.status === "ACTIVE" && call.provider === "LIVEKIT_LOCAL" && session && localMediaStoppedCallId !== call.id ? <View style={[callStyles.media, activeVideoSurface && callStyles.videoMedia]}><LiveMediaCall session={session} callId={call.id} mode={call.mode} registerLocalStop={registerCallMediaStop} registerControls={registerActiveMediaControls} /></View> : call.status === "ACTIVE" && localMediaStoppedCallId !== call.id ? <Notice text="Calls are unavailable right now. Please try again later." /> : null}
         {call.status === "ACTIVE" && session ? <CallRecordingStatusNotice session={session} callId={call.id} /> : null}
         {call.status === "ACTIVE" ? <View style={callStyles.actions}><Button label="Report this person" icon="flag-outline" variant="outline" onPress={() => startReport(call.participant)} /></View> : null}
         <Text style={callStyles.footerNote}>You can leave the call at any time.</Text>
@@ -2216,9 +2218,9 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
       </ScrollView>
       {call ? <View testID="call-action-footer" style={callStyles.actionFooter}>
         <View style={callStyles.footerActions}>
-          {call.status === "ACTIVE" && session && call.participant && call.participant.id !== session.user.id ? <CallGiftTray key={session.user.id + ":" + call.id} session={session} callId={call.id} peerId={call.participant.id} balance={demoBalance} onBalanceChanged={() => void loadDemoBalance()} /> : null}
+          {!unavailableLegacyCall && call.status === "ACTIVE" && session && call.participant && call.participant.id !== session.user.id ? <CallGiftTray key={session.user.id + ":" + call.id} session={session} callId={call.id} peerId={call.participant.id} balance={demoBalance} onBalanceChanged={() => void loadDemoBalance()} /> : null}
           {incomingRinging ? <>
-            <Pressable testID="call-accept" accessibilityRole="button" accessibilityState={{ disabled: busy }} disabled={busy} onPress={() => void acceptIncomingCall()} style={[callStyles.primaryAction, call.mode === "VIDEO" && callStyles.primaryVideo, busy && s.disabled]}>
+            <Pressable testID="call-accept" accessibilityRole="button" accessibilityState={{ disabled: busy || unavailableLegacyCall }} disabled={busy || unavailableLegacyCall} onPress={() => void acceptIncomingCall()} style={[callStyles.primaryAction, call.mode === "VIDEO" && callStyles.primaryVideo, busy && s.disabled]}>
               <Ionicons name={call.mode === "VIDEO" ? "videocam" : "call"} size={19} color={colors.white} /><Text style={callStyles.primaryActionText}>{call.mode === "VIDEO" ? "Accept video" : "Accept audio"}</Text>
             </Pressable>
             <Pressable testID="call-decline" accessibilityRole="button" accessibilityState={{ disabled: busy }} disabled={busy} onPress={() => void stopCall()} style={[callStyles.secondaryAction, busy && s.disabled]}>

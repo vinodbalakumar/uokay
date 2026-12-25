@@ -15,6 +15,12 @@ export function defaultCallProvider(config: RoutingConfiguration): "LOCAL_SIMULA
   return !config.qaPairOnly && config.liveKitConfigured && config.explicitRooms ? "LIVEKIT_LOCAL" : "LOCAL_SIMULATION";
 }
 
+/** Signaling-only calls are permitted solely inside an isolated test process.
+ * Never allow a development or production request to create a pretend media call. */
+export function usableCallProvider(provider: string, isolatedTest: boolean): boolean {
+  return provider === "LIVEKIT_LOCAL" || (isolatedTest && provider === "LOCAL_SIMULATION");
+}
+
 export function callRoutingStatus(config: RoutingConfiguration) {
   const liveKitReady = defaultCallProvider(config) === "LIVEKIT_LOCAL";
   return {

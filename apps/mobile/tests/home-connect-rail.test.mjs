@@ -12,7 +12,7 @@ test("the first Home Connect card starts at the section edge and keeps 12pt betw
   assert.match(rail[0], /ItemSeparatorComponent=\{\(\) => <View style=\{\{ width: 12 \}\} \/>/);
   assert.doesNotMatch(rail[0], /ListHeaderComponent|contentInset=|paddingLeft|paddingStart/);
   assert.match(app, /const homeCarouselStyles = StyleSheet\.create\(\{\s*list: [^\n]+\s*content: \{ alignItems: "center", paddingBottom: 4 \}/);
-  assert.match(rail[0], /setScreen\("person"\)/);
+  assert.match(rail[0], /openPerson\(profile,"home"\)/);
 });
 test("UConnect View Profile has an accessible high-contrast 44pt action without changing navigation", () => {
   const theme = readFileSync(new URL("../src/theme.ts", import.meta.url), "utf8");

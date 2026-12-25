@@ -3,7 +3,7 @@ import { ConflictException, ForbiddenException, Injectable, NotFoundException, S
 import type { CallFeedback, CallFeedbackTag as ContractCallFeedbackTag, CallHistoryItem, CallMediaStatus, CallSession, CallWaitingLease, MatchPreferences, SubmitCallFeedbackRequest } from "@uokay/contracts";
 import { CallMode, CallStatus, Prisma } from "@prisma/client";
 import { AccessToken, RoomServiceClient, TrackSource, WebhookReceiver, type WebhookEvent } from "livekit-server-sdk";
-import { defaultCallProvider } from "./call-routing-policy.js";
+import { defaultCallProvider, usableCallProvider } from "./call-routing-policy.js";
 import { closeLiveKitCallRooms, liveKitCallMediaConfigured, terminateCallsAndCollectMedia, type CallMediaRoom } from "./call-media-rtc.js";
 import { applyProviderPresenceEvent, classifyCallMediaWebhook, summarizeCallMediaStatus, type ProviderPresenceState } from "./call-media-webhook.js";
 import { configuration } from "./config.js";
@@ -103,11 +103,13 @@ export class CallsService {
     if (await hasEngagedCall(tx, participantId)) throw new ConflictException({ code: "PARTICIPANT_UNAVAILABLE", message: "This person is already in a call." });
     const blocked = await tx.userBlock.findFirst({ where: { OR: [{ blockerId: userId, blockedId: participantId }, { blockerId: participantId, blockedId: userId }] }, select: { id: true } });
     if (blocked) throw new ForbiddenException({ code: "PARTICIPANT_UNAVAILABLE", message: "This person is unavailable." });
-    const call = await tx.callSession.create({ data: { initiatorId: userId, receiverId: participantId, mode: mode as CallMode, status: CallStatus.RINGING, provider: await rtcProviderForDirectPair(tx, userId, participantId, now) }, include: { receiver: true } });
+    const provider = requireUsableCallProvider(await rtcProviderForDirectPair(tx, userId, participantId, now));
+    const call = await tx.callSession.create({ data: { initiatorId: userId, receiverId: participantId, mode: mode as CallMode, status: CallStatus.RINGING, provider }, include: { receiver: true } });
     return this.toWire(call, call.receiver);
   }
 
   async startMatch(userId: string, preferences: MatchPreferences): Promise<CallSession> {
+    requireUsableCallProvider(rtcProvider());
     // Finish global stale-call writes before acquiring participant rows. Mixing
     // those locks in the opposite order from direct calls can deadlock.
     const endedRooms = await this.prisma.$transaction(tx => expireStaleCallSessions(tx, new Date()));
@@ -177,7 +179,7 @@ export class CallsService {
               receiverId: null,
               mode: preferences.mode as CallMode,
               status: CallStatus.QUEUED,
-              provider: rtcProvider(),
+              provider: requireUsableCallProvider(rtcProvider()),
             },
             include: { receiver: true },
           });
@@ -214,7 +216,7 @@ export class CallsService {
             ...(eligibleCandidate.waitingCallLeaseId && eligibleCandidate.waitingCallMode === preferences.mode && eligibleCandidate.waitingCallExpiresAt && eligibleCandidate.waitingCallExpiresAt > eligibleAt ? { receiverWaitingLeaseId: eligibleCandidate.waitingCallLeaseId } : {}),
             mode: preferences.mode as CallMode,
             status: CallStatus.RINGING,
-            provider: rtcProvider(),
+            provider: requireUsableCallProvider(rtcProvider()),
           },
           include: { receiver: true },
         });
@@ -307,6 +309,7 @@ export class CallsService {
       });
       if (blocked) continue;
 
+      if (!usableCallProvider(currentQueued.provider, configuration.nodeEnv === "test") || currentQueued.provider !== rtcProvider()) continue;
       const changed = await tx.callSession.updateMany({
         where: { id: queued.id, status: CallStatus.QUEUED, receiverId: null },
         data: { receiverId: userId, status: CallStatus.RINGING },
@@ -585,10 +588,12 @@ export class CallsService {
       if (await hasEngagedCallExcept(tx, userId, callId) || await hasEngagedCallExcept(tx, call.initiatorId, callId)) {
         throw new ConflictException({ code: "CALL_ALREADY_ENGAGED", message: "A participant already has another call. End that call before accepting another." });
       }
+      const readyProvider = await rtcProviderForDirectPair(tx, call.initiatorId, userId, now);
+      const allowMedia = call.provider === readyProvider && usableCallProvider(call.provider, configuration.nodeEnv === "test");
+      // End an unavailable legacy ring without marking it connected or changing its immutable provider.
       const changed = await tx.callSession.updateMany({
         where: { id: callId, receiverId: userId, status: "RINGING" },
-        data: { status: "ACTIVE", startedAt: now, lastActivityAt: now,
-          ...(configuration.livekitQaPairEnabled && call.provider === "LIVEKIT_LOCAL" && !await qaRtcPairAllowed(tx, call.initiatorId, call.receiverId, now) ? { provider: "LOCAL_SIMULATION" } : {}) },
+        data: allowMedia ? { status: "ACTIVE", startedAt: now, lastActivityAt: now } : { status: "FAILED", endedAt: now },
       });
       if (changed.count !== 1) {
         throw new ForbiddenException({ code: "CALL_NOT_ACCEPTABLE", message: "This call can no longer be accepted." });
@@ -787,6 +792,13 @@ export class CallsService {
 async function rtcProviderForDirectPair(tx: Prisma.TransactionClient, initiator: string, receiver: string, now: Date): Promise<string> {
   if (configuration.livekitQaPairEnabled) return await qaRtcPairAllowed(tx, initiator, receiver, now) ? "LIVEKIT_LOCAL" : "LOCAL_SIMULATION";
   return rtcProvider();
+}
+
+function requireUsableCallProvider(provider: string): string {
+  if (!usableCallProvider(provider, configuration.nodeEnv === "test")) {
+    throw new ServiceUnavailableException({ code: "CALL_MEDIA_UNAVAILABLE", message: "Calls are unavailable right now. Please try again later." });
+  }
+  return provider;
 }
 
 function rtcProvider(): string {

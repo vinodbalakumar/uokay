@@ -1,5 +1,6 @@
 import { describe, expect, it, jest } from "@jest/globals";
 import { BadRequestException, ConflictException, HttpException } from "@nestjs/common";
+import { configuration } from "./config.js";
 import { AdminPasswordService } from "./admin-password.service.js";
 import { hashPassword, verifyPassword } from "./security.js";
 import type { PrismaService } from "./prisma.service.js";
@@ -85,5 +86,35 @@ describe("administrator self-service password change", () => {
   it("uses the existing password verifier for the newly stored password hash", async () => {
     const stored = await hashPassword("synthetic-password-for-verifier");
     await expect(verifyPassword("synthetic-password-for-verifier", stored.hash, stored.salt)).resolves.toBe(true);
+  });
+});
+
+describe("Owner-gated administrator creation",()=>{
+  const body={email:"team@example.test",displayName:"Synthetic Support",role:"SUPPORT" as const,currentPassword:"owner-current-passphrase-test",newPassword:"new-admin-passphrase-test",confirmPassword:"new-admin-passphrase-test"};
+  it("fails closed if no designated owner is configured",async()=>{
+    const old=configuration.adminEmail;
+    try{
+      configuration.adminEmail=undefined;
+      const tx=jest.fn();
+      const svc=new AdminPasswordService({$transaction:tx} as unknown as PrismaService);
+      await expect(svc.createAdminAccount("actor",body)).rejects.toMatchObject({status:403});
+      expect(tx).not.toHaveBeenCalled();
+    }finally{configuration.adminEmail=old;}
+  });
+  it("requires matching active owner identity and hashes a distinct password with transactional audit",async()=>{
+    const old=configuration.adminEmail;
+    try{
+      configuration.adminEmail="owner@example.test";
+      const secret=await hashPassword(body.currentPassword);
+      const tx={adminAccount:{findFirst:jest.fn(async()=>({id:"owner"})),create:jest.fn(async(_args:unknown)=>({id:"new",email:body.email,displayName:body.displayName,role:body.role}))},adminAuditLog:{create:jest.fn(async(_args:unknown)=>undefined)}};
+      const findFirst=jest.fn(async(_args:unknown)=>({id:"owner",passwordHash:secret.hash,passwordSalt:secret.salt}));
+      const svc=new AdminPasswordService({adminAccount:{findFirst},$transaction:async(work:(t:typeof tx)=>Promise<unknown>)=>work(tx)} as unknown as PrismaService);
+      await expect(svc.createAdminAccount("owner",body)).resolves.toEqual({id:"new",email:body.email,displayName:body.displayName,role:body.role});
+      expect(findFirst).toHaveBeenCalledWith(expect.objectContaining({where:{id:"owner",email:configuration.adminEmail,role:"ADMIN",isActive:true}}));
+      const created=tx.adminAccount.create.mock.calls[0]?.[0] as {data:{passwordHash:string;passwordSalt:string}};
+      expect(await verifyPassword(body.newPassword,created.data.passwordHash,created.data.passwordSalt)).toBe(true);
+      expect(JSON.stringify(tx.adminAuditLog.create.mock.calls)).not.toContain(body.currentPassword);
+      expect(JSON.stringify(tx.adminAuditLog.create.mock.calls)).not.toContain(body.newPassword);
+    }finally{configuration.adminEmail=old;}
   });
 });

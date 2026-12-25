@@ -1,4 +1,5 @@
 import { jest } from "@jest/globals";
+import { configuration } from "./config.js";
 import { callModeAvailability, CallsService } from "./calls.service.js";
 import type { PrismaService } from "./prisma.service.js";
 
@@ -697,5 +698,22 @@ describe("No second call while engaged", () => {
     await expect(svc.startMatch(viewerId, { mode: "AUDIO", languages: [], interests: [] })).resolves.toMatchObject({ status: "QUEUED", participant: null });
     expect(locks.some(sql => sql.includes("FOR UPDATE SKIP LOCKED"))).toBe(true);
     expect(create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ receiverId: null, status: "QUEUED" }) }));
+  });
+});
+
+describe("Unavailable real calls",()=>{
+  it("rejects a real random request before any database mutation when media is off",async()=>{
+    const prev=configuration.nodeEnv;
+    const qa=configuration.livekitQaPairEnabled;
+    const explicit=configuration.livekitCallRoomsExplicitOnly;
+    try {
+      configuration.nodeEnv="development";
+      configuration.livekitQaPairEnabled=false;
+      configuration.livekitCallRoomsExplicitOnly=false;
+      const tx=jest.fn();
+      const service=new CallsService({$transaction:tx} as unknown as PrismaService);
+      await expect(service.startMatch(viewerId,{mode:"AUDIO",languages:[],interests:[]})).rejects.toMatchObject({response:{code:"CALL_MEDIA_UNAVAILABLE"}});
+      expect(tx).not.toHaveBeenCalled();
+    } finally {configuration.nodeEnv=prev;configuration.livekitQaPairEnabled=qa;configuration.livekitCallRoomsExplicitOnly=explicit;}
   });
 });

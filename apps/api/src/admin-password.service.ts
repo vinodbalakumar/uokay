@@ -67,17 +67,18 @@ export class AdminPasswordService {
   }
 
   async createAdminAccount(adminId: string, body: CreateAdminAccountDto) {
-    if (!(await this.canCreateAdminAccounts(adminId))) throw new ForbiddenException({code:"ADMIN_OWNER_REQUIRED",message:"Only the designated account owner can create administrators."});
+    const ownerEmail = configuration.adminEmail;
+    if (!ownerEmail || !(await this.canCreateAdminAccounts(adminId))) throw new ForbiddenException({code:"ADMIN_OWNER_REQUIRED",message:"Only the designated account owner can create administrators."});
     if (!["ADMIN","MODERATOR","SUPPORT"].includes(body.role) || body.newPassword.length<16 || body.newPassword.length>256 || body.newPassword!==body.confirmPassword || body.currentPassword===body.newPassword) throw new BadRequestException({code:"ADMIN_CREATE_POLICY",message:"Choose a valid role and matching distinct new password of 16-256 characters."});
     const email=body.email.trim().toLowerCase(), displayName=body.displayName.trim();
-    if (!displayName || email===configuration.adminEmail) throw new BadRequestException({code:"ADMIN_CREATE_POLICY",message:"Choose a new email and display name."});
+    if (!displayName || email===ownerEmail) throw new BadRequestException({code:"ADMIN_CREATE_POLICY",message:"Choose a new email and display name."});
     this.beginAttempt(adminId);
-    const actor=await this.prisma.adminAccount.findFirst({where:{id:adminId,email:configuration.adminEmail,role:"ADMIN",isActive:true},select:{passwordHash:true,passwordSalt:true}});
+    const actor=await this.prisma.adminAccount.findFirst({where:{id:adminId,email:ownerEmail,role:"ADMIN",isActive:true},select:{passwordHash:true,passwordSalt:true}});
     if (!actor || !(await verifyPassword(body.currentPassword,actor.passwordHash,actor.passwordSalt))) throw new BadRequestException({code:"ADMIN_CURRENT_PASSWORD_INVALID",message:"The current password was not accepted."});
     const credentials=await hashPassword(body.newPassword);
     try {
       const result=await this.prisma.$transaction(async tx=>{
-        const current=await tx.adminAccount.findFirst({where:{id:adminId,email:configuration.adminEmail,role:"ADMIN",isActive:true,passwordHash:actor.passwordHash,passwordSalt:actor.passwordSalt},select:{id:true}});
+        const current=await tx.adminAccount.findFirst({where:{id:adminId,email:ownerEmail,role:"ADMIN",isActive:true,passwordHash:actor.passwordHash,passwordSalt:actor.passwordSalt},select:{id:true}});
         if(!current) throw new ConflictException({code:"ADMIN_OWNER_CHANGED",message:"Owner credentials changed. Sign in again."});
         const created=await tx.adminAccount.create({data:{email,displayName,role:body.role,passwordHash:credentials.hash,passwordSalt:credentials.salt},select:{id:true,email:true,displayName:true,role:true}});
         await tx.adminAuditLog.create({data:{adminId,action:"ADMIN_ACCOUNT_CREATED",targetType:"AdminAccount",targetId:created.id,metadata:{role:created.role}}});

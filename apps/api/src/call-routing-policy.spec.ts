@@ -1,4 +1,4 @@
-import { callRoutingStatus, canManageCallRouting, defaultCallProvider, routingSelectionDecision } from "./call-routing-policy.js";
+import { callRoutingStatus, canManageCallRouting, defaultCallProvider, routingSelectionDecision, usableCallProvider } from "./call-routing-policy.js";
 
 const configured = { qaPairOnly: false, liveKitConfigured: true, explicitRooms: true };
 
@@ -23,5 +23,14 @@ describe("call routing capability", () => {
     }
     expect(routingSelectionDecision("LIVEKIT", configured)).toBe("UNCHANGED");
     expect(routingSelectionDecision("LIVEKIT", { ...configured, liveKitConfigured: false })).toBe("LIVEKIT_UNAVAILABLE");
+  });
+});
+
+describe("fail closed call transports", () => {
+  it("allows signaling-only states solely in isolated test process policy", () => {
+    expect(usableCallProvider("LOCAL_SIMULATION",false)).toBe(false);
+    expect(usableCallProvider("LOCAL_SIMULATION",true)).toBe(true);
+    expect(usableCallProvider("LIVEKIT_LOCAL",false)).toBe(true);
+    expect(usableCallProvider("P2P",true)).toBe(false);
   });
 });

@@ -416,6 +416,10 @@ const messages: readonly Message[] = [
   ["Heart", "दिल", "హృదయం"],
   ["Clap", "ताली", "చప్పట్లు"],
   ["No gifts available", "उपहार उपलब्ध नहीं", "బహుమతులు అందుబాటులో లేవు"],
+  ["Calls are unavailable right now. Please try again later.", "अभी कॉल उपलब्ध नहीं हैं। कृपया बाद में फिर कोशिश करें।", "ప్రస్తుతం కాల్స్ అందుబాటులో లేవు. దయచేసి తర్వాత మళ్లీ ప్రయత్నించండి."],
+  ["Call unavailable", "कॉल उपलब्ध नहीं", "కాల్ అందుబాటులో లేదు"],
+  ["UNAVAILABLE", "उपलब्ध नहीं", "అందుబాటులో లేదు"],
+  ["Call accepted. Connecting your audio session.", "कॉल स्वीकार हुई। ऑडियो जुड़ रहा है।", "కాల్ అంగీకరించారు. ఆడియో కనెక్ట్ అవుతోంది."],
 ];
 
 const catalog: Record<UiLanguage, ReadonlyMap<string, string>> = {

@@ -86,7 +86,7 @@ test("Home section directly follows Explore Rooms; navigation reuses favourites 
   assert.ok(explore<roomRail && roomRail<favourites && favourites<celebrity);
   assert.match(app,/onViewAll=\{openFavouritesFromPush\}/);
   assert.match(app,/setSessionsInitialTab\("favourites"\);\s*setScreen\("history"\)/);
-  assert.match(app,/onOpenProfile=\{profile => \{ if \(sessionRef.current\?\.user.id !== session.user.id\) return; openPerson\(profile,"home",true\)/);
+  assert.match(app,/onOpenProfile=\{profile => \{ if \(sessionRef.current\?\.user.id !== session.user.id\) return; openPerson\(profile,"home",profile.featuredCelebrity !== true\)/);
   assert.match(rail,/online=\{profile.presence === "AVAILABLE"\}/);
   assert.match(rail,/presenceLabel\(profile.presence\)/);
   assert.doesNotMatch(rail,/callProfile|onCall=|addFavourite\(|getContacts|Math.random/);

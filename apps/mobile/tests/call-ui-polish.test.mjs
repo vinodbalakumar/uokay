@@ -80,8 +80,17 @@ test("Connect keeps the original logo centered across narrow, large-font and tab
   assert.match(connect,/centeredHeader\.stacked \? accountControls : null/);
   assert.match(connect,/testID="connect-join-calls"[^\n]*setCallPreferencesOpen\(true\)/);
   assert.match(connect,/joinPlus:\{width:sizes\.touchTarget,height:sizes\.touchTarget/);
-  assert.match(connect,/joinPlusPill:\{width:32,height:32/);
+  assert.match(connect,/joinPlusPill:\{width:30,height:30/);
   assert.match(connect,/testID="connect-own-profile"/);
   assert.match(connect,/testID="connect-open-wallet"/);
   assert.match(connect,/testID="connect-customize"/);
+});
+
+test("Connect profile interests separate and wrap while compact call visuals keep full touch targets",()=>{
+  assert.match(connect,/interests: \{[^}]*flexWrap: "wrap"[^}]*columnGap: 7[^}]*rowGap: 5/);
+  assert.match(connect,/cardBody: \{[^}]*gap: 6/);
+  assert.match(connect,/callRow: \{[^}]*gap: 8[^}]*paddingTop: 3/);
+  assert.match(connect,/callButton: \{[^}]*minHeight: sizes.touchTarget/);
+  assert.match(connect,/callPill: \{[^}]*minHeight: 32/);
+  assert.match(connect,/matchPill: \{[^}]*minHeight:40/);
 });

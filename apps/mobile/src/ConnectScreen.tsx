@@ -110,7 +110,7 @@ const ProfileCard = memo(function ProfileCard({
       </View>
       {locationName ? <Pressable accessibilityRole="button" accessibilityLabel={`Open ${profile.nickname}'s profile`} onPress={onOpen} style={styles.metaLine}><Ionicons name="location-outline" size={15} color={colors.textMuted} /><Text numberOfLines={1} style={styles.meta}>{locationName}</Text></Pressable> : null}
       {profile.languages.length ? <View style={styles.metaLine}><Ionicons name="globe-outline" size={15} color={colors.textMuted} /><Text numberOfLines={1} style={styles.meta}>{profile.languages.join(" · ")}</Text></View> : null}
-      {profile.interests.length ? <View style={styles.interests}>{profile.interests.slice(0, 2).map(interest => <View key={interest} style={styles.interestChip}><Text numberOfLines={1} style={styles.interestText}>{interest}</Text></View>)}</View> : null}
+      {profile.interests.length ? <View style={styles.interests}>{profile.interests.slice(0, 2).map(interest => <View key={interest} style={styles.interestChip}><Text translateContent={false} numberOfLines={1} style={styles.interestText}>{interest}</Text></View>)}</View> : null}
       <View style={styles.callRow}>{callButton("AUDIO")}{callButton("VIDEO")}</View>
     </View>
   </View>;
@@ -197,7 +197,7 @@ export function ConnectScreen(props: ConnectScreenProps) {
       <View style={[styles.topbarSide, { width: centeredHeader.reservedSideWidth }]}>{centeredHeader.stacked ? null : accountControls}</View>
       <View testID="connect-centered-logo" pointerEvents="none" style={styles.centeredLogo}><UOkayLogo width={centeredHeader.logoWidth} height={40} /></View>
       <View style={[styles.topbarActions, { width: centeredHeader.reservedSideWidth }]}>
-        <Pressable testID="connect-join-calls" accessibilityRole="button" accessibilityLabel="Join a call waiting room" accessibilityState={{disabled:props.callBusy||props.matchingMode!==null}} disabled={props.callBusy||props.matchingMode!==null} onPress={()=>setCallPreferencesOpen(true)} style={styles.joinPlus}><View pointerEvents="none" style={styles.joinPlusPill}><Ionicons name="add" color={colors.white} size={20}/></View></Pressable>
+        <Pressable testID="connect-join-calls" accessibilityRole="button" accessibilityLabel="Join a call waiting room" accessibilityState={{disabled:props.callBusy||props.matchingMode!==null}} disabled={props.callBusy||props.matchingMode!==null} onPress={()=>setCallPreferencesOpen(true)} style={styles.joinPlus}><View pointerEvents="none" style={styles.joinPlusPill}><Ionicons name="add" color={colors.primaryButton} size={18}/></View></Pressable>
       </View>
     </View>
     {centeredHeader.stacked ? accountControls : null}
@@ -300,7 +300,7 @@ const styles = StyleSheet.create({
   centeredLogo: { flex: 1, minWidth: 0, alignItems: "center", justifyContent: "center" },
   topbarActions: { flexShrink: 0, flexDirection:"row", alignItems:"center", justifyContent:"flex-end" },
   joinPlus:{width:sizes.touchTarget,height:sizes.touchTarget,justifyContent:"center",alignItems:"center"},
-  joinPlusPill:{width:32,height:32,justifyContent:"center",alignItems:"center",borderRadius:16,backgroundColor:colors.primaryButton},
+  joinPlusPill:{width:30,height:30,justifyContent:"center",alignItems:"center",borderRadius:15,backgroundColor:colors.pinkSurface,borderWidth:1,borderColor:colors.pinkBorder},
   topbarAccount: { flexDirection:"row",alignItems:"center",gap:8,flexShrink:0 },
   stackedAccount: { width: "100%", flexWrap: "wrap" },
   ownAvatar: { minWidth:46,minHeight:46,alignItems:"center",justifyContent:"center" },
@@ -332,7 +332,7 @@ const styles = StyleSheet.create({
   card: { flex: 1, minWidth: 0, overflow: "hidden", flexDirection: "row", alignItems: "stretch", borderRadius: radius.card, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white, ...shadows.card },
   photoFrame: { flexShrink: 0, overflow: "hidden", backgroundColor: colors.pinkSurface },
   favouriteButton: { flexShrink: 0, width: 44, height: 44, alignItems: "center", justifyContent: "center", borderRadius: 22, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.pinkSurface },
-  cardBody: { flex: 1, minWidth: 0, justifyContent: "center", gap: 5, paddingHorizontal: 10, paddingVertical: 8 },
+  cardBody: { flex: 1, minWidth: 0, justifyContent: "center", gap: 6, paddingHorizontal: 10, paddingVertical: 8 },
   nameLine: { minHeight: 44, flexDirection: "row", alignItems: "center", gap: 6 },
   namePress: { flex: 1, minWidth: 24, justifyContent: "center" },
   name: { flexShrink: 1, color: colors.textPrimary, fontSize: 17, fontWeight: "800" },
@@ -341,10 +341,10 @@ const styles = StyleSheet.create({
   onlineText: { color: colors.success, fontSize: 10, fontWeight: "700" },
   metaLine: { minWidth: 0, flexDirection: "row", alignItems: "center", gap: 5 },
   meta: { flex: 1, color: colors.textSecondary, fontSize: 11, lineHeight: 15 },
-  interests: { minWidth: 0, flexDirection: "row", flexWrap: "nowrap", gap: 4, overflow: "hidden" },
-  interestChip: { maxWidth: "50%", minWidth: 0, paddingHorizontal: 7, paddingVertical: 3, borderRadius: radius.pill, backgroundColor: colors.pinkSurface },
+  interests: { minWidth: 0, flexDirection: "row", flexWrap: "wrap", columnGap: 7, rowGap: 5, marginTop: 2 },
+  interestChip: { maxWidth: "100%", minWidth: 0, paddingHorizontal: 8, paddingVertical: 3, borderRadius: radius.pill, backgroundColor: colors.pinkSurface },
   interestText: { color: colors.textPrimary, fontSize: 9, fontWeight: "700" },
-  callRow: { flexDirection: "row", gap: 6, paddingTop: 1 },
+  callRow: { flexDirection: "row", gap: 8, paddingTop: 3 },
   callButton: { flex: 1, minWidth: 0, minHeight: sizes.touchTarget, justifyContent: "center", alignItems: "stretch" },
   callPill: { minHeight: 32, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 4, paddingHorizontal: 5, paddingVertical: 3, borderRadius: 16, borderWidth: 1 },
   audioButton: { backgroundColor: colors.pinkSurface, borderColor: colors.pinkBorder },

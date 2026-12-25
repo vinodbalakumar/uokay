@@ -7,6 +7,7 @@ import { canStartProfileCall } from "../src/connect-profile-state.ts";
 
 const source = name => readFileSync(new URL(name, import.meta.url), "utf8");
 const app = source("../App.tsx");
+const publicProfile = source("../src/PublicPersonProfile.tsx");
 const connect = source("../src/ConnectScreen.tsx");
 const nearby = source("../src/NearbyFriendsScreen.tsx");
 const sessions = source("../src/SessionsScreen.tsx");
@@ -36,7 +37,8 @@ test("central direct-call action rejects caller-disabled mode before permission 
 test("Home, Connect, Nearby, Profile and session shortcuts prevent false availability for the caller's disabled mode", () => {
   assert.match(app, /<HomeProfileCard profile=\{profile\} callerModes=\{randomCallModes\}/);
   assert.match(app, /const ownModeEnabled = callerModes\.includes\(mode\)[\s\S]*?disabled=\{busy \|\| !ownModeEnabled\}/);
-  assert.match(app, /availableCallModes\(person\)\.map\(mode => <Pressable[^>]+disabled=\{busy \|\| !randomCallModes\.includes\(mode\)\}/);
+  assert.match(publicProfile, /publicProfileCallEnabled\(p, mode, props.callerModes, props.busy, props.fresh, props.blocked\)/);
+  assert.match(publicProfile, /disabled=\{!active\} onPress=\{\(\)=>props.onCall\(mode\)\}/);
   assert.match(connect, /callerModes=\{props\.enabledMatchModes\}/);
   assert.match(connect, /const enabled = ownModeEnabled && callEnabled && canStartProfileCall\(profile, mode\)/);
   assert.match(nearby, /callerModes\.includes\("AUDIO"\) && canStartProfileCall\(profile, "AUDIO"\)/);
