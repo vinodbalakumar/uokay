@@ -88,14 +88,18 @@ it("persists LiveKit only for the exact authorized direct pair, not an unlisted 
     receiver: { ...accounts[1], nickname: "Fixture", avatarUrl: null, bio: null, languages: [], interests: [], lastSeenAt: new Date(),
       gender: "FEMALE", callAvailability: "AUDIO", audioCallsEnabled: true, videoCallsEnabled: true, defaultAvatarId: null },
   }));
+  let selectedRoute: "LIVEKIT" | "P2P" = "LIVEKIT";
   const tx = {
-    $queryRaw: async () => [], user: { findFirst: async () => ({}), findMany: async () => accounts },
+    $queryRaw: async (query: TemplateStringsArray | {sql?:string}) => (Array.isArray(query) ? query.join("") : (query as {sql?:string}).sql ?? "").includes("call_routing_policy") ? [{ route: selectedRoute }] : [], user: { findFirst: async () => ({}), findMany: async () => accounts },
     userBlock: { findFirst: async () => null },
     callSession: { updateMany: async () => ({ count: 0 }), updateManyAndReturn: async () => [], findFirst: async () => null, create },
   };
   const svc = new CallsService({ $transaction: async (operation: (tx: unknown) => Promise<unknown>) => operation(tx) } as unknown as PrismaService);
   await expect(svc.startDirectCall(caller, receiver, "AUDIO")).resolves.toMatchObject({ provider: "LIVEKIT_LOCAL" });
   await expect(svc.startDirectCall(caller, outsider, "AUDIO")).rejects.toThrow("Calls are unavailable right now");
+  selectedRoute = "P2P";
+  await expect(svc.startDirectCall(caller, receiver, "AUDIO")).rejects.toThrow("Calls are unavailable right now");
+  expect(create).toHaveBeenCalledTimes(1);
 });
 
 it("authorizes only account members of an active exact pair for a restricted room token, and rechecks gate after provisioning", async () => {
