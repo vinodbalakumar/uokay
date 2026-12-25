@@ -7,6 +7,7 @@ import { getCallMediaToken } from "./services/api";
 import { callMediaStatusLabel } from "./call-media-status";
 import { createLiveMediaCleanup } from "./live-media-cleanup";
 import { colors } from "./theme";
+import { currentCameraFacing, countCameraInputs, flipPublishedCamera, type CameraFacing } from "./call-camera-flip";
 import { callAudioOutput } from "./call-audio-route";
 import { useVideoFaceRenderGate } from "./use-video-face-render-gate";
 import { startCallBackgroundAudio, stopCallBackgroundAudio, subscribeCallBackgroundAudioStopped } from "./call-background-audio";
@@ -21,6 +22,8 @@ export type CallFooterMediaControls = {
   cameraEnabled: boolean;
   toggleMicrophone: () => void;
   toggleCamera: () => void;
+  cameraFlipAvailable: boolean;
+  flipCamera: () => void;
   speakerEnabled: boolean;
   toggleSpeaker: () => void;
 };
@@ -220,12 +223,15 @@ function NativeRoomControls({ callId, mode, room, sdk, diagnostics, registerCont
   const [subscriptionError, setSubscriptionError] = useState(false);
   const [controlBusy, setControlBusy] = useState(false);
   const [speakerEnabled, setSpeakerEnabled] = useState(false);
+  const [cameraFacing, setCameraFacing] = useState<CameraFacing>("user");
+  const [cameraInputCount, setCameraInputCount] = useState(0);
   const controlLock = useRef(false);
   const initialPublication = useRef(false);
   const mounted = useRef(true);
   const appForeground = useRef(AppState.currentState === "active");
   const [cameraForeground, setCameraForeground] = useState(appForeground.current);
   const cameraWanted = useRef(false);
+  const cameraForegroundEpoch = useRef(0);
   const cameraQueue = useRef<Promise<void>>(Promise.resolve());
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; cameraWanted.current = false; }; }, []);
 
@@ -264,16 +270,19 @@ function NativeRoomControls({ callId, mode, room, sdk, diagnostics, registerCont
         if (!shouldEnable()) await pause();
       }
       if (shouldEnable() && !participant.isCameraEnabled) throw new Error("Camera did not publish.");
+      const facing = currentCameraFacing(participant.getTrackPublication(sdk.client.Track.Source.Camera)?.track?.mediaStreamTrack);
+      if (facing && mounted.current) setCameraFacing(facing);
     });
     cameraQueue.current = pending.catch(() => undefined);
     return pending;
-  }, [mode, room, onUnsafeCamera, isMediaStopped]);
+  }, [mode, room, onUnsafeCamera, isMediaStopped, sdk]);
 
   useEffect(() => {
     const subscription = AppState.addEventListener("change", state => {
       const active = state === "active";
       const wasActive = appForeground.current;
       if (!active && wasActive) {
+        cameraForegroundEpoch.current += 1;
         // Resume only a camera that was actually on, not one the user muted
         // or one that had not yet successfully started.
         cameraWanted.current = cameraWanted.current && room.localParticipant.isCameraEnabled;
@@ -415,7 +424,7 @@ function NativeRoomControls({ callId, mode, room, sdk, diagnostics, registerCont
   // Display-only opt-in gate: negotiated media transport is unchanged.
   const faceGate = useVideoFaceRenderGate({
     callId,
-    eligible: mode === "VIDEO" && cameraForeground && !isMediaStopped() && connection === "connected" &&
+    eligible: mode === "VIDEO" && cameraForeground && !controlBusy && !isMediaStopped() && connection === "connected" &&
       room.remoteParticipants.size === 1 && isCameraEnabled && Boolean(localCamera && remoteCamera),
     local: localCamera?.publication.track?.mediaStreamTrack,
     remote: remoteCamera?.publication.track?.mediaStreamTrack,
@@ -423,12 +432,44 @@ function NativeRoomControls({ callId, mode, room, sdk, diagnostics, registerCont
   });
   const VideoTrack = sdk.native.VideoTrack;
   const controlsDisabled = !captureReady || controlBusy || connection !== "connected";
+  useEffect(() => {
+    let alive = true;
+    if (mode !== "VIDEO" || !isCameraEnabled || !cameraForeground) { setCameraInputCount(0); return; }
+    void navigator.mediaDevices.enumerateDevices().then(devices => { if (alive) setCameraInputCount(countCameraInputs(devices)); }).catch(() => {});
+    return () => { alive = false; };
+  }, [mode, isCameraEnabled, cameraForeground]);
+  const currentVideoTrack = localCamera?.publication.track?.mediaStreamTrack;
+  const cameraFlipAvailable = Boolean(mode === "VIDEO" && cameraForeground && isCameraEnabled && cameraInputCount > 1 && currentCameraFacing(currentVideoTrack));
+  const flipCamera = useCallback(async () => {
+    if (!mounted.current || !captureReady || controlLock.current || !cameraFlipAvailable) return;
+    const requestedEpoch = cameraForegroundEpoch.current;
+    const allowed = () => cameraForegroundEpoch.current === requestedEpoch && mounted.current && !isMediaStopped() && appForeground.current && AppState.currentState === "active" &&
+      cameraWanted.current && room.state === "connected" && room.localParticipant.isCameraEnabled;
+    if (!allowed()) return;
+    controlLock.current = true; setControlBusy(true);
+    const pending = cameraQueue.current.catch(() => undefined).then(async () => {
+      // Read the active publication again inside the serialized camera queue.
+      const publication = room.localParticipant.getTrackPublication(sdk.client.Track.Source.Camera);
+      const track = publication?.track?.mediaStreamTrack;
+      const confirmed = await flipPublishedCamera(track, allowed, async () => {
+        if (!room.localParticipant.isCameraEnabled) return;
+        try {
+          await room.localParticipant.setCameraEnabled(false);
+          if (room.localParticipant.isCameraEnabled) throw new Error("Camera did not pause");
+        } catch { if (mounted.current) onUnsafeCamera("Could not safely pause the camera. Please reconnect."); }
+      });
+      if (confirmed && allowed()) { setCameraFacing(confirmed); setCaptureError(""); }
+    });
+    cameraQueue.current = pending.catch(() => undefined);
+    try { await pending; } catch { if (mounted.current && allowed()) setCaptureError("Could not confirm camera switch. Try again."); }
+    finally { controlLock.current = false; if (mounted.current) setControlBusy(false); }
+  }, [captureReady, cameraFlipAvailable, room, sdk, isMediaStopped, onUnsafeCamera]);
   // Only the authoritative local SDK state and actions are lifted into the
   // safe-area footer; the room stays mounted in its existing media surface.
   useEffect(() => registerControls(callId, {
     disabled: controlsDisabled, microphoneEnabled: isMicrophoneEnabled, cameraEnabled: isCameraEnabled, speakerEnabled,
-    toggleMicrophone: () => void toggle("audio"), toggleCamera: () => void toggle("video"), toggleSpeaker: () => void toggleSpeaker(),
-  }), [callId, controlsDisabled, isCameraEnabled, isMicrophoneEnabled, registerControls, toggle, toggleSpeaker, speakerEnabled]);
+    toggleMicrophone: () => void toggle("audio"), toggleCamera: () => void toggle("video"), toggleSpeaker: () => void toggleSpeaker(), cameraFlipAvailable, flipCamera: () => void flipCamera(),
+  }), [callId, controlsDisabled, isCameraEnabled, isMicrophoneEnabled, registerControls, toggle, toggleSpeaker, speakerEnabled, cameraFlipAvailable, flipCamera]);
 
   return <View style={[s.container, mode === "VIDEO" && s.videoContainer]}>
     <Text accessibilityRole="text" accessibilityLiveRegion="polite" style={s.voiceLabel}>{mediaStatus}</Text>
@@ -438,7 +479,7 @@ function NativeRoomControls({ callId, mode, room, sdk, diagnostics, registerCont
     {mode === "VIDEO" && cameraForeground && captureReady && !isCameraEnabled ? <Text style={s.caption}>Your camera is not publishing.</Text> : null}
     {mode === "VIDEO" && cameraForeground ? <View testID="call-remote-video-surface" style={s.videoSurface}>
       {remoteCamera && faceGate.open ? <VideoTrack key={remoteCamera.publication.trackSid} trackRef={remoteCamera} objectFit="cover" zOrder={0} style={s.remoteVideo} /> : <View style={s.videoWaiting}><Text style={s.videoWaitingText}>{faceGate.enabled ? "Show both faces to see video. Audio continues." : "Waiting for the other person's camera."}</Text></View>}
-      {localCamera ? <VideoTrack key={localCamera.publication.trackSid} trackRef={localCamera} objectFit="cover" zOrder={1} style={s.localPreview} /> : null}
+      {localCamera && !controlBusy ? <VideoTrack key={localCamera.publication.trackSid} trackRef={localCamera} objectFit="cover" mirror={cameraFacing === "user"} zOrder={1} style={s.localPreview} /> : null}
     </View> : null}
 
   </View>;

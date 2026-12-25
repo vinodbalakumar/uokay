@@ -2278,6 +2278,10 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
                 <View style={[callStyles.controlCircle, mediaFooter && !mediaFooter.cameraEnabled && callStyles.controlCircleOff]}><Ionicons name={mediaFooter?.cameraEnabled ? "videocam-outline" : "videocam-off-outline"} size={23} color={mediaFooter && !mediaFooter.cameraEnabled ? colors.primaryButton : colors.textPrimary} /></View>
                 <Text style={[callStyles.mediaActionText, mediaFooter && !mediaFooter.cameraEnabled && callStyles.controlTextOff]}>{mediaFooter ? mediaFooter.cameraEnabled ? "Camera off" : "Camera on" : "Camera"}</Text>
               </Pressable> : null}
+              {call.mode === "VIDEO" && mediaFooter?.cameraFlipAvailable ? <Pressable testID="call-camera-flip" accessibilityRole="button" accessibilityLabel="Switch front or rear camera" accessibilityState={{ disabled: busy || mediaFooter.disabled || !mediaFooter.cameraEnabled }} disabled={busy || mediaFooter.disabled || !mediaFooter.cameraEnabled} onPress={() => mediaFooter.flipCamera()} style={({ pressed }) => [callStyles.mediaAction, callControlsRoomy && callStyles.mediaActionRoomy, pressed && callStyles.controlPressed, (busy || mediaFooter.disabled || !mediaFooter.cameraEnabled) && s.disabled]}>
+                <View style={callStyles.controlCircle}><Ionicons name="camera-reverse-outline" size={23} color={colors.textPrimary} /></View>
+                <Text style={callStyles.mediaActionText}>Flip camera</Text>
+              </Pressable> : null}
             </> : null}
             <Pressable testID="call-end-conversation" accessibilityRole="button" accessibilityLabel="End conversation" accessibilityState={{ disabled: busy }} disabled={busy} onPress={() => void stopCall()} style={({ pressed }) => [callStyles.endAction, callStyles.endCompact, callControlsRoomy && callStyles.mediaActionRoomy, pressed && callStyles.controlPressed, busy && s.disabled]}>
               <View style={callStyles.endCircle}><Ionicons name="call" size={24} color={colors.white} style={callStyles.endIcon} /></View><Text style={callStyles.endCompactText}>End call</Text>

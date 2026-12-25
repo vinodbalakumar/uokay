@@ -2,12 +2,13 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { AppState, PermissionsAndroid, Platform, StyleSheet, View } from "react-native";
 import type { AuthSession, CallMode } from "@uokay/contracts";
 import { AudioSession, AndroidAudioTypePresets } from "@livekit/react-native";
-import { RTCView, type MediaStream } from "@livekit/react-native-webrtc";
+import { RTCView, mediaDevices, type MediaStream } from "@livekit/react-native-webrtc";
 import type { CallFooterMediaControls } from "./LiveMediaCall";
 import { createP2pNativePeer } from "./p2p-native-peer.native";
 import { LocalizedPressable as Pressable, LocalizedText as Text } from "./localization";
 import { getP2pMediaConfig, readP2pSignals, sendP2pSignal } from "./services/api";
 import { useVideoFaceRenderGate } from "./use-video-face-render-gate";
+import { currentCameraFacing, countCameraInputs, flipPublishedCamera, type CameraFacing } from "./call-camera-flip";
 import { callAudioOutput } from "./call-audio-route";
 import { colors } from "./theme";
 
@@ -21,6 +22,10 @@ export function P2pMediaCall({ session, callId, mode, registerLocalStop, registe
   const [local, setLocal] = useState<MediaStream | null>(null), [remote, setRemote] = useState<MediaStream | null>(null);
   const [connected, setConnected] = useState(false), [started, setStarted] = useState(false), [error, setError] = useState("");
   const [microphone, setMicrophone] = useState(false), [camera, setCamera] = useState(false), [speaker, setSpeaker] = useState(false);
+  const [cameraFacing, setCameraFacing] = useState<CameraFacing>("user");
+  const [cameraInputCount, setCameraInputCount] = useState(0);
+  const [flipping, setFlipping] = useState(false);
+  const flipBusy = useRef(false);
   const transport = useRef<ReturnType<typeof createP2pNativePeer> | null>(null);
   const stopped = useRef(false), busy = useRef(false), audioStart = useRef<Promise<void> | null>(null), stoppedMedia = useRef<Promise<void> | null>(null);
   const currentSession = useRef(session);
@@ -69,7 +74,7 @@ export function P2pMediaCall({ session, callId, mode, registerLocalStop, registe
       if (stopped.current || AppState.currentState !== "active") { await stop(); return; }
       transport.current = createP2pNativePeer({ role: config.role, video: mode === "VIDEO", iceServers: config.iceServers, relayOnly: config.relayOnly,
         signaling: { send: signal => sendP2pSignal(currentSession.current, callId, signal), read: after => readP2pSignals(currentSession.current, callId, after) },
-        onLocal: stream => { if (!stopped.current) { setLocal(stream); setMicrophone(stream.getAudioTracks().some(t => t.enabled)); setCamera(stream.getVideoTracks().some(t => t.enabled)); } },
+        onLocal: stream => { if (!stopped.current) { setLocal(stream); const facing = currentCameraFacing(stream.getVideoTracks()[0]); if (facing) setCameraFacing(facing); setMicrophone(stream.getAudioTracks().some(t => t.enabled)); setCamera(stream.getVideoTracks().some(t => t.enabled)); } },
         onRemote: stream => { if (!stopped.current) setRemote(stream); },
         onConnection: value => { if (!stopped.current) setConnected(value); },
         onFailure: () => { if (!stopped.current) { setConnected(false); setError("Could not connect to the peer."); void stop(); } },
@@ -78,7 +83,7 @@ export function P2pMediaCall({ session, callId, mode, registerLocalStop, registe
     } catch { if (!stopped.current) { setError("Peer-to-peer media is unavailable."); await stop(); } }
   }
   const toggle = useCallback((kind: "audio" | "video") => {
-    if (!connected || stopped.current) return;
+    if (!connected || stopped.current || flipBusy.current) return;
     const tracks = transport.current?.localTracks().filter(track => track.kind === kind) ?? [];
     if (!tracks.length) return;
     const next = !tracks.some(track => track.enabled);
@@ -86,7 +91,7 @@ export function P2pMediaCall({ session, callId, mode, registerLocalStop, registe
     if (kind === "audio") setMicrophone(next); else setCamera(next);
   }, [connected]);
   const toggleSpeaker = useCallback(async () => {
-    if (!connected || stopped.current) return;
+    if (!connected || stopped.current || flipBusy.current) return;
     try {
       const output = callAudioOutput(Platform.OS, await AudioSession.getAudioOutputs(), !speaker);
       if (!output || stopped.current) return;
@@ -94,15 +99,33 @@ export function P2pMediaCall({ session, callId, mode, registerLocalStop, registe
       if (!stopped.current) setSpeaker(!speaker);
     } catch { setError("Could not change the audio output."); }
   }, [connected, speaker]);
-  useEffect(() => registerControls(callId, { disabled: !connected || stopped.current, microphoneEnabled: microphone, cameraEnabled: camera, speakerEnabled: speaker,
-    toggleMicrophone: () => toggle("audio"), toggleCamera: () => toggle("video"), toggleSpeaker: () => void toggleSpeaker() }), [connected, callId, microphone, camera, speaker, registerControls, toggle, toggleSpeaker]);
   const localTrack = local?.getVideoTracks()[0], remoteTrack = remote?.getVideoTracks()[0];
-  const gate = useVideoFaceRenderGate({ callId, eligible: mode === "VIDEO" && connected && camera && !stopped.current && Boolean(localTrack && remoteTrack), local: localTrack, remote: remoteTrack, remoteParticipantSid: remoteTrack?.id ?? null });
+  useEffect(() => {
+    let alive = true;
+    if (!camera || mode !== "VIDEO" || !connected) { setCameraInputCount(0); return; }
+    void mediaDevices.enumerateDevices().then(devices => { if (alive) setCameraInputCount(countCameraInputs(devices)); }).catch(() => {});
+    return () => { alive = false; };
+  }, [camera, mode, connected]);
+  const cameraFlipAvailable = Boolean(connected && camera && cameraInputCount > 1 && currentCameraFacing(localTrack) && !stopped.current);
+  const flipCamera = useCallback(async () => {
+    if (!cameraFlipAvailable || flipBusy.current || AppState.currentState !== "active") return;
+    const allowed = () => !stopped.current && AppState.currentState === "active" && transport.current?.isConnected() === true && localTrack?.enabled === true;
+    if (!allowed()) return;
+    flipBusy.current = true; setFlipping(true);
+    try {
+      const confirmed = await flipPublishedCamera(localTrack, allowed, async () => { await stop(); setConnected(false); });
+      if (confirmed && allowed()) { setCameraFacing(confirmed); setError(""); }
+    } catch { if (allowed()) setError("Could not confirm camera switch. Try again."); }
+    finally { flipBusy.current = false; if (!stopped.current) setFlipping(false); }
+  }, [cameraFlipAvailable, localTrack, stop]);
+  useEffect(() => registerControls(callId, { disabled: !connected || stopped.current || flipping, microphoneEnabled: microphone, cameraEnabled: camera, speakerEnabled: speaker, cameraFlipAvailable, flipCamera: () => void flipCamera(),
+    toggleMicrophone: () => toggle("audio"), toggleCamera: () => toggle("video"), toggleSpeaker: () => void toggleSpeaker() }), [connected, callId, microphone, camera, speaker, registerControls, toggle, toggleSpeaker, flipping, cameraFlipAvailable, flipCamera]);
+  const gate = useVideoFaceRenderGate({ callId, eligible: mode === "VIDEO" && connected && camera && !flipping && !stopped.current && Boolean(localTrack && remoteTrack), local: localTrack, remote: remoteTrack, remoteParticipantSid: remoteTrack?.id ?? null });
   return <View style={styles.wrap}>
     {error ? <Text accessibilityRole="alert" style={styles.notice}>{error}</Text> : <Text style={styles.notice}>{connected ? "Peer connection connected" : started ? "Connecting…" : "Start private media"}</Text>}
     {!started && !error ? <Pressable accessibilityRole="button" onPress={() => void start()} style={styles.button}><Text style={styles.buttonText}>Start call media</Text></Pressable> : null}
     {mode === "VIDEO" && connected ? <View style={styles.video}>
-      {gate.enabled && gate.open && local && remote ? <><RTCView streamURL={remote.toURL()} style={styles.remote} objectFit="cover" /><RTCView streamURL={local.toURL()} style={styles.local} objectFit="cover" mirror zOrder={1} /></> : <Text style={styles.notice}>Show both faces to see video. Audio continues.</Text>}
+      {gate.enabled && gate.open && local && remote ? <><RTCView streamURL={remote.toURL()} style={styles.remote} objectFit="cover" /><RTCView streamURL={local.toURL()} style={styles.local} objectFit="cover" mirror={cameraFacing === "user"} zOrder={1} /></> : <Text style={styles.notice}>Show both faces to see video. Audio continues.</Text>}
     </View> : null}
   </View>;
 }

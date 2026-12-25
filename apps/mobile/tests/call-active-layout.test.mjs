@@ -27,7 +27,7 @@ test("one-tap speaker toggle selects an actual SDK route with no chooser",()=>{
 });
 test("remote camera primary surface, local published preview, compact accurate status",()=>{
  assert.match(native,/remoteCamera && faceGate\.open \? <VideoTrack[^\n]*objectFit="cover" zOrder=\{0\}/);
- assert.match(native,/localCamera \? <VideoTrack[^\n]*objectFit="cover" zOrder=\{1\}/);
+ assert.match(native,/localCamera && !controlBusy \? <VideoTrack[^\n]*objectFit="cover" mirror=\{cameraFacing === "user"\} zOrder=\{1\}/);
  assert.match(native,/Waiting for the other person's camera/);
  assert.match(native,/!track.participant.isLocal && track.publication.isSubscribed && track.publication.track && !track.publication.isMuted/);
  assert.match(app,/activeVideoSurface && callStyles.videoMedia/);
