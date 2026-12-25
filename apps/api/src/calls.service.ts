@@ -3,6 +3,7 @@ import { ConflictException, ForbiddenException, Injectable, NotFoundException, S
 import type { CallFeedback, CallFeedbackTag as ContractCallFeedbackTag, CallHistoryItem, CallMediaStatus, CallSession, CallWaitingLease, MatchPreferences, SubmitCallFeedbackRequest } from "@uokay/contracts";
 import { CallMode, CallStatus, Prisma } from "@prisma/client";
 import { AccessToken, RoomServiceClient, TrackSource, WebhookReceiver, type WebhookEvent } from "livekit-server-sdk";
+import { defaultCallProvider } from "./call-routing-policy.js";
 import { closeLiveKitCallRooms, liveKitCallMediaConfigured, terminateCallsAndCollectMedia, type CallMediaRoom } from "./call-media-rtc.js";
 import { applyProviderPresenceEvent, classifyCallMediaWebhook, summarizeCallMediaStatus, type ProviderPresenceState } from "./call-media-webhook.js";
 import { configuration } from "./config.js";
@@ -790,8 +791,7 @@ async function rtcProviderForDirectPair(tx: Prisma.TransactionClient, initiator:
 
 function rtcProvider(): string {
   // Random/match calls must stay signaling-only when the dedicated QA pair is enabled.
-  if (configuration.livekitQaPairEnabled) return "LOCAL_SIMULATION";
-  return configuration.livekitCallRoomsExplicitOnly && liveKitCallMediaConfigured() ? "LIVEKIT_LOCAL" : "LOCAL_SIMULATION";
+  return defaultCallProvider({ qaPairOnly: configuration.livekitQaPairEnabled, liveKitConfigured: liveKitCallMediaConfigured(), explicitRooms: configuration.livekitCallRoomsExplicitOnly });
 }
 
 function toCallFeedback(feedback: Prisma.CallFeedbackGetPayload<Record<string, never>>): CallFeedback {

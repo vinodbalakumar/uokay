@@ -7,6 +7,22 @@ export type AdminSession = {
   expiresIn?: number;
   admin?: { id?: string; email?: string; displayName?: string; role?: string; canIssueQaOtpCodes?: boolean };
 };
+export type AdminCallRoutingStatus = {
+  selectedRoute: "LIVEKIT";
+  defaultProvider: "LOCAL_SIMULATION" | "LIVEKIT_LOCAL";
+  liveKitScope: "QA_PAIR_ONLY" | "CONFIGURED" | "UNAVAILABLE";
+  p2pReady: boolean;
+  canChangeRoute: boolean;
+  p2pUnavailableReason: string;
+  groupRoute: "LIVEKIT";
+  appliesTo: "NEW_ONE_TO_ONE_CALLS";
+};
+export async function getAdminCallRouting(token: string): Promise<AdminCallRoutingStatus> {
+  const result = unwrapData(await request<unknown>("/admin/call-routing", token));
+  if (!result || typeof result !== "object" || !("selectedRoute" in result) || !("liveKitScope" in result) || !("p2pReady" in result) || !("canChangeRoute" in result)) throw new AdminApiError("Invalid call routing status.", 502);
+  return result as AdminCallRoutingStatus;
+}
+
 export type AdminPasswordChangeInput = { currentPassword: string; newPassword: string; confirmPassword: string };
 
 export type ApiPayload = Record<string, unknown> | unknown[];
