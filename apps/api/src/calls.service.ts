@@ -525,7 +525,7 @@ export class CallsService {
     // Provision the exact two-person room explicitly. The recommended secure
     // self-hosted RTC profile disables automatic room creation for client JWTs.
     try {
-      const url = configuration.livekitUrl.replace(/^wss:/i, "https:").replace(/^ws:/i, "http:");
+      const url = (configuration.livekitControlUrl || configuration.livekitUrl).replace(/^wss:/i, "https:").replace(/^ws:/i, "http:");
       const rtc = new RoomServiceClient(url, configuration.livekitApiKey, configuration.livekitApiSecret, { requestTimeout: 3 });
       await rtc.createRoom({ name: callId, maxParticipants: 2 });
     } catch {

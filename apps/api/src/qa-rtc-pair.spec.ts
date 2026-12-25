@@ -7,7 +7,7 @@ import { Room, RoomServiceClient, WebhookReceiver } from "livekit-server-sdk";
 import type { Prisma } from "@prisma/client";
 import type { PrismaService } from "./prisma.service.js";
 import { CallsService } from "./calls.service.js";
-import { configuration } from "./config.js";
+import { assertDevelopmentOnlyConfiguration, configuration } from "./config.js";
 import { QA_OTP_ADMIN_TARGETS } from "./qa-otp-admin-authorization.js";
 import { configuredQaRtcPair, qaRtcPairAllowed } from "./qa-rtc-pair.js";
 import { closeLiveKitCallRooms } from "./call-media-rtc.js";
@@ -95,7 +95,7 @@ it("persists LiveKit only for the exact authorized direct pair, not an unlisted 
   };
   const svc = new CallsService({ $transaction: async (operation: (tx: unknown) => Promise<unknown>) => operation(tx) } as unknown as PrismaService);
   await expect(svc.startDirectCall(caller, receiver, "AUDIO")).resolves.toMatchObject({ provider: "LIVEKIT_LOCAL" });
-  await expect(svc.startDirectCall(caller, outsider, "AUDIO")).resolves.toMatchObject({ provider: "LOCAL_SIMULATION" });
+  await expect(svc.startDirectCall(caller, outsider, "AUDIO")).rejects.toThrow("Calls are unavailable right now");
 });
 
 it("authorizes only account members of an active exact pair for a restricted room token, and rechecks gate after provisioning", async () => {
@@ -162,4 +162,21 @@ it("fails closed for malformed, missing, overbroad or mismatched RTC-only proofs
   }
   configuration.livekitQaPairOwnerBindingsFile = "relative.json";
   await expect(qaRtcPairAllowed(typedDb(), caller, receiver, now)).resolves.toBe(false);
+});
+
+it("permits an isolated internal control origin without changing client signaling URL", () => {
+  configuration.livekitControlUrl = "http://uokay-rtc-pair:7880";
+  expect(() => assertDevelopmentOnlyConfiguration()).not.toThrow();
+  expect(configuration.livekitUrl).toBe("wss://rtc.example.test");
+});
+
+it.each(["https://public.example.test", "http://uokay-rtc-pair:7880/twirp", "http://user:uokay-rtc-pair@uokay-rtc-pair:7880", "http://uokay-rtc-pair:7880/?x=1"])("rejects invalid control origin %s", (url) => {
+  configuration.livekitControlUrl = url;
+  expect(() => assertDevelopmentOnlyConfiguration()).toThrow("LIVEKIT_CONTROL_URL");
+});
+
+it("rejects the internal control override when the pair gate is disabled", () => {
+  configuration.livekitControlUrl = "http://uokay-rtc-pair:7880";
+  configuration.livekitQaPairEnabled = false;
+  expect(() => assertDevelopmentOnlyConfiguration()).toThrow("LIVEKIT_CONTROL_URL");
 });

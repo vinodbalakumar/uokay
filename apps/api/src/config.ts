@@ -51,6 +51,7 @@ export const configuration = {
   livekitQaPairOwnerBindingsFile: process.env.LIVEKIT_QA_PAIR_OWNER_BINDINGS_FILE?.trim() || null,
   livekitQaPairUserIds: (process.env.LIVEKIT_QA_PAIR_USER_IDS ?? "").split(",").map(value => value.trim()).filter(Boolean),
   livekitUrl: process.env.LIVEKIT_URL?.trim(),
+  livekitControlUrl: process.env.LIVEKIT_CONTROL_URL?.trim(),
   livekitApiKey: process.env.LIVEKIT_API_KEY?.trim(),
   livekitApiSecret: process.env.LIVEKIT_API_SECRET,
   livekitPublicMediaReady: process.env.LIVEKIT_PUBLIC_MEDIA_READY?.trim().toLowerCase() === "true",
@@ -81,6 +82,17 @@ export function assertDevelopmentOnlyConfiguration(): void {
   if (configuration.livekitQaPairEnabled && (configuration.nodeEnv !== "development" || configuration.rtcProvider !== "local" || configuration.livekitPublicMediaReady)) {
     throw new Error("QA pair RTC requires development, RTC_PROVIDER=local, and public media disabled.");
   }
+  if (configuration.livekitControlUrl) {
+    let control: URL;
+    try { control = new URL(configuration.livekitControlUrl); }
+    catch { throw new Error("LIVEKIT_CONTROL_URL must be an internal HTTP(S) origin."); }
+    if (!configuration.livekitQaPairEnabled || !["http:", "https:"].includes(control.protocol) ||
+        control.username || control.password || control.search || control.hash || control.pathname !== "/" ||
+        control.hostname !== "uokay-rtc-pair") {
+      throw new Error("LIVEKIT_CONTROL_URL is restricted to the isolated QA-only RTC service.");
+    }
+  }
+
   if (configuration.rtcProvider !== "local" && configuration.rtcProvider !== "livekit-local") {
     throw new Error("RTC_PROVIDER must be local or livekit-local in this development build.");
   }
