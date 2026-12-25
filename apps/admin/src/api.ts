@@ -1,6 +1,6 @@
 import type { AdminUserAccessStatus } from "@uokay/contracts";
 
-const API_BASE = (import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8080/api/v1").replace(/\/$/, "");
+const API_BASE = (import.meta.env.VITE_API_BASE_URL ?? (import.meta.env.DEV ? "http://localhost:8080/api/v1" : "/api/v1")).replace(/\/$/, "");
 
 export type AdminSession = {
   accessToken: string;
