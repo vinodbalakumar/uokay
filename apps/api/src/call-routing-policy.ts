@@ -20,7 +20,7 @@ export function callRoutingStatus(config: RoutingConfiguration) {
   return {
     selectedRoute: "LIVEKIT" as const,
     defaultProvider: defaultCallProvider(config),
-    liveKitScope: config.qaPairOnly ? "QA_PAIR_ONLY" as const : liveKitReady ? "CONFIGURED" as const : "UNAVAILABLE" as const,
+    liveKitScope: config.qaPairOnly && config.liveKitConfigured ? "QA_PAIR_ONLY" as const : liveKitReady ? "CONFIGURED" as const : "UNAVAILABLE" as const,
     p2pReady: false as const,
     canChangeRoute: false as const,
     p2pUnavailableReason: "Peer-to-peer signaling, TURN credentials and native interoperability are not verified.",

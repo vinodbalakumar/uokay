@@ -13,6 +13,7 @@ describe("call routing capability", () => {
     expect(defaultCallProvider({ ...configured, explicitRooms: false })).toBe("LOCAL_SIMULATION");
     expect(defaultCallProvider({ ...configured, liveKitConfigured: false })).toBe("LOCAL_SIMULATION");
     expect(callRoutingStatus({ ...configured, qaPairOnly: true }).liveKitScope).toBe("QA_PAIR_ONLY");
+    expect(callRoutingStatus({ ...configured, qaPairOnly: true, liveKitConfigured: false }).liveKitScope).toBe("UNAVAILABLE");
   });
   it("rejects P2P and invalid input without changing existing routes", () => {
     for (const config of [configured, { ...configured, liveKitConfigured: false }]) {
