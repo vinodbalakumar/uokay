@@ -123,3 +123,10 @@ test("small phones, increased text and tablets reserve amount widths without fab
   assert.equal(getUCoinHeaderMetrics(835, false, "Offline", true).display, "—");
   assert.match(badge, /maxFontSizeMultiplier=\{1.5\}/);
 });
+
+test("Home and Connect locations wrap the actual public label instead of clipping it", () => {
+  assert.match(app, /accessibilityLabel=\{locationLabel\}[^\n]*?<Text style=\{\[homeCardStyles.languages[^\n]*?\{locationLabel\}/);
+  assert.match(app, /locationName = profile.showLocation/);
+  assert.match(connect, /accessibilityLabel=\{.Open [^\n]*?locationName[^\n]*?<Text style=\{styles.meta\}>\{locationName\}/);
+  assert.doesNotMatch(app, /numberOfLines=\{1\}[^\n]*?\{locationLabel\}/);
+});

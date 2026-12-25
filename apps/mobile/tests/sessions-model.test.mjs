@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
-import { favouriteReadyToTalk, callStatusLabel, canStartCall, contextMenuPosition, formatConnectedDuration, groupCallHistoryByDate } from "../src/sessions-model.ts";
+import { favouriteReadyToTalk, freshCallPresence, resolveHistoryPeer, sessionCallEnabled, dispatchSessionCall, callStatusLabel, canStartCall, contextMenuPosition, formatConnectedDuration, groupCallHistoryByDate } from "../src/sessions-model.ts";
 
 function call(id, createdAt, participantId = "person-1") {
   return { id, createdAt, participant: { id: participantId }, mode: "AUDIO", status: "ENDED", direction: "OUTGOING" };
@@ -93,9 +93,9 @@ test("Recents and Favourites reload current presence and route calls through the
   const screen = readFileSync(join(import.meta.dirname, "../src/SessionsScreen.tsx"), "utf8");
   const app = readFileSync(join(import.meta.dirname, "../App.tsx"), "utf8");
   assert.match(screen, /if \(tab === "recents"\) void loadHistoryRef.current\(true\)/);
-  assert.match(screen, /else void loadFavouritesRef.current\(\)/);
-  assert.match(screen, /onPress=\{\(\) => profile && onCall\(profile, "AUDIO"\)\}/);
-  assert.match(screen, /onPress=\{\(\) => onCall\(profile, "VIDEO"\)\}/);
+  assert.match(screen, /void loadFavouritesRef.current\(\)/);
+  assert.match(screen, /onPress=\{\(\) => dispatchSessionCall\(profile, caller, "AUDIO", callsEnabled && !isBlocked && !changing, onCall\)\}/);
+  assert.match(screen, /onPress=\{\(\) => dispatchSessionCall\(profile, caller, "VIDEO", callsEnabled && !changing, onCall\)\}/);
   assert.match(app, /<SessionsScreen[\s\S]*?onCall=\{\(profile, mode\) => void callProfile\(profile, mode\)\}/);
   assert.match(app, /previous.online === profile.online/);
   assert.match(app, /online: profile.online/);
@@ -119,13 +119,48 @@ test("Favorites entry renders the finite, reduced-motion greeting and silent ref
   assert.match(screen, /<FavouriteRow profile=\{item\}[^\n]*presenceLoadedAt=\{favouritesState.loadedAt\}[^\n]*reducedMotion=\{reducedMotion\}/);
   assert.match(screen, /const ready = favouriteReadyToTalk\(profile, audio \|\| video, changing, active/);
   assert.match(screen, /ready \? <FavouriteReadyBadge reducedMotion=\{reducedMotion\}/);
-  assert.match(screen, /Ready to talk/);
-  assert.match(screen, /AccessibilityInfo.isReduceMotionEnabled/);
-  assert.match(screen, /if \(reducedMotion\) return/);
-  assert.match(screen, /greeting.stop\(\); pulse.stopAnimation/);
-  assert.doesNotMatch(screen, /Animated.loop/);
+  const badge = readFileSync(join(import.meta.dirname, "../src/FavouriteReadyBadge.tsx"), "utf8");
+  assert.match(badge, /Ready to talk/);
+  assert.match(badge, /👋/);
+  assert.match(badge, /AccessibilityInfo.isReduceMotionEnabled/);
+  assert.match(badge, /if \(reducedMotion\) return/);
+  assert.match(badge, /greeting.stop\(\); wave.stopAnimation/);
+  assert.doesNotMatch(badge, /Animated.loop/);
   assert.match(screen, /refreshing=\{favouritesPullRefreshing\}/);
   assert.match(screen, /favouritesLoading = favouritesState.loading;/);
   assert.match(screen, /stamp \+ 45_001/);
   assert.doesNotMatch(screen, /"Call me!"/);
+});
+
+test("session call dispatch sends exactly the chosen peer and mode only when both sides are compatible and available", () => {
+  const peer = profile();
+  const caller = { audioCallsEnabled: true, videoCallsEnabled: true };
+  const calls = [];
+  const send = (p, mode) => calls.push([p.id, mode]);
+  assert.equal(dispatchSessionCall(peer, caller, "AUDIO", true, send), true);
+  assert.equal(dispatchSessionCall(peer, caller, "VIDEO", true, send), true);
+  for (const presence of ["BUSY", "OFFLINE", "UNKNOWN", "DO_NOT_DISTURB", "AWAY"]) {
+    assert.equal(dispatchSessionCall(profile({presence}), caller, "AUDIO", true, send), false);
+  }
+  assert.equal(dispatchSessionCall(peer, {...caller, videoCallsEnabled:false}, "VIDEO", true, send), false);
+  assert.equal(dispatchSessionCall(profile({videoCallsEnabled:false}), caller, "VIDEO", true, send), false);
+  assert.equal(dispatchSessionCall(peer, caller, "AUDIO", false, send), false);
+  assert.deepEqual(calls, [["person-1", "AUDIO"], ["person-1", "VIDEO"]]);
+  assert.equal(sessionCallEnabled(profile({online:false}), caller, "AUDIO", true), false);
+});
+test("legacy unknown Recents peer uses only an exact fresh saved profile and never overrides blocked or busy peer", () => {
+  const now = 100_000;
+  const unknown = profile({presence:"UNKNOWN",online:false});
+  const saved = profile();
+  for (const direction of ["INCOMING","OUTGOING"]) {
+    const row = { direction, participant:unknown, interactionAllowed:true };
+    assert.equal(resolveHistoryPeer(row, [saved], now, now), saved);
+    assert.equal(resolveHistoryPeer(row, [saved], now - 45_001, now), unknown);
+    assert.equal(resolveHistoryPeer(row, [profile({id:"other"})], now, now), unknown);
+    assert.equal(resolveHistoryPeer({...row,interactionAllowed:false}, [saved], now, now), unknown);
+  }
+  const busy = profile({presence:"BUSY"});
+  assert.equal(resolveHistoryPeer({participant:busy}, [saved], now, now), busy);
+  assert.equal(freshCallPresence(null, now), false);
+  assert.equal(freshCallPresence(now, now), true);
 });

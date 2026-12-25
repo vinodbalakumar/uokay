@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { callerAllowsCallMode, callerCallModeDisabledHint } from "../src/caller-call-mode.ts";
 import { getRandomCallModeChoices } from "../src/random-call-modes.ts";
 import { canStartProfileCall } from "../src/connect-profile-state.ts";
+import { sessionCallEnabled } from "../src/sessions-model.ts";
 
 const source = name => readFileSync(new URL(name, import.meta.url), "utf8");
 const app = source("../App.tsx");
@@ -44,8 +45,11 @@ test("Home, Connect, Nearby, Profile and session shortcuts prevent false availab
   assert.match(nearby, /callerModes\.includes\("AUDIO"\) && canStartProfileCall\(profile, "AUDIO"\)/);
   assert.match(nearby, /callerModes\.includes\("VIDEO"\) && canStartProfileCall\(profile, "VIDEO"\)/);
   for (const mode of ["AUDIO", "VIDEO"]) {
-    assert.match(sessions, new RegExp(`canStartCall\\(profile, "${mode}", callsEnabled && !isBlocked && callerAllowsCallMode\\(caller, "${mode}"\\)\\)`));
-    assert.match(sessions, new RegExp(`canStartCall\\(profile, "${mode}", callsEnabled && profile.presence === "AVAILABLE" && callerAllowsCallMode\\(caller, "${mode}"\\)\\)`));
+    assert.ok(sessions.includes(`sessionCallEnabled(profile, caller, "${mode}", callsEnabled && !isBlocked && !changing)`));
+    assert.ok(sessions.includes(`sessionCallEnabled(profile, caller, "${mode}", callsEnabled && !changing)`));
+    for (const caller of [{}, { audioCallsEnabled: true }, { videoCallsEnabled: true }, { audioCallsEnabled: true, videoCallsEnabled: true }]) {
+      assert.equal(sessionCallEnabled(target, caller, mode, true), callerAllowsCallMode(caller, mode) && canStartProfileCall(target, mode));
+    }
   }
   assert.match(sessions, /<FavouriteRow profile=\{item\} caller=\{session\.user\}/);
 });

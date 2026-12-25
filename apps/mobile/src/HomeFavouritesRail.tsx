@@ -8,23 +8,32 @@ import { LocalizedPressable as Pressable, LocalizedText as Text } from "./locali
 import { ProfileAvatar } from "./ProfileAvatar";
 import { presenceColor, presenceLabel } from "./presence";
 import { colors, radius, sizes } from "./theme";
+import { FavouriteReadyBadge, useReducedMotion } from "./FavouriteReadyBadge";
+import { favouriteReadyToTalk, sessionCallEnabled } from "./sessions-model";
+import type { CallerCallPreferences } from "./caller-call-mode";
 
-export function HomeFavouritesRail({ sessionUserId, snapshot, featured, onViewAll, onRetry, onOpenProfile }: {
+export function HomeFavouritesRail({ sessionUserId, snapshot, featured, caller, callAvailable, active, onViewAll, onRetry, onOpenProfile }: {
   sessionUserId: string;
   snapshot: FavouritesSnapshot;
   featured?: UserProfile;
+  caller: CallerCallPreferences;
+  callAvailable: boolean;
+  active: boolean;
   onViewAll: () => void;
   onRetry: () => void;
   onOpenProfile: (profile: UserProfile) => void;
 }) {
   const [clock, setClock] = useState(Date.now);
+  const reducedMotion = useReducedMotion(active);
   useEffect(() => {
     if (snapshot.loadedAt === null) return;
     const expireIn = Math.max(0, snapshot.loadedAt + HOME_FAVOURITES_MAX_AGE_MS + 1 - Date.now());
     const timer = setTimeout(() => setClock(Date.now()), expireIn);
-    return () => clearTimeout(timer);
+    const waveExpiry = setTimeout(() => setClock(Date.now()), Math.max(0, snapshot.loadedAt + 45_001 - Date.now()));
+    return () => { clearTimeout(timer); clearTimeout(waveExpiry); };
   }, [snapshot.loadedAt]);
-  const view: HomeFavouritesView = homeFavouritesView(snapshot, sessionUserId, Math.max(clock, Date.now()));
+  const now = Math.max(clock, Date.now());
+  const view: HomeFavouritesView = homeFavouritesView(snapshot, sessionUserId, now);
   return <View testID="home-favourites-section" style={styles.section}>
     <View style={styles.heading}>
       <Text accessibilityRole="header" style={styles.headingText}>Favorites</Text>
@@ -32,13 +41,15 @@ export function HomeFavouritesRail({ sessionUserId, snapshot, featured, onViewAl
     </View>
     {featured?.featuredCelebrity === true && featured.id !== sessionUserId ? <Pressable accessibilityRole="button" onPress={()=>onOpenProfile(featured)} style={styles.notice}><ProfileAvatar imageUri={featured.avatarUrl} fallbackImageUri={featured.defaultAvatar?.assetKey} displayName={featured.nickname} gender={featured.gender} size={40}/><View style={{flex:1}}><Text translateContent={false} style={styles.name}>{featured.nickname}</Text><Text style={styles.status}>Featured Celebrity</Text></View><Ionicons name="star" size={18} color={colors.secondaryPressed}/></Pressable>:null}
     {view.kind === "ready" ? <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.rail}>
-      {view.items.map(profile => <Pressable key={profile.id} accessibilityRole="button" accessibilityLabel={`Open ${profile.nickname}, ${presenceLabel(profile.presence)}`} onPress={() => {
+      {view.items.map(profile => {
+        const ready = favouriteReadyToTalk(profile, sessionCallEnabled(profile, caller, "AUDIO", callAvailable) || sessionCallEnabled(profile, caller, "VIDEO", callAvailable), false, active, snapshot.loadedAt, now);
+        return <Pressable key={profile.id} accessibilityRole="button" accessibilityLabel={`Open ${profile.nickname}, ${presenceLabel(profile.presence)}${ready ? ", ready to talk" : ""}`} onPress={() => {
         if (homeFavouritesView(snapshot, sessionUserId, Date.now()).kind === "ready") onOpenProfile(profile);
       }} style={styles.person}>
         <ProfileAvatar imageUri={profile.avatarUrl} fallbackImageUri={profile.defaultAvatar?.assetKey} displayName={profile.nickname} gender={profile.gender} size={56} online={profile.presence === "AVAILABLE"} />
         <Text translateContent={false} numberOfLines={2} style={styles.name}>{profile.nickname}</Text>
-        <View style={styles.presence}><View style={[styles.dot, { backgroundColor: presenceColor(profile.presence) }]} /><Text numberOfLines={2} style={styles.status}>{presenceLabel(profile.presence)}</Text></View>
-      </Pressable>)}
+        {ready ? <FavouriteReadyBadge reducedMotion={reducedMotion} compact /> : <View style={styles.presence}><View style={[styles.dot, { backgroundColor: presenceColor(profile.presence) }]} /><Text numberOfLines={2} style={styles.status}>{presenceLabel(profile.presence)}</Text></View>}
+      </Pressable>; })}
     </ScrollView> : <View style={styles.notice}>
       {view.kind === "loading" ? <><ActivityIndicator size="small" color={colors.primaryButton}/><Text accessibilityLiveRegion="polite" style={styles.noticeText}>Loading favorites.</Text></> : null}
       {view.kind === "empty" ? <><Ionicons name="heart-outline" size={21} color={colors.primaryButton}/><Text style={styles.noticeText}>People you favorite will appear here.</Text></> : null}

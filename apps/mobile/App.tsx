@@ -220,7 +220,7 @@ const HomeProfileCard = React.memo(function HomeProfileCard({ profile, callerMod
           <Pressable accessibilityRole="button" accessibilityLabel={`View ${profile.nickname}'s profile`} onPress={onOpen} style={uconnectCardPresenceCopy(presence) === "Online" && onlineNameStyles.name}><Text numberOfLines={uconnectCardPresenceCopy(presence) === "Online" ? 1 : undefined} style={homeCardStyles.name}>{profile.nickname}{profile.age !== null && profile.age !== undefined ? `, ${profile.age}` : ""}</Text></Pressable>
           {uconnectCardPresenceCopy(presence) === "Online" ? <Text accessibilityLabel="Status: Online" style={[onlineNameStyles.label, { color: statusColor }]}>Online</Text> : <View accessibilityRole="text" accessibilityLabel={`Status: ${uconnectCardPresenceCopy(presence)}`} style={homeCardStyles.statusPill}><View style={[homeCardStyles.statusDot, { backgroundColor: statusColor }]} /><Text style={[homeCardStyles.statusText, { color: statusColor }]}>{uconnectCardPresenceCopy(presence)}</Text></View>}
         </View>
-        <View accessibilityLabel={locationLabel} style={homeCardStyles.metaRow}><Ionicons name="location-outline" size={14} color={colors.textMuted} /><Text numberOfLines={1} style={[homeCardStyles.languages, !locationName && homeCardStyles.locationUnavailable]}>{locationLabel}</Text></View>
+        <View accessibilityLabel={locationLabel} style={[homeCardStyles.metaRow, { alignItems: "flex-start" }]}><Ionicons name="location-outline" size={14} color={colors.textMuted} /><Text style={[homeCardStyles.languages, !locationName && homeCardStyles.locationUnavailable]}>{locationLabel}</Text></View>
         {profile.languages.length ? <View style={homeCardStyles.metaRow}><Ionicons name="globe-outline" size={14} color={colors.textMuted} /><Text numberOfLines={2} style={homeCardStyles.languages}>{profile.languages.join(" · ")}</Text></View> : null}
         {modes.length ? <View style={homeCardStyles.actions}>{modes.map(mode => {
           const audio = mode === "AUDIO";
@@ -1795,7 +1795,7 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
         setLiveRooms([]); setRoomsError(""); setSelectedRoomCategory(category.id); setScreen("room-category");
       }} style={homeRoomStyles.card}>{category.artwork ? <Image source={category.artwork} resizeMode="cover" style={homeRoomStyles.artwork} /> : <View style={[homeRoomStyles.artwork, homeRoomStyles.artworkFallback, { backgroundColor: category.tint }]}><Ionicons name={category.icon} size={37} color={colors.primaryButton} /></View>}<View style={[homeRoomStyles.titlePanel, { backgroundColor: category.tint }]}><Text numberOfLines={2} style={homeRoomStyles.title}>{category.title}</Text></View></Pressable>)}
     </ScrollView>
-    {session ? <HomeFavouritesRail sessionUserId={session.user.id} snapshot={favouritesState} featured={homeCreators.find(profile=>profile.featuredCelebrity === true)} onViewAll={openFavouritesFromPush} onRetry={() => void favouritesStore.load(session)} onOpenProfile={profile => { if (sessionRef.current?.user.id !== session.user.id) return; openPerson(profile,"home",profile.featuredCelebrity !== true); }} /> : null}
+    {session ? <HomeFavouritesRail sessionUserId={session.user.id} snapshot={favouritesState} caller={session.user} active={screen === "home" && appIsForeground} callAvailable={session.user.presence === "AVAILABLE" && session.user.online && !busy && matchingMode === null && !returnableCall} featured={homeCreators.find(profile=>profile.featuredCelebrity === true)} onViewAll={openFavouritesFromPush} onRetry={() => void favouritesStore.load(session)} onOpenProfile={profile => { if (sessionRef.current?.user.id !== session.user.id) return; openPerson(profile,"home",profile.featuredCelebrity !== true); }} /> : null}
     {homeCreators.length ? <>
       <View style={s.sectionHeading}><Text style={s.sectionTitle}>Celebrity Connect</Text></View>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={homeCreatorStyles.carousel}>
@@ -1864,6 +1864,7 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
     onReport={startReport}
     onBlock={blockFromSessions}
     active={screen === "history" && appIsForeground}
+    callBusy={busy || matchingMode !== null || Boolean(call && ["QUEUED","RINGING","ACTIVE"].includes(call.status))}
   /> : welcome;
 
   const spinPage = <SpinWinScreen
@@ -2190,7 +2191,7 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
     profile={displayPerson}
     fresh={personFresh}
     blocked={personBlocked}
-    callerModes={randomCallModes}
+    callerModes={session?.user.presence === "AVAILABLE" && session.user.online ? randomCallModes : []}
     busy={busy || matchingMode !== null || Boolean(call && ["QUEUED","RINGING","ACTIVE"].includes(call.status))}
     favourite={Boolean(displayPerson && favouritesState.favouriteIds.has(displayPerson.id))}
     favouriteReady={Boolean(session && displayPerson && favouritesState.loadedAt !== null && !favouritesState.error && !favouriteUpdatingId && !personBlocked)}

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AccessibilityInfo, Alert, Animated, BackHandler, Modal, SectionList, StyleSheet, View, useWindowDimensions, type GestureResponderEvent } from "react-native";
+import { Alert, BackHandler, Modal, SectionList, StyleSheet, View, useWindowDimensions, type GestureResponderEvent } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import type { AuthSession, CallHistoryItem, CallMode, UserProfile } from "@uokay/contracts";
 import { LocalizedPressable as Pressable, LocalizedText as Text } from "./localization";
@@ -10,12 +10,14 @@ import { getCallHistoryPage } from "./services/api";
 import { favouritesStore, useFavouritesStore } from "./favourites-store";
 import { disableFavouriteOnlinePush, enableFavouriteOnlinePush } from "./NativePushRegistration";
 import { callerAllowsCallMode, callerCallModeDisabledHint, type CallerCallPreferences } from "./caller-call-mode";
-import { callStatusLabel, canStartCall, contextMenuPosition, formatConnectedDuration, groupCallHistoryByDate, favouriteReadyToTalk } from "./sessions-model";
+import { callStatusLabel, contextMenuPosition, formatConnectedDuration, groupCallHistoryByDate, favouriteReadyToTalk, freshCallPresence, resolveHistoryPeer, sessionCallEnabled, dispatchSessionCall } from "./sessions-model";
+
+import { FavouriteReadyBadge, useReducedMotion } from "./FavouriteReadyBadge";
 
 type Tab = "recents" | "favourites";
 type MenuTarget = { profile: UserProfile; x: number; y: number };
 
-export function SessionsScreen({ session, balance, balanceLoading, onWallet, onCall, onProfile, onReport, onBlock, active, initialTab = "recents", onTabChange }: {
+export function SessionsScreen({ session, balance, balanceLoading, onWallet, onCall, onProfile, onReport, onBlock, active, callBusy, initialTab = "recents", onTabChange }: {
   session: AuthSession;
   balance: number | null;
   balanceLoading: boolean;
@@ -25,6 +27,7 @@ export function SessionsScreen({ session, balance, balanceLoading, onWallet, onC
   onReport: (profile: UserProfile) => void;
   onBlock: (profile: UserProfile) => Promise<boolean>;
   active: boolean;
+  callBusy: boolean;
   initialTab?: "recents" | "favourites";
   onTabChange?: (tab: "recents" | "favourites") => void;
 }) {
@@ -41,7 +44,8 @@ export function SessionsScreen({ session, balance, balanceLoading, onWallet, onC
   const notifyWhenOnline = favouritesState.notifyWhenOnline;
   const favouritesLoading = favouritesState.loading;
   const [favouritesPullRefreshing, setFavouritesPullRefreshing] = useState(false);
-  const [reducedMotion, setReducedMotion] = useState(true);
+  const reducedMotion = useReducedMotion(active && tab === "favourites");
+  const [historyPresenceAt, setHistoryPresenceAt] = useState<Record<string, number>>({});
   const [presenceClock, setPresenceClock] = useState(() => Date.now());
   const favouritesError = favouritesState.error ? "Favourites are unavailable. Check your connection and retry." : "";
   const [savingPreference, setSavingPreference] = useState(false);
@@ -66,6 +70,11 @@ export function SessionsScreen({ session, balance, balanceLoading, onWallet, onC
       const result = await getCallHistoryPage(session, nextPage, 30);
       if (!mountedRef.current) return;
       setHistoryOffline(Boolean(result.offline));
+      const fetchedAt = Date.now();
+      setHistoryPresenceAt(previous => result.offline ? {} : {
+        ...(reset ? {} : previous),
+        ...Object.fromEntries(result.items.map(item => [item.id, fetchedAt])),
+      });
       const merged = reset ? result.items : [...history, ...result.items];
       const unique = new Map<string, CallHistoryItem>();
       for (const item of merged) unique.set(item.id, item);
@@ -91,28 +100,13 @@ export function SessionsScreen({ session, balance, balanceLoading, onWallet, onC
   };
 
   useEffect(() => {
-    if (!active || tab !== "favourites") return;
-    let mounted = true;
-    let changed = false;
-    const subscription = AccessibilityInfo.addEventListener("reduceMotionChanged", value => {
-      changed = true;
-      setReducedMotion(value);
-    });
-    setReducedMotion(true);
-    void AccessibilityInfo.isReduceMotionEnabled().then(value => {
-      if (mounted && !changed) setReducedMotion(value);
-    }).catch(() => undefined);
-    return () => { mounted = false; subscription.remove(); };
-  }, [active, tab]);
-
-  useEffect(() => {
-    if (!active || tab !== "favourites") return;
+    if (!active) return;
     setPresenceClock(Date.now());
-    const stamp = favouritesState.loadedAt;
-    if (stamp === null) return;
-    const expiry = setTimeout(() => setPresenceClock(Date.now()), Math.max(0, stamp + 45_001 - Date.now()));
-    return () => clearTimeout(expiry);
-  }, [active, tab, favouritesState.loadedAt]);
+    const stamps = [...new Set([favouritesState.loadedAt, ...Object.values(historyPresenceAt)])].filter((stamp): stamp is number => stamp !== null && freshCallPresence(stamp));
+    if (!stamps.length) return;
+    const timers = stamps.map(stamp => setTimeout(() => setPresenceClock(Date.now()), Math.max(0, stamp + 45_001 - Date.now())));
+    return () => timers.forEach(clearTimeout);
+  }, [active, tab, favouritesState.loadedAt, historyPresenceAt]);
 
   const loadFavouritesRef = useRef(loadFavourites);
   loadFavouritesRef.current = loadFavourites;
@@ -121,7 +115,7 @@ export function SessionsScreen({ session, balance, balanceLoading, onWallet, onC
   useEffect(() => {
     if (!active) return;
     if (tab === "recents") void loadHistoryRef.current(true);
-    else void loadFavouritesRef.current();
+    void loadFavouritesRef.current();
   }, [active, tab, session.user.id]);
 
   useEffect(() => {
@@ -131,7 +125,7 @@ export function SessionsScreen({ session, balance, balanceLoading, onWallet, onC
   }, [active, tab, historyPage]);
 
   useEffect(() => {
-    if (!active || tab !== "favourites") return;
+    if (!active) return;
     const timer = setInterval(() => void loadFavouritesRef.current(), 20_000);
     return () => clearInterval(timer);
   }, [active, tab]);
@@ -203,9 +197,9 @@ export function SessionsScreen({ session, balance, balanceLoading, onWallet, onC
   };
 
   const renderHistory = ({ item }: { item: CallHistoryItem }) => <HistoryRow
-    item={item}
+    item={{ ...item, participant: resolveHistoryPeer(item, favouritesState.error ? [] : favourites, favouritesState.loadedAt, Math.max(presenceClock, Date.now())) }}
     caller={session.user}
-    callsEnabled={!historyOffline && !historyError && session.user.presence === "AVAILABLE" && session.user.online}
+    callsEnabled={active && !callBusy && !historyOffline && !historyError && freshCallPresence(historyPresenceAt[item.id], Math.max(presenceClock, Date.now())) && session.user.presence === "AVAILABLE" && session.user.online}
     isBlocked={historyOffline || item.interactionAllowed === false || Boolean(item.participant && blockedUserIds.has(item.participant.id))}
     changing={changingFavourite === item.participant?.id}
     onCall={onCall}
@@ -253,7 +247,7 @@ export function SessionsScreen({ session, balance, balanceLoading, onWallet, onC
         sections={[{ title: "", data: favourites }]}
         keyExtractor={profile => profile.id}
         renderSectionHeader={() => <NotificationPreference enabled={notifyWhenOnline} saving={savingPreference} onToggle={() => void toggleNotifications()} onLearnMore={() => setLearnMore(true)} />}
-        renderItem={({ item }) => <FavouriteRow profile={item} caller={session.user} changing={changingFavourite === item.id} callsEnabled={!favouritesError && !blockedUserIds.has(item.id) && session.user.presence === "AVAILABLE" && session.user.online} presenceLoadedAt={favouritesState.loadedAt} presenceClock={presenceClock} active={active} reducedMotion={reducedMotion} onCall={onCall} onProfile={onProfile} onMenu={showMenu} />}
+        renderItem={({ item }) => <FavouriteRow profile={item} caller={session.user} changing={changingFavourite === item.id} callsEnabled={active && !callBusy && !favouritesError && freshCallPresence(favouritesState.loadedAt, Math.max(presenceClock, Date.now())) && !blockedUserIds.has(item.id) && session.user.presence === "AVAILABLE" && session.user.online} presenceLoadedAt={favouritesState.loadedAt} presenceClock={presenceClock} active={active} reducedMotion={reducedMotion} onCall={onCall} onProfile={onProfile} onMenu={showMenu} />}
         refreshing={favouritesPullRefreshing}
         onRefresh={() => void pullRefreshFavourites()}
         stickySectionHeadersEnabled={false}
@@ -282,8 +276,8 @@ export function SessionsScreen({ session, balance, balanceLoading, onWallet, onC
 
 function HistoryRow({ item, caller, changing, callsEnabled, isBlocked, onCall, onProfile, onMenu }: { item: CallHistoryItem; caller: CallerCallPreferences; changing: boolean; callsEnabled: boolean; isBlocked: boolean; onCall: (profile: UserProfile, mode: CallMode) => void; onProfile: (profile: UserProfile) => void; onMenu: (profile: UserProfile, event: GestureResponderEvent) => void }) {
   const profile = item.participant;
-  const canCallAudio = canStartCall(profile, "AUDIO", callsEnabled && !isBlocked && callerAllowsCallMode(caller, "AUDIO"));
-  const canCallVideo = canStartCall(profile, "VIDEO", callsEnabled && !isBlocked && callerAllowsCallMode(caller, "VIDEO"));
+  const canCallAudio = sessionCallEnabled(profile, caller, "AUDIO", callsEnabled && !isBlocked && !changing);
+  const canCallVideo = sessionCallEnabled(profile, caller, "VIDEO", callsEnabled && !isBlocked && !changing);
   const at = Date.parse(item.createdAt);
   const time = Number.isNaN(at) ? "Time unavailable" : new Date(at).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
   const duration = (item as CallHistoryItem & { connectedDurationSeconds?: number | null }).connectedDurationSeconds;
@@ -293,36 +287,16 @@ function HistoryRow({ item, caller, changing, callsEnabled, isBlocked, onCall, o
       <View style={styles.identityCopy}><View style={styles.nameLine}><Text numberOfLines={1} style={styles.name}>{profile.nickname}</Text>{profile.presence === "AVAILABLE" && profile.online ? <View accessibilityLabel="Online" style={styles.onlineDot} /> : null}</View><Text style={styles.detail}>{item.direction === "INCOMING" ? "Incoming" : "Outgoing"} · {time}</Text><View style={styles.callTypeLine}><Ionicons name={item.mode === "AUDIO" ? "call-outline" : "videocam-outline"} size={12} color={colors.textMuted} /><Text style={styles.detail}>{callStatusLabel(item.status)}{duration !== null && duration !== undefined ? ` · ${formatConnectedDuration(duration)}` : ""}</Text></View></View>
     </Pressable> : <View style={styles.identity}><ProfileAvatar displayName="Unavailable participant" size={48} /><View style={styles.identityCopy}><Text style={styles.name}>Unavailable participant</Text><Text style={styles.detail}>{time} · {callStatusLabel(item.status)}</Text>{duration !== null && duration !== undefined ? <Text style={styles.detail}>{formatConnectedDuration(duration)}</Text> : null}</View></View>}
     <View style={styles.actions}>
-      <Pressable accessibilityRole="button" accessibilityLabel={`Audio call ${profile?.nickname ?? "participant"}`} accessibilityHint={callerAllowsCallMode(caller, "AUDIO") ? undefined : callerCallModeDisabledHint("AUDIO")} accessibilityState={{ disabled: !profile || !canCallAudio || changing }} disabled={!profile || !canCallAudio || changing} onPress={() => profile && onCall(profile, "AUDIO")} style={[styles.callButton, canCallAudio ? styles.audioEnabled : styles.disabledCall]}><Ionicons name="call-outline" size={17} color={canCallAudio ? colors.primaryButton : colors.textMuted} /></Pressable>
-      <Pressable accessibilityRole="button" accessibilityLabel={`Video call ${profile?.nickname ?? "participant"}`} accessibilityHint={callerAllowsCallMode(caller, "VIDEO") ? undefined : callerCallModeDisabledHint("VIDEO")} accessibilityState={{ disabled: !profile || !canCallVideo || changing }} disabled={!profile || !canCallVideo || changing} onPress={() => profile && onCall(profile, "VIDEO")} style={[styles.callButton, canCallVideo ? styles.videoEnabled : styles.disabledCall]}><Ionicons name="videocam-outline" size={17} color={canCallVideo ? colors.secondaryPressed : colors.textMuted} /></Pressable>
+      <Pressable accessibilityRole="button" accessibilityLabel={`Audio call ${profile?.nickname ?? "participant"}`} accessibilityHint={callerAllowsCallMode(caller, "AUDIO") ? undefined : callerCallModeDisabledHint("AUDIO")} accessibilityState={{ disabled: !profile || !canCallAudio || changing }} disabled={!profile || !canCallAudio || changing} onPress={() => dispatchSessionCall(profile, caller, "AUDIO", callsEnabled && !isBlocked && !changing, onCall)} style={[styles.callButton, canCallAudio ? styles.audioEnabled : styles.disabledCall]}><Ionicons name="call-outline" size={17} color={canCallAudio ? colors.primaryButton : colors.textMuted} /></Pressable>
+      <Pressable accessibilityRole="button" accessibilityLabel={`Video call ${profile?.nickname ?? "participant"}`} accessibilityHint={callerAllowsCallMode(caller, "VIDEO") ? undefined : callerCallModeDisabledHint("VIDEO")} accessibilityState={{ disabled: !profile || !canCallVideo || changing }} disabled={!profile || !canCallVideo || changing} onPress={() => dispatchSessionCall(profile, caller, "VIDEO", callsEnabled && !isBlocked && !changing, onCall)} style={[styles.callButton, canCallVideo ? styles.videoEnabled : styles.disabledCall]}><Ionicons name="videocam-outline" size={17} color={canCallVideo ? colors.secondaryPressed : colors.textMuted} /></Pressable>
       {profile && !isBlocked ? <Pressable accessibilityRole="button" accessibilityLabel={`More options for ${profile.nickname}`} onPress={event => onMenu(profile, event)} style={styles.more}><Ionicons name="ellipsis-vertical" size={19} color={colors.textSecondary} /></Pressable> : null}
     </View>
   </View>;
 }
 
-function FavouriteReadyBadge({ reducedMotion }: { reducedMotion: boolean }) {
-  const pulse = useRef(new Animated.Value(1)).current;
-  useEffect(() => {
-    pulse.setValue(1);
-    if (reducedMotion) return;
-    const greeting = Animated.sequence([
-      Animated.timing(pulse, { toValue: 1.18, duration: 220, useNativeDriver: true, isInteraction: false }),
-      Animated.timing(pulse, { toValue: 1, duration: 220, useNativeDriver: true, isInteraction: false }),
-      Animated.timing(pulse, { toValue: 1.12, duration: 180, useNativeDriver: true, isInteraction: false }),
-      Animated.timing(pulse, { toValue: 1, duration: 180, useNativeDriver: true, isInteraction: false }),
-    ]);
-    greeting.start();
-    return () => { greeting.stop(); pulse.stopAnimation(); pulse.setValue(1); };
-  }, [pulse, reducedMotion]);
-  return <View testID="favourite-ready-badge" style={styles.readyBadge}>
-    <Animated.View accessible={false} style={{ transform: [{ scale: pulse }] }}><Ionicons name="heart" size={12} color={colors.primaryButton} /></Animated.View>
-    <Text style={styles.readyText}>Ready to talk</Text>
-  </View>;
-}
-
 function FavouriteRow({ profile, caller, changing, callsEnabled, presenceLoadedAt, presenceClock, active, reducedMotion, onCall, onProfile, onMenu }: { profile: UserProfile; caller: CallerCallPreferences; changing: boolean; callsEnabled: boolean; presenceLoadedAt: number | null; presenceClock: number; active: boolean; reducedMotion: boolean; onCall: (profile: UserProfile, mode: CallMode) => void; onProfile: (profile: UserProfile) => void; onMenu: (profile: UserProfile, event: GestureResponderEvent) => void }) {
-  const audio = canStartCall(profile, "AUDIO", callsEnabled && profile.presence === "AVAILABLE" && callerAllowsCallMode(caller, "AUDIO"));
-  const video = canStartCall(profile, "VIDEO", callsEnabled && profile.presence === "AVAILABLE" && callerAllowsCallMode(caller, "VIDEO"));
+  const audio = sessionCallEnabled(profile, caller, "AUDIO", callsEnabled && !changing);
+  const video = sessionCallEnabled(profile, caller, "VIDEO", callsEnabled && !changing);
   const ready = favouriteReadyToTalk(profile, audio || video, changing, active, presenceLoadedAt, Math.max(presenceClock, Date.now()));
   return <View style={styles.favouriteRow}>
     <Pressable accessibilityRole="button" accessibilityLabel={`Open ${profile.nickname} profile${ready ? ", ready to talk" : ""}`} onPress={() => onProfile(profile)} style={styles.identity}>
@@ -330,8 +304,8 @@ function FavouriteRow({ profile, caller, changing, callsEnabled, presenceLoadedA
       <View style={styles.identityCopy}><View style={styles.nameLine}><Text numberOfLines={1} style={styles.name}>{profile.nickname}</Text>{profile.presence === "AVAILABLE" && profile.online ? <View accessibilityLabel="Online" style={styles.onlineDot} /> : null}</View>{ready ? <FavouriteReadyBadge reducedMotion={reducedMotion} /> : <Text style={styles.detail}>{profile.presence === "AVAILABLE" && profile.online ? "Available" : profile.presence === "BUSY" ? "Busy" : "Offline"}</Text>}</View>
     </Pressable>
     <View style={styles.actions}>
-      <Pressable accessibilityRole="button" accessibilityLabel={`Audio call ${profile.nickname}`} accessibilityHint={callerAllowsCallMode(caller, "AUDIO") ? undefined : callerCallModeDisabledHint("AUDIO")} accessibilityState={{ disabled: !audio || changing }} disabled={!audio || changing} onPress={() => onCall(profile, "AUDIO")} style={[styles.callButton, audio ? styles.audioEnabled : styles.disabledCall]}><Ionicons name="call-outline" size={17} color={audio ? colors.primaryButton : colors.textMuted} /></Pressable>
-      <Pressable accessibilityRole="button" accessibilityLabel={`Video call ${profile.nickname}`} accessibilityHint={callerAllowsCallMode(caller, "VIDEO") ? undefined : callerCallModeDisabledHint("VIDEO")} accessibilityState={{ disabled: !video || changing }} disabled={!video || changing} onPress={() => onCall(profile, "VIDEO")} style={[styles.callButton, video ? styles.videoEnabled : styles.disabledCall]}><Ionicons name="videocam-outline" size={17} color={video ? colors.secondaryPressed : colors.textMuted} /></Pressable>
+      <Pressable accessibilityRole="button" accessibilityLabel={`Audio call ${profile.nickname}`} accessibilityHint={callerAllowsCallMode(caller, "AUDIO") ? undefined : callerCallModeDisabledHint("AUDIO")} accessibilityState={{ disabled: !audio || changing }} disabled={!audio || changing} onPress={() => dispatchSessionCall(profile, caller, "AUDIO", callsEnabled && !changing, onCall)} style={[styles.callButton, audio ? styles.audioEnabled : styles.disabledCall]}><Ionicons name="call-outline" size={17} color={audio ? colors.primaryButton : colors.textMuted} /></Pressable>
+      <Pressable accessibilityRole="button" accessibilityLabel={`Video call ${profile.nickname}`} accessibilityHint={callerAllowsCallMode(caller, "VIDEO") ? undefined : callerCallModeDisabledHint("VIDEO")} accessibilityState={{ disabled: !video || changing }} disabled={!video || changing} onPress={() => dispatchSessionCall(profile, caller, "VIDEO", callsEnabled && !changing, onCall)} style={[styles.callButton, video ? styles.videoEnabled : styles.disabledCall]}><Ionicons name="videocam-outline" size={17} color={video ? colors.secondaryPressed : colors.textMuted} /></Pressable>
       <Pressable accessibilityRole="button" accessibilityLabel={`More options for ${profile.nickname}`} onPress={event => onMenu(profile, event)} style={styles.more}><Ionicons name="ellipsis-vertical" size={19} color={colors.textSecondary} /></Pressable>
     </View>
   </View>;
@@ -355,8 +329,6 @@ const styles = StyleSheet.create({
   heading: { color: colors.textPrimary, fontSize: 25, fontWeight: "800", marginBottom: 12 }, tabCards: { flexDirection: "row", gap: spacing.xsmall, padding: spacing.xsmall, marginBottom: 8, borderRadius: radius.pill, backgroundColor: colors.pinkSurfaceSoft }, tabCard: { flex: 1, minHeight: sizes.button.minHeight, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: spacing.small, paddingHorizontal: spacing.small, borderWidth: 1, borderColor: colors.border, borderRadius: radius.pill, backgroundColor: colors.white }, tabCardActive: { borderColor: colors.primaryButton, backgroundColor: colors.primaryButton }, tabLabel: { color: colors.textPrimary, fontSize: 15, fontWeight: "700" }, tabLabelActive: { color: colors.white },
   list: { flex: 1 }, listContent: { paddingBottom: 18, flexGrow: 1 }, dateHeader: { color: colors.textSecondary, fontSize: 12, fontWeight: "800", letterSpacing: 0.5, paddingTop: 12, paddingBottom: 5 }, row: { minHeight: 80, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8, paddingVertical: 10, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: colors.border }, favouriteRow: { minHeight: 76, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8, paddingVertical: 9, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
   identity: { flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 10 }, identityCopy: { flex: 1, minWidth: 0, gap: 3 }, nameLine: { flexDirection: "row", alignItems: "center", gap: 5 }, name: { color: colors.textPrimary, fontSize: 15, fontWeight: "700", flexShrink: 1 }, detail: { color: colors.textMuted, fontSize: 11 }, callTypeLine: { flexDirection: "row", alignItems: "center", gap: 4 }, onlineDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: colors.success }, actions: { flexDirection: "row", alignItems: "center", gap: 6 }, callButton: { width: sizes.touchTarget, height: sizes.touchTarget, alignItems: "center", justifyContent: "center", borderRadius: 14, borderWidth: 1 }, audioEnabled: { borderColor: colors.pinkBorder, backgroundColor: colors.pinkSurface }, videoEnabled: { borderColor: colors.blueBorder, backgroundColor: colors.blueSurface }, disabledCall: { borderColor: colors.border, backgroundColor: colors.offlineSurface }, more: { width: sizes.touchTarget, height: sizes.touchTarget, alignItems: "center", justifyContent: "center" },
-  readyBadge: { alignSelf: "flex-start", maxWidth: "100%", flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 6, paddingVertical: 4, borderRadius: 9, backgroundColor: colors.pinkSurfaceSoft, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.pinkBorder },
-  readyText: { flexShrink: 1, color: colors.primaryButton, fontSize: 11, lineHeight: 14, fontWeight: "700" },
   preference: { gap: 7, padding: 13, marginTop: 10, marginBottom: 8, borderRadius: 16, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white }, preferenceTop: { flexDirection: "row", alignItems: "center", gap: 10 }, preferenceCopy: { flex: 1, gap: 2 }, preferenceTitle: { color: colors.textPrimary, fontSize: 13, lineHeight: 18, fontWeight: "700" }, preferenceExplain: { color: colors.textMuted, fontSize: 11, lineHeight: 16 }, learnLink: { color: colors.primaryButton, fontSize: 12, fontWeight: "700" }, switchTrack: { width: 48, height: 29, padding: 3, justifyContent: "center", borderRadius: 20, backgroundColor: colors.border }, switchOn: { backgroundColor: colors.primaryButton }, switchKnob: { width: 23, height: 23, borderRadius: 12, backgroundColor: colors.white }, switchKnobOn: { alignSelf: "flex-end" },
   offlineNotice: { color: colors.textSecondary, fontSize: 12, lineHeight: 18, padding: 10, marginTop: 8, borderRadius: 12, backgroundColor: colors.offlineSurface }, error: { flexDirection: "row", alignItems: "center", gap: 8, padding: 10, marginVertical: 8, borderRadius: 12, backgroundColor: colors.errorSurface }, errorText: { flex: 1, color: colors.error, fontSize: 12 }, retry: { paddingHorizontal: 9, paddingVertical: 6 }, retryText: { color: colors.primaryButton, fontWeight: "800" }, loading: { paddingVertical: 24, alignItems: "center" }, empty: { alignItems: "center", gap: 8, paddingHorizontal: 20, paddingVertical: 36 }, emptyTitle: { color: colors.textPrimary, fontWeight: "800", fontSize: 16 }, emptyBody: { color: colors.textSecondary, fontSize: 13, textAlign: "center" },
   menuRoot: { flex: 1, backgroundColor: "transparent" }, menu: { position: "absolute", width: 218, paddingVertical: 5, borderRadius: 14, backgroundColor: colors.white, borderWidth: 1, borderColor: colors.border, elevation: 12, shadowColor: colors.textPrimary, shadowOpacity: 0.18, shadowRadius: 16, shadowOffset: { width: 0, height: 6 } }, menuItem: { minHeight: 47, flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 14 }, menuLabel: { color: colors.textPrimary, fontSize: 13, fontWeight: "600" },

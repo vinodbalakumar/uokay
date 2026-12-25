@@ -108,7 +108,7 @@ const ProfileCard = memo(function ProfileCard({
           <Ionicons name={favourite ? "heart" : "heart-outline"} size={20} color={colors.primary} />
         </Pressable>
       </View>
-      {locationName ? <Pressable accessibilityRole="button" accessibilityLabel={`Open ${profile.nickname}'s profile`} onPress={onOpen} style={styles.metaLine}><Ionicons name="location-outline" size={15} color={colors.textMuted} /><Text numberOfLines={1} style={styles.meta}>{locationName}</Text></Pressable> : null}
+      {locationName ? <Pressable accessibilityRole="button" accessibilityLabel={`Open ${profile.nickname}'s profile, ${locationName}`} onPress={onOpen} style={[styles.metaLine, { alignItems: "flex-start" }]}><Ionicons name="location-outline" size={15} color={colors.textMuted} /><Text style={styles.meta}>{locationName}</Text></Pressable> : null}
       {profile.languages.length ? <View style={styles.metaLine}><Ionicons name="globe-outline" size={15} color={colors.textMuted} /><Text numberOfLines={1} style={styles.meta}>{profile.languages.join(" · ")}</Text></View> : null}
       {profile.interests.length ? <View style={styles.interests}>{profile.interests.slice(0, 2).map(interest => <View key={interest} style={styles.interestChip}><Text translateContent={false} numberOfLines={1} style={styles.interestText}>{interest}</Text></View>)}</View> : null}
       <View style={styles.callRow}>{callButton("AUDIO")}{callButton("VIDEO")}</View>

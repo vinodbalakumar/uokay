@@ -1,4 +1,5 @@
 import type { CallHistoryItem, CallMode, UserProfile } from "@uokay/contracts";
+import type { CallerCallPreferences } from "./caller-call-mode";
 
 export type CallHistorySection = { title: string; data: CallHistoryItem[] };
 export type ContextMenuPosition = { top: number; right: number };
@@ -25,10 +26,31 @@ export function canStartCall(profile: UserProfile | null | undefined, mode: Call
   return Boolean(requestSucceeded && profile?.presence === "AVAILABLE" && profile.online && (mode === "AUDIO" ? profile.audioCallsEnabled : profile.videoCallsEnabled));
 }
 
+export function freshCallPresence(stamp: number | null | undefined, now = Date.now()): boolean {
+  return stamp !== null && stamp !== undefined && Number.isFinite(stamp) && now >= stamp && now - stamp <= 45_000;
+}
+
+/** Older history APIs omit live call-state relations; a fresh saved-profile result can supply the same peer's presence. */
+export function resolveHistoryPeer(item: CallHistoryItem, saved: readonly UserProfile[], savedAt: number | null, now = Date.now()): UserProfile | null {
+  const peer = item.participant;
+  if (!peer || item.interactionAllowed === false || peer.presence !== "UNKNOWN" || !freshCallPresence(savedAt, now)) return peer;
+  return saved.find(profile => profile.id === peer.id) ?? peer;
+}
+
+export function sessionCallEnabled(profile: UserProfile | null | undefined, caller: CallerCallPreferences, mode: CallMode, available: boolean): boolean {
+  return canStartCall(profile, mode, available && (mode === "AUDIO" ? caller.audioCallsEnabled : caller.videoCallsEnabled) === true);
+}
+
+export function dispatchSessionCall(profile: UserProfile | null | undefined, caller: CallerCallPreferences, mode: CallMode, available: boolean, onCall: (profile: UserProfile, mode: CallMode) => void): boolean {
+  if (!profile || !sessionCallEnabled(profile, caller, mode, available)) return false;
+  onCall(profile, mode);
+  return true;
+}
+
 /** An availability label is not a message from the other person. Do not show it for stale or unusable presence. */
 export function favouriteReadyToTalk(profile: UserProfile, usableMode: boolean, changing: boolean, active: boolean, loadedAt: number | null, now = Date.now()): boolean {
   return Boolean(active && usableMode && !changing && profile.online && profile.presence === "AVAILABLE" &&
-    loadedAt !== null && Number.isFinite(loadedAt) && now >= loadedAt && now - loadedAt <= 45_000);
+    freshCallPresence(loadedAt, now));
 }
 
 export function formatConnectedDuration(seconds: number): string {

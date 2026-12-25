@@ -81,6 +81,30 @@ describe("CallsService history direction", () => {
     expect(history.items[0]).not.toHaveProperty("participant.phoneE164");
   });
 
+  it("loads both current engaged-call relations for every peer and preserves current online/busy mode availability", async () => {
+    const available = { ...user(otherId, "Other member"), lastSeenAt: new Date(), initiatedCalls: [], receivedCalls: [], videoCallsEnabled: false };
+    const busy = { ...available, receivedCalls: [{ id: "other-active" }] };
+    const findMany = jest.fn(async (_args: unknown) => [
+      { ...call(otherId, viewerId), initiator: available },
+      { ...call(viewerId, otherId), receiver: busy },
+    ]);
+    const prisma = {
+      callSession: { findMany, count: async () => 2 },
+      $transaction: async (operations: Promise<unknown>[]) => Promise.all(operations),
+    };
+    const history = await new CallsService(prisma as unknown as PrismaService).history(viewerId, 1, 20);
+    for (const relation of ["initiator", "receiver"]) {
+      expect(findMany).toHaveBeenCalledWith(expect.objectContaining({
+        include: expect.objectContaining({ [relation]: { include: expect.objectContaining({
+          initiatedCalls: { where: { status: { in: ["QUEUED", "RINGING", "ACTIVE"] } }, select: { id: true } },
+          receivedCalls: { where: { status: { in: ["QUEUED", "RINGING", "ACTIVE"] } }, select: { id: true } },
+        }) } }),
+      }));
+    }
+    expect(history.items[0]).toMatchObject({ direction: "INCOMING", participant: { id: otherId, presence: "AVAILABLE", online: true, audioCallsEnabled: true, videoCallsEnabled: false } });
+    expect(history.items[1]).toMatchObject({ direction: "OUTGOING", participant: { id: otherId, presence: "BUSY" } });
+  });
+
   it("reports connected duration only from actual start and end timestamps", async () => {
     const connected = { ...call(otherId, viewerId), startedAt: new Date("2026-12-01T00:00:00.500Z"), endedAt: new Date("2026-12-01T00:02:10.900Z") };
     const notConnected = { ...call(otherId, viewerId, "CANCELLED"), startedAt: null, endedAt: new Date("2026-12-01T00:02:10.900Z") };

@@ -746,12 +746,21 @@ export class CallsService {
 
   async history(userId: string, page: number, pageSize: number): Promise<{ items: CallHistoryItem[]; page: number; pageSize: number; total: number }> {
     const where = { OR: [{ initiatorId: userId }, { receiverId: userId }] };
+    // Profile presence is UNKNOWN unless both current engaged-call relations are loaded.
+    // Use the same safe relation filter for incoming and outgoing history peers.
+    const peerPresence = {
+      defaultAvatar: true,
+      blocksMade: { where: { blockedId: userId }, select: { id: true } },
+      blocksReceived: { where: { blockerId: userId }, select: { id: true } },
+      initiatedCalls: { where: { status: { in: ENGAGED_CALL_STATUSES } }, select: { id: true } },
+      receivedCalls: { where: { status: { in: ENGAGED_CALL_STATUSES } }, select: { id: true } },
+    } as const;
     const [items, total] = await this.prisma.$transaction([
       this.prisma.callSession.findMany({
         where, orderBy: [{ createdAt: "desc" }, { id: "desc" }], skip: (page - 1) * pageSize, take: pageSize,
         include: {
-          initiator: { include: { blocksMade: { where: { blockedId: userId }, select: { id: true } }, blocksReceived: { where: { blockerId: userId }, select: { id: true } } } },
-          receiver: { include: { blocksMade: { where: { blockedId: userId }, select: { id: true } }, blocksReceived: { where: { blockerId: userId }, select: { id: true } } } },
+          initiator: { include: peerPresence },
+          receiver: { include: peerPresence },
         },
       }),
       this.prisma.callSession.count({ where }),
