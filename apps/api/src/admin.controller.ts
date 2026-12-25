@@ -4,12 +4,14 @@ import type { Request } from "express";
 import { PrismaService } from "./prisma.service.js";
 import { AdminAuthService } from "./admin-auth.service.js";
 import { AdminAuthGuard } from "./admin-auth.guard.js";
-import { AdminFinanceQueryDto, AdminListQueryDto, AdminLoginDto, AdminUserAccessDto, AdminUsersQueryDto, ReviewCreatorDto, ReviewSafetyReportDto, UpdatePublicRequestStatusDto } from "./dto.js";
+import { AdminCelebrityDesignationDto, AdminFinanceQueryDto, AdminListQueryDto, AdminLoginDto, AdminUserAccessDto, AdminUsersQueryDto, ReviewCreatorDto, ReviewSafetyReportDto, UpdatePublicRequestStatusDto } from "./dto.js";
 import { data } from "./http.js";
 import { maskPhone } from "./security.js";
+import { calculateAge } from "./users.js";
+import { qaFeaturedTarget } from "./qa-featured-celebrity.js";
 import { CurrentAdmin } from "./admin-current.decorator.js";
 import type { AdminClaims } from "./admin-auth.guard.js";
-import { canManagePublicSupport, canManageUserAccess, canReadAdminResource, canReadUserDetails, canReviewCreator, canReviewSafetyReports, type AdminReadResource } from "./admin-authorization.js";
+import { canManageCelebrityDesignation, canManagePublicSupport, canManageUserAccess, canReadAdminResource, canReadUserDetails, canReviewCreator, canReviewSafetyReports, type AdminReadResource } from "./admin-authorization.js";
 import { PublicSupportService } from "./public-support.service.js";
 import { ChangeAdminPasswordDto } from "./admin-password.dto.js";
 import { AdminPasswordService } from "./admin-password.service.js";
@@ -98,7 +100,7 @@ export class AdminController {
     const user = await this.prisma.user.findUnique({
       where: { id },
       select: {
-        id: true, phoneE164: true, nickname: true, status: true, presencePreference: true, presencePreferenceExpiresAt: true, isDevelopmentSeed: true,
+        id: true, phoneE164: true, nickname: true, status: true, celebrityApproved: true, presencePreference: true, presencePreferenceExpiresAt: true, isDevelopmentSeed: true,
         createdAt: true, lastSeenAt: true,
         _count: { select: { reportsAbout: true, initiatedCalls: true, receivedCalls: true, blocksReceived: true } },
       },
@@ -115,6 +117,7 @@ export class AdminController {
       id: user.id,
       phoneMasked: maskPhone(user.phoneE164),
       nickname: user.nickname,
+      celebrityApproved: user.celebrityApproved,
       status: user.status,
       presencePreference: user.presencePreference,
       presencePreferenceExpiresAt: user.presencePreferenceExpiresAt?.toISOString() ?? null,
@@ -220,6 +223,47 @@ export class AdminController {
       }, { isolationLevel: "Serializable" }));
     } catch (error) {
       if (isSerializationError(error)) throw new ConflictException({ code: "CREATOR_APPLICATION_CHANGED", message: "Another administrator updated this application. Refresh the queue." });
+      throw error;
+    }
+  }
+
+  @Patch("users/:id/celebrity")
+  @HttpCode(HttpStatus.OK)
+  async designateCelebrity(@CurrentAdmin() admin: AdminClaims, @Param("id", ParseUUIDPipe) id: string, @Body() body: AdminCelebrityDesignationDto) {
+    if (!canManageCelebrityDesignation(admin.role)) {
+      throw new ForbiddenException({ code: "ADMIN_ROLE_FORBIDDEN", message: "Only administrators can manage celebrity designation." });
+    }
+    const reason = typeof body.reason === "string" ? body.reason.trim() : "";
+    const qaFeatured = body.qaFeatured === true;
+    if (typeof body.approved !== "boolean" || (body.qaFeatured !== undefined && typeof body.qaFeatured !== "boolean") || reason.length < 3 || reason.length > 240) {
+      throw new ConflictException({ code: "CELEBRITY_REVIEW_REASON_REQUIRED", message: "An explicit review decision and private reason are required." });
+    }
+    try {
+      return data(await this.prisma.$transaction(async (tx) => {
+        const user = await tx.user.findUnique({
+          where: { id },
+          select: { id: true, celebrityApproved: true, featuredCelebrityQa: true, phoneE164: true, status: true, qaTestAccount: true, isDevelopmentSeed: true, dateOfBirth: true, acceptedPrivacyAt: true, acceptedTermsAt: true, updatedAt: true },
+        });
+        if (!user) throw new NotFoundException({ code: "USER_NOT_FOUND", message: "Member was not found." });
+        if (qaFeatured) {
+          if (!(await qaFeaturedTarget(user, admin.sub)) || user.celebrityApproved) throw new ForbiddenException({ code:"QA_FEATURED_CELEBRITY_FORBIDDEN", message:"This private designation is limited to the owner-bound QA profile." });
+          if (user.featuredCelebrityQa === body.approved) return { id, featuredCelebrity: user.featuredCelebrityQa, changed:false };
+          const transition=await tx.user.updateMany({where:{id,featuredCelebrityQa:user.featuredCelebrityQa,updatedAt:user.updatedAt},data:{featuredCelebrityQa:body.approved}});
+          if(transition.count!==1) throw new ConflictException({code:"CELEBRITY_DESIGNATION_CHANGED",message:"Member changed during review. Refresh the member record."});
+          await tx.adminAuditLog.create({data:{adminId:admin.sub,action:body.approved?"QA_FEATURED_CELEBRITY_APPROVED":"QA_FEATURED_CELEBRITY_REVOKED",targetType:"User",targetId:id,metadata:{previous:user.featuredCelebrityQa,approved:body.approved,reason}}});
+          return {id,featuredCelebrity:body.approved,changed:true};
+        }
+        if (body.approved && (user.status !== "ACTIVE" || user.qaTestAccount || user.featuredCelebrityQa || user.isDevelopmentSeed || !user.dateOfBirth || calculateAge(user.dateOfBirth) < 18 || !user.acceptedTermsAt || !user.acceptedPrivacyAt)) {
+          throw new ConflictException({ code: "CELEBRITY_DESIGNATION_UNAVAILABLE", message: "Only eligible, active adult members can receive celebrity designation." });
+        }
+        if (user.celebrityApproved === body.approved) return { id, celebrityApproved: user.celebrityApproved, changed: false };
+        const transition = await tx.user.updateMany({ where: { id, celebrityApproved: user.celebrityApproved, updatedAt: user.updatedAt }, data: { celebrityApproved: body.approved } });
+        if (transition.count !== 1) throw new ConflictException({ code: "CELEBRITY_DESIGNATION_CHANGED", message: "Member changed during review. Refresh the member record." });
+        await tx.adminAuditLog.create({ data: { adminId: admin.sub, action: body.approved ? "CELEBRITY_APPROVED" : "CELEBRITY_REVOKED", targetType: "User", targetId: id, metadata: { previous: user.celebrityApproved, approved: body.approved, reason } } });
+        return { id, celebrityApproved: body.approved, changed: true };
+      }, { isolationLevel: "Serializable" }));
+    } catch (error) {
+      if (isSerializationError(error)) throw new ConflictException({ code: "CELEBRITY_DESIGNATION_CHANGED", message: "Another administrator updated the member. Refresh the member record." });
       throw error;
     }
   }

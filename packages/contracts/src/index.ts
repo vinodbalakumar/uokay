@@ -33,6 +33,10 @@ export interface DefaultAvatarSummary {
 export interface UserProfile {
   id: string;
   nickname: string;
+  /** Explicit administrator-approved celebrity classification only; not identity verification. */
+  celebrityApproved?: boolean;
+  /** Private owner-authorized featured QA classification; never returned to public viewers. */
+  featuredCelebrity?: true;
   /** Public integer age only; date of birth is never included in discovery. */
   age: number | null;
   /** Presence state from the API; UNKNOWN must not be rendered as online. */

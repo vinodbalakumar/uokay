@@ -310,3 +310,14 @@ export class SendChatMessageDto {
 }
 
 export const SUPPORTED_MATCH_MODES = ["AUDIO", "VIDEO"] as const;
+
+export class AdminCelebrityDesignationDto {
+  @IsOptional() @IsBoolean()
+  qaFeatured?: boolean;
+  @IsBoolean()
+  approved!: boolean;
+
+  // Private administrative rationale, not a public profile field.
+  @IsString() @Length(3, 240)
+  reason!: string;
+}

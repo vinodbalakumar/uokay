@@ -7,6 +7,7 @@ type ProfileRecord = Pick<User,
   "id" | "dateOfBirth" | "nickname" | "avatarUrl" | "bio" | "languages" | "interests" | "lastSeenAt" | "callAvailability" |
   "gender" | "audioCallsEnabled" | "videoCallsEnabled" | "defaultAvatarId"
 > & {
+  celebrityApproved?: boolean;
   locationName?: string | null;
   autoLocationEnabled?: boolean;
   showLocation?: boolean;
@@ -34,6 +35,7 @@ export function toUserProfile(user: ProfileRecord, options: { activeCall?: boole
   return {
     id: user.id,
     nickname: user.nickname,
+    celebrityApproved: user.celebrityApproved === true,
     age: user.dateOfBirth ? calculateAge(user.dateOfBirth) : null,
     presence,
     offlineSinceAt: offlineSinceAt?.toISOString() ?? null,

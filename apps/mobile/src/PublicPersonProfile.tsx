@@ -54,6 +54,7 @@ export function PublicPersonProfile(props: Props) {
       <View testID="public-person-hero" style={styles.hero}>
         <View style={styles.portrait}><ProfileAvatar imageUri={p.avatarUrl} fallbackImageUri={p.defaultAvatar?.assetKey} displayName={p.nickname} gender={p.gender} size={portraitSize}/></View>
         <Text accessibilityRole="header" style={styles.name}>{p.nickname}</Text>
+        {p.celebrityApproved === true && props.fresh && !props.blocked ? <View accessibilityLabel="Celebrity" style={styles.celebrityBadge}><Ionicons name="star" color={colors.secondaryPressed} size={13}/><Text style={styles.celebrityLabel}>Celebrity</Text></View> : null}
         <View style={styles.status} accessibilityLabel={status.label}><View style={[styles.dot,{backgroundColor:statusColor}]}/><Text style={styles.statusText}>{status.label}</Text></View>
         {location ? <View style={styles.location}><Ionicons name="location-outline" color={colors.textMuted} size={15}/><Text style={styles.detail}>{location}</Text></View> : null}
         <View style={styles.callRow}>{(["AUDIO","VIDEO"] as const).map(mode => {
@@ -90,6 +91,8 @@ const styles=StyleSheet.create({
   hero:{alignItems:"center",gap:8,borderRadius:radius.card,borderWidth:1,borderColor:colors.pinkBorderSoft,backgroundColor:colors.white,padding:16,...shadows.card},
   portrait:{backgroundColor:colors.pinkSurface,padding:5,borderRadius:100},
   name:{fontSize:23,fontWeight:"800",color:colors.textPrimary,textAlign:"center"},
+  celebrityBadge:{flexDirection:"row",alignItems:"center",gap:4,borderRadius:radius.pill,paddingHorizontal:9,paddingVertical:4,backgroundColor:colors.blueSurface,borderColor:colors.blueBorder,borderWidth:1},
+  celebrityLabel:{color:colors.secondaryPressed,fontSize:12,fontWeight:"800"},
   status:{flexDirection:"row",alignItems:"center",gap:5,backgroundColor:colors.offlineSurface,borderRadius:radius.pill,paddingHorizontal:9,paddingVertical:4},
   dot:{width:8,height:8,borderRadius:4},
   statusText:{fontSize:12,color:colors.textPrimary,fontWeight:"700"},

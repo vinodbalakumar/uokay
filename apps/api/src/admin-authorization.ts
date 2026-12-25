@@ -38,3 +38,7 @@ export function canReadSpinClaims(role: AdminRoleName): boolean {
 export function canManageReleaseNotes(role: AdminRoleName): boolean {
   return role === "ADMIN";
 }
+
+export function canManageCelebrityDesignation(role: AdminRoleName): boolean {
+  return role === "ADMIN";
+}

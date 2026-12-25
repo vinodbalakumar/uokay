@@ -6,6 +6,7 @@ import { toUserProfile } from "./users.js";
 import { configuration } from "./config.js";
 import { isActiveTemporaryQaCreatorAccess } from "./qa-temporary-creator-access.js";
 import { isQaOtpAccountAllowlisted } from "./qa-otp-credentials.js";
+import { getQaFeaturedCelebrity } from "./qa-featured-celebrity.js";
 
 const ENGAGED_CALL_STATUSES = ["QUEUED", "RINGING", "ACTIVE"] as const;
 const CREATOR_PRESENCE_PRIORITY = { AVAILABLE: 0, BUSY: 1, DO_NOT_DISTURB: 2, AWAY: 3, OFFLINE: 4, UNKNOWN: 5 } as const;
@@ -123,6 +124,13 @@ export class CreatorService {
           qaTemporary: true,
         });
       }
+    }
+    const featured = await getQaFeaturedCelebrity(this.prisma, userId);
+    if (featured && !excludedUserIds.has(featured.id)) {
+      const existing = profiles.find(profile => profile.id === featured.id);
+      // Preserve existing genuine live room only if the normal creator path verified it.
+      const promoted = existing ? { ...existing, featuredCelebrity: true as const } : featured;
+      return [promoted, ...profiles.filter(profile => profile.id !== featured.id).sort((left,right)=>CREATOR_PRESENCE_PRIORITY[left.presence]-CREATOR_PRESENCE_PRIORITY[right.presence])].slice(0,requestedLimit);
     }
     return profiles.sort((left, right) => CREATOR_PRESENCE_PRIORITY[left.presence] - CREATOR_PRESENCE_PRIORITY[right.presence]).slice(0, requestedLimit);
   }

@@ -242,6 +242,8 @@ model User {
   defaultAvatar                AvatarMaster?                 @relation(fields: [defaultAvatarId], references: [id], onDelete: SetNull)
   status                       AccountStatus                 @default(ACTIVE)
   isDevelopmentSeed            Boolean                       @default(false)
+  celebrityApproved            Boolean                       @default(false) @map("celebrity_approved")
+  featuredCelebrityQa          Boolean                       @default(false) @map("featured_celebrity_qa")
   acceptedTermsAt              DateTime
   acceptedTermsVersion         String                        @default("1.0")
   acceptedPrivacyAt            DateTime?

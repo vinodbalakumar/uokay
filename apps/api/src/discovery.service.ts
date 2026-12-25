@@ -151,7 +151,7 @@ export class DiscoveryService {
       orderBy: [{ lastSeenAt: "desc" }, { createdAt: "desc" }],
       take: MAX_DISCOVERY_WINDOW,
       select: {
-        id: true, dateOfBirth: true, nickname: true, avatarUrl: true, bio: true, languages: true,
+        id: true, dateOfBirth: true, nickname: true, avatarUrl: true, bio: true, languages: true, celebrityApproved: true,
         interests: true, lastSeenAt: true, offlineSinceAt: true, callAvailability: true, gender: true,
         audioCallsEnabled: true, videoCallsEnabled: true, defaultAvatarId: true, presencePreference: true,
         presencePreferenceStartsAt: true, presencePreferenceExpiresAt: true, locationName: true,

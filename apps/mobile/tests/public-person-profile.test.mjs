@@ -59,9 +59,11 @@ test("Home Favorites and other real entry points preserve origin, server state, 
   assert.match(app,/block\(displayPerson\)/);
 });
 
-test("No celebrity verification claim is inferred from an approved creator application",()=>{
+test("Celebrity stamp is exact explicit server classification only, not creator approval or identity",()=>{
   const contracts=readFileSync(new URL("../../../packages/contracts/src/index.ts",import.meta.url),"utf8");
   assert.match(contracts,/admin-approved creator application. No verification or schedule is implied/);
   const screen=readFileSync(new URL("../src/PublicPersonProfile.tsx",import.meta.url),"utf8");
-  assert.doesNotMatch(screen,/checkmark-circle|verified celebrity|identity verified/i);
+  assert.match(screen,/p.celebrityApproved === true && props.fresh && !props.blocked/);
+  assert.match(screen,/accessibilityLabel="Celebrity"/);
+  assert.doesNotMatch(screen,/checkmark-circle|verified celebrity|identity verified|creatorApplication|qaTemporary/i);
 });
