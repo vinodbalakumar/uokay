@@ -7,7 +7,13 @@ The additive migration adds a default-OFF singleton, call/session/revision-bound
 storage, durable recording intent and command outbox; not applied. The transaction store
 locks the job before persisting a transition and its stop/reconcile commands. The reducer
 deduplicates start, fails closed on uncertainty, and stops late provider confirmations.
-No worker, consent endpoint, toggle mutation, or capture path consumes these tables yet.
+Authenticated recording-affirmation and withdrawal routes and an Admin OFF mutation now
+use the durable store; all ON requests remain rejected and the new client only shows the
+compact affirmative action/green status when server readiness explicitly allows it.
+The current server returns OFF, no offer, for every call. OFF queues stops but cannot report
+provider stop confirmation without the worker. Restricted playback policy has a 60-second
+maximum signer contract and audit-before-access, but no actual storage signer or route.
+No worker or capture path consumes recording commands yet.
 Account-level consent is not a recording grant. P2P, simulation, unknown/legacy clients, and
 every pair except the explicit two distinct QA identities must be excluded.
 

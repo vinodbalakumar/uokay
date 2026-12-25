@@ -64,3 +64,32 @@ describe("QA call recording readiness API", () => {
     expect(f.audit).not.toHaveBeenCalled();
   });
 });
+
+describe("Admin QA recording OFF mutation", () => {
+  it("rejects ON with audit, no policy or provider changes", async () => {
+    const f = fixture("LIVEKIT");
+    await expect(f.controller.setCallRecording(admin,{enabled:true})).rejects.toMatchObject({status:409});
+    expect(f.audit).toHaveBeenCalledWith({data:expect.objectContaining({metadata:{requestedEnabled:true,decision:"UNAVAILABLE",changed:false}})});
+    expect(f.query).not.toHaveBeenCalled(); expect(f.write).not.toHaveBeenCalled();
+  });
+  it("rejects unauthorized and invalid payloads", async () => {
+    const f = fixture("LIVEKIT");
+    await expect(f.controller.setCallRecording({...admin,role:"SUPPORT"},{enabled:false})).rejects.toMatchObject({status:403});
+    await expect(f.controller.setCallRecording(admin,{enabled:"false"})).rejects.toMatchObject({status:400});
+    expect(f.query).not.toHaveBeenCalled(); expect(f.write).not.toHaveBeenCalled(); expect(f.audit).not.toHaveBeenCalled();
+  });
+  it("sets OFF and persists stop commands, does not report stop confirmed while job exists", async () => {
+    const callId = "00000000-0000-4000-8000-000000000002";
+    const query = jest.fn<(...args:unknown[])=>Promise<unknown[]>>()
+      .mockResolvedValueOnce([{enabled:true}]).mockResolvedValueOnce([{callId}])
+      .mockResolvedValueOnce([{phase:"RECORDING",egressId:"e",startOutcomePending:false}]);
+    const execute = jest.fn(async (..._args:unknown[])=>1);
+    const audit = jest.fn(async (..._args:unknown[])=>({}));
+    const db = {$queryRaw:query,$executeRaw:execute,adminAuditLog:{create:audit}};
+    const controller = new AdminController({...db,$transaction:async (fn:(tx:typeof db)=>Promise<unknown>)=>fn(db)} as unknown as PrismaService,{} as PublicSupportService,{} as AdminPasswordService);
+    const result = await controller.setCallRecording(admin,{enabled:false});
+    expect(result.data).toEqual({enabled:false,stopPending:1,stopConfirmed:false});
+    expect(execute.mock.calls.some(args=>args.includes("STOP"))).toBe(true);
+    expect(audit).toHaveBeenCalledWith({data:expect.objectContaining({metadata:{requestedEnabled:false,changed:true,stopPending:1}})});
+  });
+});

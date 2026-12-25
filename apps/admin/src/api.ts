@@ -47,6 +47,15 @@ export async function getAdminCallRecording(token: string): Promise<AdminCallRec
   return result as AdminCallRecordingStatus;
 }
 
+export async function turnOffAdminCallRecording(token: string): Promise<{enabled:false; stopPending:number; stopConfirmed:boolean}> {
+  const result = unwrapData(await request<unknown>("/admin/call-recording", token, { method:"POST", body:JSON.stringify({enabled:false}) }));
+  if (!result || typeof result !== "object" || !("enabled" in result) || result.enabled !== false
+    || !("stopPending" in result) || typeof result.stopPending !== "number" || !("stopConfirmed" in result) || typeof result.stopConfirmed !== "boolean") {
+    throw new AdminApiError("Recording disable was not confirmed.", 502);
+  }
+  return result as {enabled:false; stopPending:number; stopConfirmed:boolean};
+}
+
 export type AdminPasswordChangeInput = { currentPassword: string; newPassword: string; confirmPassword: string };
 
 export type ApiPayload = Record<string, unknown> | unknown[];

@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useState } from "react";
-import { AdminApiError, canCreateAdminAccounts, createAdminAccount, type CreateAdminAccountInput, changeAdminPassword, getAdminCallRouting, setAdminCallRouting, type AdminCallRoutingStatus, getAdminCallRecording, type AdminCallRecordingStatus } from "./api";
+import { AdminApiError, canCreateAdminAccounts, createAdminAccount, type CreateAdminAccountInput, changeAdminPassword, getAdminCallRouting, setAdminCallRouting, type AdminCallRoutingStatus, getAdminCallRecording, turnOffAdminCallRecording, type AdminCallRecordingStatus } from "./api";
 
 type PasswordField = "current" | "next" | "confirm";
 
@@ -60,6 +60,16 @@ function CallRecordingStatus({ token }: { token: string }) {
   const [status, setStatus] = useState<AdminCallRecordingStatus | null>(null);
   const [error, setError] = useState("");
   const [revision, setRevision] = useState(0);
+  const [stopping, setStopping] = useState(false);
+  const [notice, setNotice] = useState("");
+  async function ensureOff() {
+    setStopping(true); setNotice("");
+    try {
+      const result = await turnOffAdminCallRecording(token);
+      setNotice(result.stopConfirmed ? "Recording is disabled; provider stop confirmed." : result.stopPending ? `Recording policy is off. ${result.stopPending} stop request(s) remain unconfirmed.` : "Recording policy is off. No tracked stop requests; provider stop has not been verified.");
+    } catch { setNotice("Recording disable could not be confirmed."); }
+    finally { setStopping(false); }
+  }
   useEffect(() => {
     let current = true;
     setStatus(null); setError("");
@@ -73,6 +83,8 @@ function CallRecordingStatus({ token }: { token: string }) {
       <label><input type="checkbox" role="switch" checked={status.enabled} disabled aria-label="QA call audio recording" /> {status.enabled ? "On" : "Off"}</label>
       <p role="status">{status.reason}</p>
       <p>Playback: {status.playbackAvailable ? "Available" : "Unavailable"}. No video or screen recording; no live listening.</p>
+      <button type="button" className="button button-quiet" disabled={stopping} onClick={() => void ensureOff()}>{stopping ? "Checking stop requests…" : "Ensure recording is off"}</button>
+      {notice ? <p role="status">{notice}</p> : null}
     </>}
   </section>;
 }

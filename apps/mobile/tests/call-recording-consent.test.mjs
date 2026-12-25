@@ -30,3 +30,17 @@ test("inactive recording has no static call-screen card while consent and readin
   assert.match(control, /No call is recorded from microphone permission alone/);
   assert.match(api, /recording-readiness/);
 });
+test("LiveKit call recording is an explicit inline action only when server permits, no legacy or fake badge", () => {
+  const native = source("../src/LiveMediaCall.native.tsx");
+  const inline = source("../src/CallRecordingInlineStatus.tsx");
+  const api = source("../src/services/api.ts");
+  assert.match(native, /CallRecordingInlineStatus session=\{session\} callId=\{callId\}/);
+  assert.match(inline, /if \(!status\?\.ready\) return null/);
+  assert.match(inline, /status\.canOffer === true/);
+  assert.match(inline, /onPress=\{\(\) => void accept\(\)\}/);
+  assert.match(inline, /Allow audio recording for this call/);
+  assert.match(inline, /You can continue this call without recording/);
+  assert.match(inline, /Recording status unconfirmed/);
+  assert.match(api, /accepted: true, indicatorAcknowledged: true/);
+  assert.match(inline, /Withdraw recording consent/);
+});

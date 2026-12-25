@@ -16,6 +16,7 @@ import { PublicSupportService } from "./public-support.service.js";
 import { ChangeAdminPasswordDto, CreateAdminAccountDto } from "./admin-password.dto.js";
 import { AdminPasswordService } from "./admin-password.service.js";
 import { readCallRouting, writeCallRouting } from "./call-routing-store.js";
+import { recordQaLifecycleTransition } from "./qa-recording-store.js";
 import { QA_AUDIO_RECORDING_RUNTIME_READY } from "./qa-audio-egress.js";
 import { P2P_ROUTING_READY } from "./p2p-runtime-readiness.js";
 import { callRoutingStatus, canManageCallRouting, routingSelectionDecision } from "./call-routing-policy.js";
@@ -70,6 +71,37 @@ export class AdminController {
       playbackAvailable: false,
       reason: "Private storage, per-call consent and visible status, stop reconciliation and playback verification are required before recording can be enabled.",
     });
+  }
+
+  @Post("call-recording")
+  @HttpCode(HttpStatus.OK)
+  async setCallRecording(@CurrentAdmin() admin: AdminClaims, @Body() body: { enabled?: unknown }) {
+    if (admin.role !== "ADMIN") throw new ForbiddenException({code:"ADMIN_ROLE_FORBIDDEN",message:"Only administrators can manage call recording."});
+    if (typeof body?.enabled !== "boolean") throw new BadRequestException({code:"QA_RECORDING_INVALID",message:"Choose on or off."});
+    if (body.enabled) {
+      await this.prisma.adminAuditLog.create({data:{
+        adminId:admin.sub, action:"QA_RECORDING_SELECTION", targetType:"CallRecording", targetId:"qa-audio",
+        metadata:{ requestedEnabled:true, decision:"UNAVAILABLE", changed:false },
+      }});
+      throw new ConflictException({code:"QA_RECORDING_UNAVAILABLE",message:"Recording cannot be enabled until the protected media and consent workflow is verified."});
+    }
+    const result = await this.prisma.$transaction(async tx => {
+      const previous = await tx.$queryRaw<Array<{enabled:boolean}>>`
+        SELECT "enabled" FROM "qa_audio_recording_policy" WHERE "id" = 1 FOR UPDATE`;
+      const policy = previous[0];
+      if (!policy) throw new ConflictException({code:"QA_RECORDING_POLICY_UNAVAILABLE",message:"Recording policy unavailable."});
+      await tx.$executeRaw`UPDATE "qa_audio_recording_policy" SET "enabled" = FALSE, "updated_at" = CURRENT_TIMESTAMP WHERE "id" = 1`;
+      const jobs = await tx.$queryRaw<Array<{callId:string}>>`
+        SELECT "call_id" AS "callId" FROM "qa_audio_recording_jobs"
+        WHERE "phase" IN ('STARTING','RECORDING','STOPPING') ORDER BY "call_id" FOR UPDATE`;
+      for (const job of jobs) await recordQaLifecycleTransition(tx, job.callId, {type:"REVOKE_OR_END"});
+      await tx.adminAuditLog.create({ data:{
+        adminId:admin.sub, action:"QA_RECORDING_SELECTION", targetType:"CallRecording", targetId:"qa-audio",
+        metadata:{requestedEnabled:false, changed:policy.enabled, stopPending:jobs.length },
+      } });
+      return { enabled:false, stopPending:jobs.length, stopConfirmed:false }; // Worker/provider readback is not implemented yet.
+    });
+    return data(result);
   }
 
   @Get("call-routing")

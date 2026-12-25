@@ -187,6 +187,11 @@ export class GrantCallRecordingConsentDto {
   purpose!: string;
 }
 
+export class GrantQaCallRecordingDto extends GrantCallRecordingConsentDto {
+  @IsBoolean() @Equals(true)
+  indicatorAcknowledged!: true;
+}
+
 export class SafetyReportDto {
   @IsString() @Length(36, 36)
   subjectUserId!: string;

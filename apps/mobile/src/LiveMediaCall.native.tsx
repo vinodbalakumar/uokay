@@ -3,6 +3,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { ActivityIndicator, AppState, PermissionsAndroid, Platform, StyleSheet, View } from "react-native";
 import { LocalizedPressable as Pressable, LocalizedText as Text } from "./localization";
 import type { AuthSession, CallMode } from "@uokay/contracts";
+import { CallRecordingInlineStatus } from "./CallRecordingInlineStatus";
 import { getCallMediaToken } from "./services/api";
 import { callMediaStatusLabel } from "./call-media-status";
 import { createLiveMediaCleanup } from "./live-media-cleanup";
@@ -64,11 +65,11 @@ export function LiveMediaCall({ session, callId, mode, registerLocalStop, regist
   if (isExpoGo) return <Text style={s.message}>Audio and video calls need the UOkay development build. Expo Go does not include the call module.</Text>;
   if (error) return <Text style={s.error}>{error}</Text>;
   if (!sdk || !credentials) return <ActivityIndicator color={colors.primary} />;
-  return <NativeRoom {...credentials} callId={callId} mode={mode} sdk={sdk} registerLocalStop={registerLocalStop} registerControls={registerControls} onRetry={() => {
+  return <><NativeRoom {...credentials} callId={callId} mode={mode} sdk={sdk} registerLocalStop={registerLocalStop} registerControls={registerControls} onRetry={() => {
     setCredentials(null);
     setError("");
     setCredentialAttempt(value => value + 1);
-  }} />;
+  }} /><CallRecordingInlineStatus session={session} callId={callId} /></>;
 }
 
 function NativeRoom({ serverUrl, participantToken, callId, mode, sdk, onRetry, registerLocalStop, registerControls }: { serverUrl: string; participantToken: string; callId: string; mode: CallMode; sdk: { native: LiveKitNative; client: LiveKitClient }; onRetry: () => void; registerLocalStop: RegisterLocalStop; registerControls: RegisterCallControls }) {

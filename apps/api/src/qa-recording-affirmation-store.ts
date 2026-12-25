@@ -73,8 +73,14 @@ export async function withdrawQaCallRecording(tx: Prisma.TransactionClient, acto
     SELECT "id" FROM "call_sessions" WHERE "id" = ${callId}::uuid
     AND ("initiatorId" = ${actor.sub}::uuid OR "receiverId" = ${actor.sub}::uuid) FOR UPDATE`;
   if (!calls.length) throw new ForbiddenException({ code: "QA_RECORDING_NOT_ELIGIBLE", message: "This call is not available." });
-  await tx.$executeRaw`UPDATE "qa_audio_recording_affirmations"
+  const updated = await tx.$executeRaw`UPDATE "qa_audio_recording_affirmations"
     SET "withdrawn_at" = COALESCE("withdrawn_at", CURRENT_TIMESTAMP)
     WHERE "call_id" = ${callId}::uuid AND "user_id" = ${actor.sub}::uuid`;
+  if (!updated) {
+    const jobs = await tx.$queryRaw<Array<{callId:string}>>`
+      SELECT "call_id" AS "callId" FROM "qa_audio_recording_jobs"
+      WHERE "call_id" = ${callId}::uuid FOR UPDATE`;
+    if (!jobs.length) return;
+  }
   await recordQaLifecycleTransition(tx, callId, { type: "REVOKE_OR_END" });
 }

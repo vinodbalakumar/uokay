@@ -754,6 +754,7 @@ export interface CallRecordingReadiness {
   eligible: boolean;
   reason: "CALL_NOT_ACTIVE" | "PARTICIPANTS_NOT_CONFIRMED" | "CONSENT_REQUIRED" | "INFRASTRUCTURE_NOT_READY" | "READY";
   mediaScope: "AUDIO_ONLY";
+  qaRecording?: { ready: boolean; canOffer: boolean; state: "OFF" | "AWAITING_CONSENT" | "STARTING" | "RECORDING" | "STOPPING"; canWithdraw: boolean; consentVersion?: string; purpose?: string };
 }
 
 export function getCallRecordingConsent(session: AuthSession) {
@@ -773,6 +774,16 @@ export function revokeCallRecordingConsent(session: AuthSession) {
 
 export function getCallRecordingReadiness(session: AuthSession, callId: string) {
   return request<CallRecordingReadiness>(`${API_ROUTES.call(callId)}/recording-readiness`, {}, accessToken(session));
+}
+
+export function affirmQaCallRecording(session: AuthSession, callId: string, consentVersion: string, purpose: string) {
+  return request<{ affirmationStored: boolean }>(`${API_ROUTES.call(callId)}/recording-affirmation`, {
+    method: "PUT", body: JSON.stringify({ accepted: true, indicatorAcknowledged: true, version: consentVersion, purpose }),
+  }, accessToken(session));
+}
+
+export function withdrawQaCallRecording(session: AuthSession, callId: string) {
+  return request<{ withdrawalStored: boolean; stopConfirmed: boolean }>(`${API_ROUTES.call(callId)}/recording-affirmation`, { method: "DELETE" }, accessToken(session));
 }
 
 export function getCurrentCall(session: AuthSession, signal?: AbortSignal) {
