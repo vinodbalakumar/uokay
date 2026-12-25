@@ -74,6 +74,7 @@ import { androidBackAction } from "./src/android-back-navigation";
 import { PublicPersonProfile } from "./src/PublicPersonProfile";
 import { HOME_FAVOURITES_MAX_AGE_MS } from "./src/home-favourites-model";
 import { publicLocationPresentation } from "./src/connect-profile-state";
+import { CardPresenceLabel } from "./src/CardPresenceLabel";
 import { UOkayLogo } from "./src/UOkayLogo";
 import { P2pMediaCall } from "./src/P2pMediaCall";
 import { LiveMediaCall, type CallFooterMediaControls } from "./src/LiveMediaCall";
@@ -204,21 +205,20 @@ const HomeProfileCard = React.memo(function HomeProfileCard({ profile, callerMod
 }) {
   const modes = availableCallModes(profile);
   const inputRange = [(index - 1) * snapInterval, index * snapInterval, (index + 1) * snapInterval];
-  const scale = scrollX.interpolate({ inputRange, outputRange: [0.93, 1, 0.93], extrapolate: "clamp" });
   const opacity = scrollX.interpolate({ inputRange, outputRange: [0.84, 1, 0.84], extrapolate: "clamp" });
   const borderColor = scrollX.interpolate({ inputRange, outputRange: [colors.border, colors.primary, colors.border], extrapolate: "clamp" });
   const shadowOpacity = scrollX.interpolate({ inputRange, outputRange: [0.04, 0.18, 0.04], extrapolate: "clamp" });
-  const presence = profile.presence;
-  const statusColor = presenceColor(presence);
+  const presence = profile.presence === "AVAILABLE" && !profile.online ? "OFFLINE" : profile.presence;
+  const statusText = uconnectCardPresenceCopy(presence);
   const location = publicLocationPresentation(profile.showLocation, profile.locationName);
-  return <Animated.View style={[homeCardStyles.card, { width, transform: [{ scale }], opacity, borderColor, shadowOpacity }]}>
+  return <Animated.View style={[homeCardStyles.card, { width, opacity, borderColor, shadowOpacity }]}>
       <Pressable accessibilityRole="button" accessibilityLabel={`View ${profile.nickname}'s profile`} onPress={onOpen} style={homeCardStyles.portrait}>
         <ProfileAvatar imageUri={profile.avatarUrl} fallbackImageUri={profile.defaultAvatar?.assetKey} displayName={profile.nickname} gender={profile.gender} variant="portrait" width={width} height={100} borderRadius={17} style={homeCardStyles.portraitImage} />
       </Pressable>
       <View style={homeCardStyles.details}>
-        <View style={[homeCardStyles.nameStatusRow, uconnectCardPresenceCopy(presence) === "Online" && onlineNameStyles.row]}>
-          <Pressable accessibilityRole="button" accessibilityLabel={`View ${profile.nickname}'s profile`} onPress={onOpen} style={uconnectCardPresenceCopy(presence) === "Online" && onlineNameStyles.name}><Text numberOfLines={uconnectCardPresenceCopy(presence) === "Online" ? 1 : undefined} style={homeCardStyles.name}>{profile.nickname}{profile.age !== null && profile.age !== undefined ? `, ${profile.age}` : ""}</Text></Pressable>
-          {uconnectCardPresenceCopy(presence) === "Online" ? <Text accessibilityLabel="Status: Online" style={[onlineNameStyles.label, { color: statusColor }]}>Online</Text> : <View accessibilityRole="text" accessibilityLabel={`Status: ${uconnectCardPresenceCopy(presence)}`} style={homeCardStyles.statusPill}><View style={[homeCardStyles.statusDot, { backgroundColor: statusColor }]} /><Text style={[homeCardStyles.statusText, { color: statusColor }]}>{uconnectCardPresenceCopy(presence)}</Text></View>}
+        <View style={homeCardStyles.nameStatusRow}>
+          <Pressable accessibilityRole="button" accessibilityLabel={`View ${profile.nickname}'s profile`} onPress={onOpen} style={homeCardStyles.namePress}><Text numberOfLines={1} style={homeCardStyles.name}>{profile.nickname}{profile.age !== null && profile.age !== undefined ? `, ${profile.age}` : ""}</Text></Pressable>
+          <View style={homeCardStyles.presenceSlot}><CardPresenceLabel presence={presence} label={statusText} /></View>
         </View>
         {location ? <View accessibilityLabel={location.accessibilityLabel} style={[homeCardStyles.metaRow, { alignItems: "flex-start" }]}><Ionicons name="location-outline" size={14} color={colors.textMuted} /><Text translateContent={false} style={homeCardStyles.languages}>{location.text}</Text></View> : null}
         {profile.languages.length ? <View style={homeCardStyles.metaRow}><Ionicons name="globe-outline" size={14} color={colors.textMuted} /><Text numberOfLines={2} style={homeCardStyles.languages}>{profile.languages.join(" · ")}</Text></View> : null}
@@ -2398,7 +2398,7 @@ const homeHeaderStyles = StyleSheet.create({
 
 const homeCarouselStyles = StyleSheet.create({
   list: { width: "100%", flexGrow: 0, flexShrink: 0, alignSelf: "stretch" },
-  content: { alignItems: "center", paddingBottom: 4 },
+  content: { alignItems: "flex-start", paddingBottom: 4 },
   dots: { minHeight: 14, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 7 },
   dot: { width: 6, height: 6, borderRadius: 4, backgroundColor: colors.textMuted },
   activeDot: { width: 17, height: 7, borderRadius: 4, backgroundColor: colors.primary },
@@ -2435,13 +2435,9 @@ const homeCardStyles = StyleSheet.create({
   card: { overflow: "hidden", borderRadius: 20, borderWidth: 1.5, borderColor: colors.border, backgroundColor: colors.white, shadowColor: colors.primary, shadowOffset: { width: 0, height: 5 }, shadowRadius: 15, elevation: 4 },
   portrait: { width: "100%", height: 100, overflow: "hidden", alignItems: "center", justifyContent: "center", backgroundColor: colors.pinkSurface, borderTopLeftRadius: 18, borderTopRightRadius: 18 },
   portraitImage: { position: "absolute", left: 0, top: 0 },
-  nameStatusRow: { width: "100%", flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 5 },
-  statusPill: { minHeight: 24, flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 4, paddingHorizontal: 2, maxWidth: "100%" },
-  statusDot: { width: 7, height: 7, borderRadius: 4 },
-  statusDotOnline: { backgroundColor: colors.success },
-  statusDotBusy: { backgroundColor: colors.warning },
-  statusDotOffline: { backgroundColor: colors.offlineStatus },
-  statusText: { color: colors.textPrimary, fontSize: 12, lineHeight: 17, fontWeight: "700", flexShrink: 1 },
+  nameStatusRow: { width: "100%", minHeight: 24, flexDirection: "row", alignItems: "center", gap: 5 },
+  namePress: { flex: 1, minWidth: 0, justifyContent: "center" },
+  presenceSlot: { maxWidth: "52%", minWidth: 0, flexShrink: 1, justifyContent: "center" },
   details: { gap: 4, paddingHorizontal: 10, paddingTop: 6, paddingBottom: 8 },
   identity: { minWidth: 0, gap: 3 },
   name: { color: colors.textPrimary, fontSize: 15, lineHeight: 20, fontWeight: "800" },
@@ -2661,9 +2657,4 @@ const profileStyles = StyleSheet.create({
   sectionTitle: { color: colors.textPrimary, fontSize: 15, fontWeight: "800" },
   sectionCopy: { color: colors.textSecondary, fontSize: 12, lineHeight: 17 },
   divider: { height: 1, backgroundColor: colors.border, marginVertical: 1 },
-});
-const onlineNameStyles = StyleSheet.create({
-  row: { flexWrap: "nowrap", alignItems: "baseline", gap: 5 },
-  name: { minWidth: 0, flexShrink: 1 },
-  label: { flexShrink: 0, fontSize: 11, lineHeight: 16, fontWeight: "700" },
 });

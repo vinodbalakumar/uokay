@@ -5,7 +5,7 @@ import { ScrollView, StyleSheet, View, useWindowDimensions } from "react-native"
 import { LocalizedPressable as Pressable, LocalizedText as Text } from "./localization";
 import { ProfileAvatar } from "./ProfileAvatar";
 import { UOkayLogo } from "./UOkayLogo";
-import { presenceColor } from "./presence";
+import { CardPresenceLabel } from "./CardPresenceLabel";
 
 import { publicLocationPresentation, publicProfileAvailability, publicProfileCallEnabled } from "./connect-profile-state";
 import { callerCallModeDisabledHint } from "./caller-call-mode";
@@ -48,7 +48,6 @@ export function PublicPersonProfile(props: Props) {
   }
   const portraitSize = Math.max(88, Math.min(112, width - 96));
   const status = p ? publicProfileAvailability(p, props.fresh, props.blocked) : null;
-  const statusColor = status ? presenceColor(status.presence) : colors.textMuted;
   const location = p ? publicLocationPresentation(p.showLocation, p.locationName, false) : null;
   const rowAction = (label: string, icon: keyof typeof Ionicons.glyphMap, onPress: () => void, disabled = false, danger = false, selected?: boolean) =>
     <Pressable accessibilityRole="button" accessibilityState={{ disabled, ...(selected === undefined ? {} : {selected}) }} disabled={disabled} onPress={onPress} style={[styles.rowAction, disabled && styles.disabled]}>
@@ -67,7 +66,7 @@ export function PublicPersonProfile(props: Props) {
         <View style={styles.portrait}><ProfileAvatar imageUri={p.avatarUrl} fallbackImageUri={p.defaultAvatar?.assetKey} displayName={p.nickname} gender={p.gender} size={portraitSize}/></View>
         <Text translateContent={false} accessibilityRole="header" style={styles.name}>{p.nickname}</Text>
         {(p.celebrityApproved === true || p.featuredCelebrity === true) && props.fresh && !props.blocked ? <View accessibilityLabel="Celebrity" style={styles.celebrityBadge}><Ionicons name="star" color={colors.secondaryPressed} size={13}/><Text style={styles.celebrityLabel}>Celebrity</Text></View> : null}
-        <View style={styles.status} accessibilityLabel={status.label}><View style={[styles.dot,{backgroundColor:statusColor}]}/><Text style={styles.statusText}>{status.label}</Text></View>
+        <View style={styles.status}><CardPresenceLabel presence={status.presence} label={status.label} /></View>
         {location ? <View accessibilityLabel={location.accessibilityLabel} style={styles.location}><Ionicons name="location-outline" color={colors.textMuted} size={15}/><Text translateContent={false} style={styles.detail}>{location.text}</Text></View> : null}
         <View style={styles.callRow}>{(["AUDIO","VIDEO"] as const).map(mode => {
           const active = publicProfileCallEnabled(p, mode, props.callerModes, props.busy, props.fresh, props.blocked);
@@ -106,8 +105,6 @@ const styles=StyleSheet.create({
   celebrityBadge:{flexDirection:"row",alignItems:"center",gap:4,borderRadius:radius.pill,paddingHorizontal:9,paddingVertical:4,backgroundColor:colors.blueSurface,borderColor:colors.blueBorder,borderWidth:1},
   celebrityLabel:{color:colors.secondaryPressed,fontSize:12,fontWeight:"800"},
   status:{flexDirection:"row",alignItems:"center",gap:5,backgroundColor:colors.offlineSurface,borderRadius:radius.pill,paddingHorizontal:9,paddingVertical:4},
-  dot:{width:8,height:8,borderRadius:4},
-  statusText:{fontSize:12,color:colors.textPrimary,fontWeight:"700"},
   location:{flexDirection:"row",gap:4,alignItems:"center",maxWidth:"100%"},
   detail:{color:colors.textSecondary,fontSize:13,lineHeight:19,flexShrink:1},
   callRow:{flexDirection:"row",width:"100%",gap:10,marginTop:2},

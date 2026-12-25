@@ -9,6 +9,7 @@ import { ConnectCallPreferencesSheet } from "./ConnectCallPreferencesSheet";
 import { UCoinHeaderBadge, UCoinIcon } from "./UCoinHeaderBadge";
 import { getConnectCenteredHeaderLayout, getUCoinHeaderMetrics } from "./ucoin-header-layout";
 import { callerCallModeDisabledHint } from "./caller-call-mode";
+import { CardPresenceLabel } from "./CardPresenceLabel";
 import { canStartProfileCall, connectColumnCount, publicLocationPresentation, connectProfilePhotoSize, connectProfileStatus, prioritizeAvailableProfiles } from "./connect-profile-state";
 import { categoryTopicNames, DISCOVERY_FILTER_LIMIT, toggleDiscoveryCategory, toggleFilterValue, validDiscoveryFilterValue, validDiscoverySelection, type RecommendedFilters } from "./discovery-filters";
 import { getInterestCatalogue, getLanguageCatalogue, getRandomConnectPricing, type InterestCatalogueCategory, type LanguageCatalogueEntry } from "./services/api";
@@ -69,7 +70,6 @@ const ProfileCard = memo(function ProfileCard({
   const location = publicLocationPresentation(profile.showLocation, profile.locationName);
   const isOnline = online(profile);
   const statusText = connectProfileStatus(profile);
-  const statusColor = isOnline ? colors.success : colors.textMuted;
   const callEnabled = isOnline && profile.presence === "AVAILABLE";
   const callButton = (mode: CallMode) => {
     const ownModeEnabled = callerModes.includes(mode);
@@ -103,7 +103,7 @@ const ProfileCard = memo(function ProfileCard({
         <Pressable accessibilityRole="button" accessibilityLabel={`Open ${profile.nickname}'s profile`} onPress={onOpen} style={styles.namePress}>
           <Text translateContent={false} numberOfLines={1} style={styles.name}>{profile.nickname}</Text>
         </Pressable>
-        <View accessibilityRole="text" accessibilityLabel={statusText} style={styles.onlineStatus}><View style={[styles.onlineDot, { backgroundColor: statusColor }]} /><Text numberOfLines={1} style={[styles.onlineText, { color: statusColor }]}>{statusText}</Text></View>
+        <View style={styles.presenceSlot}><CardPresenceLabel presence={profile.presence === "AVAILABLE" && !profile.online ? "OFFLINE" : profile.presence} label={statusText} /></View>
         <Pressable accessibilityRole="button" accessibilityLabel={onFavourite ? `${favourite ? "Remove" : "Add"} ${profile.nickname} ${favourite ? "from" : "to"} favourites` : "Favourites unavailable"} accessibilityState={{ disabled: !onFavourite }} disabled={!onFavourite} onPress={onFavourite} style={styles.favouriteButton}>
           <Ionicons name={favourite ? "heart" : "heart-outline"} size={20} color={colors.primary} />
         </Pressable>
@@ -332,13 +332,11 @@ const styles = StyleSheet.create({
   card: { flex: 1, minWidth: 0, overflow: "hidden", flexDirection: "row", alignItems: "stretch", borderRadius: radius.card, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white, ...shadows.card },
   photoFrame: { flexShrink: 0, overflow: "hidden", backgroundColor: colors.pinkSurface },
   favouriteButton: { flexShrink: 0, width: 44, height: 44, alignItems: "center", justifyContent: "center", borderRadius: 22, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.pinkSurface },
-  cardBody: { flex: 1, minWidth: 0, justifyContent: "center", gap: 6, paddingHorizontal: 10, paddingVertical: 8 },
+  cardBody: { flex: 1, minWidth: 0, justifyContent: "flex-start", gap: 6, paddingHorizontal: 10, paddingVertical: 8 },
   nameLine: { minHeight: 44, flexDirection: "row", alignItems: "center", gap: 6 },
   namePress: { flex: 1, minWidth: 24, justifyContent: "center" },
   name: { flexShrink: 1, color: colors.textPrimary, fontSize: 17, fontWeight: "800" },
-  onlineStatus: { flexDirection: "row", alignItems: "center", gap: 5 },
-  onlineDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: colors.success },
-  onlineText: { color: colors.success, fontSize: 10, fontWeight: "700" },
+  presenceSlot: { maxWidth: "42%", minWidth: 0, flexShrink: 1, justifyContent: "center" },
   metaLine: { minWidth: 0, flexDirection: "row", alignItems: "center", gap: 5 },
   meta: { flex: 1, color: colors.textSecondary, fontSize: 11, lineHeight: 15 },
   interests: { minWidth: 0, flexDirection: "row", flexWrap: "wrap", columnGap: 7, rowGap: 5, marginTop: 2 },

@@ -13,6 +13,7 @@ import { callerAllowsCallMode, callerCallModeDisabledHint, type CallerCallPrefer
 import { callStatusLabel, contextMenuPosition, formatConnectedDuration, groupCallHistoryByDate, favouriteReadyToTalk, freshCallPresence, resolveHistoryPeer, sessionCallEnabled, dispatchSessionCall } from "./sessions-model";
 
 import { FavouriteReadyBadge, useReducedMotion } from "./FavouriteReadyBadge";
+import { CardPresenceLabel } from "./CardPresenceLabel";
 
 type Tab = "recents" | "favourites";
 type MenuTarget = { profile: UserProfile; x: number; y: number };
@@ -299,9 +300,9 @@ function FavouriteRow({ profile, caller, changing, callsEnabled, presenceLoadedA
   const video = sessionCallEnabled(profile, caller, "VIDEO", callsEnabled && !changing);
   const ready = favouriteReadyToTalk(profile, audio || video, changing, active, presenceLoadedAt, Math.max(presenceClock, Date.now()));
   return <View style={styles.favouriteRow}>
-    <Pressable accessibilityRole="button" accessibilityLabel={`Open ${profile.nickname} profile${ready ? ", ready to talk" : ""}`} onPress={() => onProfile(profile)} style={styles.identity}>
+    <Pressable accessibilityRole="button" accessibilityLabel={`Open ${profile.nickname} profile${ready ? ", ready to talk" : ""}`} onPress={() => onProfile(profile)} style={[styles.identity, { alignItems: "flex-start" }]}>
       <ProfileAvatar imageUri={profile.avatarUrl} fallbackImageUri={profile.defaultAvatar?.assetKey} displayName={profile.nickname} gender={profile.gender} size={48} />
-      <View style={styles.identityCopy}><View style={styles.nameLine}><Text numberOfLines={1} style={styles.name}>{profile.nickname}</Text>{profile.presence === "AVAILABLE" && profile.online ? <View accessibilityLabel="Online" style={styles.onlineDot} /> : null}</View>{ready ? <FavouriteReadyBadge reducedMotion={reducedMotion} /> : <Text style={styles.detail}>{profile.presence === "AVAILABLE" && profile.online ? "Available" : profile.presence === "BUSY" ? "Busy" : "Offline"}</Text>}</View>
+      <View style={styles.identityCopy}><View style={styles.nameLine}><Text numberOfLines={1} style={styles.name}>{profile.nickname}</Text></View><CardPresenceLabel presence={!freshCallPresence(presenceLoadedAt, Math.max(presenceClock, Date.now())) ? "UNKNOWN" : profile.presence === "AVAILABLE" && !profile.online ? "OFFLINE" : profile.presence} />{ready ? <FavouriteReadyBadge reducedMotion={reducedMotion} /> : null}</View>
     </Pressable>
     <View style={styles.actions}>
       <Pressable accessibilityRole="button" accessibilityLabel={`Audio call ${profile.nickname}`} accessibilityHint={callerAllowsCallMode(caller, "AUDIO") ? undefined : callerCallModeDisabledHint("AUDIO")} accessibilityState={{ disabled: !audio || changing }} disabled={!audio || changing} onPress={() => dispatchSessionCall(profile, caller, "AUDIO", callsEnabled && !changing, onCall)} style={[styles.callButton, audio ? styles.audioEnabled : styles.disabledCall]}><Ionicons name="call-outline" size={17} color={audio ? colors.primaryButton : colors.textMuted} /></Pressable>

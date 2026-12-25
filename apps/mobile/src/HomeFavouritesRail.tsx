@@ -6,7 +6,8 @@ import type { FavouritesSnapshot } from "./favourites-store";
 import { type HomeFavouritesView, homeFavouritesView, HOME_FAVOURITES_MAX_AGE_MS } from "./home-favourites-model";
 import { LocalizedPressable as Pressable, LocalizedText as Text } from "./localization";
 import { ProfileAvatar } from "./ProfileAvatar";
-import { presenceColor, presenceLabel } from "./presence";
+import { presenceLabel } from "./presence";
+import { CardPresenceLabel } from "./CardPresenceLabel";
 import { colors, radius, sizes } from "./theme";
 import { FavouriteReadyBadge, useReducedMotion } from "./FavouriteReadyBadge";
 import { favouriteReadyToTalk, sessionCallEnabled } from "./sessions-model";
@@ -42,13 +43,15 @@ export function HomeFavouritesRail({ sessionUserId, snapshot, featured, caller, 
     {featured?.featuredCelebrity === true && featured.id !== sessionUserId ? <Pressable accessibilityRole="button" onPress={()=>onOpenProfile(featured)} style={styles.notice}><ProfileAvatar imageUri={featured.avatarUrl} fallbackImageUri={featured.defaultAvatar?.assetKey} displayName={featured.nickname} gender={featured.gender} size={40}/><View style={{flex:1}}><Text translateContent={false} style={styles.name}>{featured.nickname}</Text><Text style={styles.status}>Featured Celebrity</Text></View><Ionicons name="star" size={18} color={colors.secondaryPressed}/></Pressable>:null}
     {view.kind === "ready" ? <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.rail}>
       {view.items.map(profile => {
+        const presence = profile.presence === "AVAILABLE" && !profile.online ? "OFFLINE" : profile.presence;
         const ready = favouriteReadyToTalk(profile, sessionCallEnabled(profile, caller, "AUDIO", callAvailable) || sessionCallEnabled(profile, caller, "VIDEO", callAvailable), false, active, snapshot.loadedAt, now);
-        return <Pressable key={profile.id} accessibilityRole="button" accessibilityLabel={`Open ${profile.nickname}, ${presenceLabel(profile.presence)}${ready ? ", ready to talk" : ""}`} onPress={() => {
+        return <Pressable key={profile.id} accessibilityRole="button" accessibilityLabel={`Open ${profile.nickname}, ${presenceLabel(presence)}${ready ? ", ready to talk" : ""}`} onPress={() => {
         if (homeFavouritesView(snapshot, sessionUserId, Date.now()).kind === "ready") onOpenProfile(profile);
       }} style={styles.person}>
-        <ProfileAvatar imageUri={profile.avatarUrl} fallbackImageUri={profile.defaultAvatar?.assetKey} displayName={profile.nickname} gender={profile.gender} size={56} online={profile.presence === "AVAILABLE"} />
-        <Text translateContent={false} numberOfLines={2} style={styles.name}>{profile.nickname}</Text>
-        {ready ? <FavouriteReadyBadge reducedMotion={reducedMotion} compact /> : <View style={styles.presence}><View style={[styles.dot, { backgroundColor: presenceColor(profile.presence) }]} /><Text numberOfLines={2} style={styles.status}>{presenceLabel(profile.presence)}</Text></View>}
+        <ProfileAvatar imageUri={profile.avatarUrl} fallbackImageUri={profile.defaultAvatar?.assetKey} displayName={profile.nickname} gender={profile.gender} size={56} online={presence === "AVAILABLE"} />
+        <View style={styles.personNameSlot}><Text translateContent={false} numberOfLines={1} style={styles.name}>{profile.nickname}</Text></View>
+        <View style={styles.presence}><CardPresenceLabel presence={presence} /></View>
+        {ready ? <FavouriteReadyBadge reducedMotion={reducedMotion} compact /> : null}
       </Pressable>; })}
     </ScrollView> : <View style={styles.notice}>
       {view.kind === "loading" ? <><ActivityIndicator size="small" color={colors.primaryButton}/><Text accessibilityLiveRegion="polite" style={styles.noticeText}>Loading favorites.</Text></> : null}
@@ -66,8 +69,8 @@ const styles = StyleSheet.create({
   rail: { gap: 9, paddingVertical: 2, paddingRight: 4, alignItems: "stretch" },
   person: { width: 106, minHeight: 110, padding: 8, borderWidth: 1, borderRadius: radius.small, borderColor: colors.border, backgroundColor: colors.white, alignItems: "center", gap: 4 },
   name: { fontSize: 12, fontWeight: "700", color: colors.textPrimary, textAlign: "center" },
-  presence: { flexDirection: "row", alignItems: "center", gap: 3, maxWidth: "100%" },
-  dot: { width: 6, height: 6, borderRadius: 3, flexShrink: 0 },
+  personNameSlot: { minHeight: 20, width: "100%", justifyContent: "center" },
+  presence: { minHeight: 20, maxWidth: "100%", alignItems: "center", justifyContent: "center" },
   status: { fontSize: 10, color: colors.textSecondary, flexShrink: 1, textAlign: "center" },
   notice: { minHeight: 52, flexDirection: "row", alignItems: "center", gap: 8, borderRadius: radius.small, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white, paddingHorizontal: 10, paddingVertical: 6 },
   noticeText: { flex: 1, minWidth: 0, fontSize: 12, color: colors.textSecondary },
