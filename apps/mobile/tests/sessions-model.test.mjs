@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
-import { callStatusLabel, canStartCall, contextMenuPosition, formatConnectedDuration, groupCallHistoryByDate } from "../src/sessions-model.ts";
+import { favouriteReadyToTalk, callStatusLabel, canStartCall, contextMenuPosition, formatConnectedDuration, groupCallHistoryByDate } from "../src/sessions-model.ts";
 
 function call(id, createdAt, participantId = "person-1") {
   return { id, createdAt, participant: { id: participantId }, mode: "AUDIO", status: "ENDED", direction: "OUTGOING" };
@@ -100,4 +100,32 @@ test("Recents and Favourites reload current presence and route calls through the
   assert.match(app, /previous.online === profile.online/);
   assert.match(app, /online: profile.online/);
   assert.match(app, /startDirectCall\(session, target.id, mode, controller.signal\)/);
+});
+test("Favourite readiness is truthful, fresh, and requires a usable call mode", () => {
+  const stamp = 10_000;
+  assert.equal(favouriteReadyToTalk(profile(), true, false, true, stamp, stamp + 100), true);
+  assert.equal(favouriteReadyToTalk(profile({ online: false }), true, false, true, stamp, stamp), false);
+  assert.equal(favouriteReadyToTalk(profile({ presence: "BUSY" }), true, false, true, stamp, stamp), false);
+  assert.equal(favouriteReadyToTalk(profile(), false, false, true, stamp, stamp), false);
+  assert.equal(favouriteReadyToTalk(profile(), true, true, true, stamp, stamp), false);
+  assert.equal(favouriteReadyToTalk(profile(), true, false, false, stamp, stamp), false);
+  assert.equal(favouriteReadyToTalk(profile(), true, false, true, null, stamp), false);
+  assert.equal(favouriteReadyToTalk(profile(), true, false, true, stamp, stamp - 1), false);
+  assert.equal(favouriteReadyToTalk(profile(), true, false, true, stamp, stamp + 45_001), false);
+});
+
+test("Favorites entry renders the finite, reduced-motion greeting and silent refresh", () => {
+  const screen = readFileSync(join(import.meta.dirname, "../src/SessionsScreen.tsx"), "utf8");
+  assert.match(screen, /<FavouriteRow profile=\{item\}[^\n]*presenceLoadedAt=\{favouritesState.loadedAt\}[^\n]*reducedMotion=\{reducedMotion\}/);
+  assert.match(screen, /const ready = favouriteReadyToTalk\(profile, audio \|\| video, changing, active/);
+  assert.match(screen, /ready \? <FavouriteReadyBadge reducedMotion=\{reducedMotion\}/);
+  assert.match(screen, /Ready to talk/);
+  assert.match(screen, /AccessibilityInfo.isReduceMotionEnabled/);
+  assert.match(screen, /if \(reducedMotion\) return/);
+  assert.match(screen, /greeting.stop\(\); pulse.stopAnimation/);
+  assert.doesNotMatch(screen, /Animated.loop/);
+  assert.match(screen, /refreshing=\{favouritesPullRefreshing\}/);
+  assert.match(screen, /favouritesLoading = favouritesState.loading;/);
+  assert.match(screen, /stamp \+ 45_001/);
+  assert.doesNotMatch(screen, /"Call me!"/);
 });

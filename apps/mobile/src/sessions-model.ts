@@ -25,6 +25,12 @@ export function canStartCall(profile: UserProfile | null | undefined, mode: Call
   return Boolean(requestSucceeded && profile?.presence === "AVAILABLE" && profile.online && (mode === "AUDIO" ? profile.audioCallsEnabled : profile.videoCallsEnabled));
 }
 
+/** An availability label is not a message from the other person. Do not show it for stale or unusable presence. */
+export function favouriteReadyToTalk(profile: UserProfile, usableMode: boolean, changing: boolean, active: boolean, loadedAt: number | null, now = Date.now()): boolean {
+  return Boolean(active && usableMode && !changing && profile.online && profile.presence === "AVAILABLE" &&
+    loadedAt !== null && Number.isFinite(loadedAt) && now >= loadedAt && now - loadedAt <= 45_000);
+}
+
 export function formatConnectedDuration(seconds: number): string {
   const value = Math.max(0, Math.floor(seconds));
   return `${Math.floor(value / 60)}:${String(value % 60).padStart(2, "0")}`;
