@@ -28,10 +28,34 @@ export function connectProfilePhotoSize(width: number, height: number): { width:
   return { width: photoWidth, height: Math.max(124, Math.min(164, Math.round(photoWidth * 1.3))) };
 }
 
-/** Only display a city when the member opted into sharing it and supplied a value. */
+/** A public location is an opted-in place label, not a detected coordinate or placeholder. */
+function validPlacePart(part: string): boolean {
+  const normalized = part.toLocaleLowerCase().replace(/[._]/g, " ").replace(/\s+/g, " ").trim();
+  if (/^(?:n\s*\/\s*a|n\s*a|unknown(?:\s+(?:location|city|state|country|region))?|(?:location|city|state|country|region)\s+unknown|undefined|null|none|nil|not (?:available|provided|shared|set|specified)|unavailable|invalid(?: location)?|no location(?: available)?|location (?:not shared|not available|unavailable|hidden|disabled)|unspecified|undetermined|anonymous|pending)$/iu.test(normalized)) return false;
+  return part.length <= 150 && /\p{L}/u.test(part) && /^[\p{L}\p{M}\p{N}\p{Pd} .’'()]+$/u.test(part);
+}
+
+export function publicLocationPresentation(showLocation: boolean, locationName: string | null | undefined, compact = true): { text: string; accessibilityLabel: string } | null {
+  if (showLocation !== true || typeof locationName !== "string" || /[\p{Cc}\p{Cf}]/u.test(locationName)) return null;
+  const label = locationName.normalize("NFC").replace(/\s+/g, " ").trim();
+  if (!label || label.length > 240) return null;
+  const estimate = /^(?:Approx\.\s*|Approximate(?: location)?(?:\s*:\s*|\s+|$)|Estimated country(?: \(device region\))?(?:\s*:\s*|\s+|$))(.+)$/iu.exec(label);
+  // A bare qualifier is not a location.
+  if (!estimate && /^(?:approx\.?|approximate(?: location)?|estimated country(?: \(device region\))?)[: ]*$/iu.test(label)) return null;
+  const place = (estimate ? estimate[1] : label).trim();
+  const parts = place.split(",").map(part => part.trim()).filter(Boolean);
+  // Never treat a malformed or sentinel component as a real location.
+  if (!parts.length || parts.some(part => !validPlacePart(part))) return null;
+  const unique = [...new Map(parts.map(part => [part.toLocaleLowerCase(), part])).values()];
+  const detail = unique.join(", ");
+  return {
+    text: (estimate ? "≈ " : "") + (compact ? unique[0] : detail),
+    accessibilityLabel: estimate ? "Approximate location: " + detail : detail,
+  };
+}
+
 export function connectProfileLocation(showLocation: boolean, locationName: string | null | undefined): string | null {
-  const trimmed = locationName?.trim();
-  return showLocation && trimmed ? trimmed : null;
+  return publicLocationPresentation(showLocation, locationName)?.text ?? null;
 }
 
 export function connectProfileStatus(profile: Pick<UserProfile, "online" | "presence" | "busyCallEstimate">): string {

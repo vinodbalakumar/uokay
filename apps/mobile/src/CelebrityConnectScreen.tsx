@@ -9,6 +9,7 @@ import { colors, radius, shadows, sizes, typography } from "./theme";
 import { LocalizedPressable as Pressable, LocalizedText as Text, LocalizedTextInput as TextInput } from "./localization";
 import { UOkayLogo } from "./UOkayLogo";
 import { presenceColor, presenceLabel } from "./presence";
+import { publicLocationPresentation } from "./connect-profile-state";
 import { creatorCallModes, filterCreatorDirectory, type CreatorDiscoveryFilter } from "./creator-discovery-view";
 
 export type CelebrityConnectProps = {
@@ -82,7 +83,7 @@ export function CelebrityConnectScreen({ session, onBack, onJoinRoom, onCall }: 
     const statusColor = item.liveRoom ? colors.primaryButton : presenceColor(item.presence);
     const modes = creatorCallModes(item);
     const followBusy = busyCreatorIds.has(item.id);
-    const availableLocation = item.showLocation && item.locationName ? item.locationName : null;
+    const availableLocation = publicLocationPresentation(item.showLocation, item.locationName);
     const discoveryAvailable = !error;
     const isQaOnly = item.qaTemporary === true || (item.featuredCelebrity === true && item.celebrityApproved !== true);
 
@@ -95,7 +96,7 @@ export function CelebrityConnectScreen({ session, onBack, onJoinRoom, onCall }: 
           <Text style={styles.creatorLabel}>{isQaOnly ? "Temporary QA creator access" : "Application approved · not identity verified"}</Text>
           <View style={[styles.presenceRow, item.liveRoom && discoveryAvailable && styles.livePresence]}><View style={[styles.dot, { backgroundColor: discoveryAvailable ? statusColor : colors.offlineStatus }]} /><Text style={[styles.presence, item.liveRoom && discoveryAvailable && styles.livePresenceText]}>{discoveryAvailable ? statusText : "Status unavailable"}</Text></View>
           {item.languages.length > 0 ? <View style={styles.metaRow}><Ionicons name="globe-outline" size={14} color={colors.textMuted} /><Text translateContent={false} numberOfLines={2} style={styles.meta}>{item.languages.join(" · ")}</Text></View> : null}
-          {availableLocation ? <View style={styles.metaRow}><Ionicons name="location-outline" size={14} color={colors.textMuted} /><Text translateContent={false} numberOfLines={1} style={styles.meta}>{availableLocation}</Text></View> : null}
+          {availableLocation ? <View accessibilityLabel={availableLocation.accessibilityLabel} style={styles.metaRow}><Ionicons name="location-outline" size={14} color={colors.textMuted} /><Text translateContent={false} style={styles.meta}>{availableLocation.text}</Text></View> : null}
         </View>
       </View>
       {!item.liveRoom && item.bio?.trim() ? <Text translateContent={false} numberOfLines={2} style={styles.bio}>{item.bio.trim()}</Text> : null}

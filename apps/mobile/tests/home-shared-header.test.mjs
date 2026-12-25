@@ -124,9 +124,14 @@ test("small phones, increased text and tablets reserve amount widths without fab
   assert.match(badge, /maxFontSizeMultiplier=\{1.5\}/);
 });
 
-test("Home and Connect locations wrap the actual public label instead of clipping it", () => {
-  assert.match(app, /accessibilityLabel=\{locationLabel\}[^\n]*?<Text style=\{\[homeCardStyles.languages[^\n]*?\{locationLabel\}/);
-  assert.match(app, /locationName = profile.showLocation/);
-  assert.match(connect, /accessibilityLabel=\{.Open [^\n]*?locationName[^\n]*?<Text style=\{styles.meta\}>\{locationName\}/);
-  assert.doesNotMatch(app, /numberOfLines=\{1\}[^\n]*?\{locationLabel\}/);
+test("Home and Connect conditionally render real compact locations without clipping or placeholders", () => {
+  assert.match(app, /const location = publicLocationPresentation\(profile.showLocation, profile.locationName\)/);
+  assert.match(app, /\{location \? <View accessibilityLabel=\{location.accessibilityLabel\}[^\n]*?<Text translateContent=\{false\} style=\{homeCardStyles.languages\}>\{location.text\}<\/Text><\/View> : null\}/);
+  assert.match(connect, /const location = publicLocationPresentation\(profile.showLocation, profile.locationName\)/);
+  assert.match(connect, /\{location \? <Pressable[^\n]*?location.accessibilityLabel[^\n]*?<Text translateContent=\{false\} style=\{styles.meta\}>\{location.text\}/);
+  assert.doesNotMatch(app, /numberOfLines=\{1\}[^\n]*?\{location.text\}/);
+  assert.doesNotMatch(app.slice(app.indexOf("const HomeProfileCard"), app.indexOf("function relativeCallDate")), /Location not shared|Location unavailable|Estimated country|Approximate location/);
+  for (const path of ["../src/SessionsScreen.tsx", "../src/HomeFavouritesRail.tsx"]) {
+    assert.doesNotMatch(read(path), /Location not shared|Location unavailable|location-outline/);
+  }
 });

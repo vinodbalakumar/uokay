@@ -6,6 +6,7 @@ import { LocalizedPressable as Pressable, LocalizedText as Text, LocalizedTextIn
 import { ProfileAvatar } from "./ProfileAvatar";
 import { ApiRequestError, blockUser, getMatrimonyCandidates, getMatrimonyInterests, getMatrimonyProfile, getMatrimonyShortlist, getMatrimonyVerificationStatus, requestMatrimonyReview, respondMatrimonyInterest, saveMatrimonyProfile, sendMatrimonyInterest, setMatrimonyShortlist, startMatrimonyIntroductionCall, submitReport } from "./services/api";
 import { colors } from "./theme";
+import { publicLocationPresentation } from "./connect-profile-state";
 
 type Tab = "discover" | "shortlist" | "interests" | "profile";
 type Props = { session: AuthSession; onBack: () => void; onCall?: (call: CallSession) => void };
@@ -197,8 +198,9 @@ function Field({ label, value, onChangeText, placeholder, multiline, maxLength, 
 }
 
 function CandidateCard({ person, busy, onShortlist, onInterest, onSafety }: { person: MatrimonyCandidate; busy: boolean; onShortlist: () => void; onInterest: () => void; onSafety: (action: "report" | "block") => void }) {
+  const location = publicLocationPresentation(true, person.city);
   return <View style={styles.personCard}>
-    <View style={styles.personTop}><ProfileAvatar imageUri={person.avatarUrl} fallbackImageUri={person.defaultAvatar?.assetKey} displayName={person.nickname} gender={person.gender} size={58} /><View style={{ flex: 1, minWidth: 0 }}><Text style={styles.personName}>{person.nickname}, {person.age}</Text><Text style={styles.personMeta}>{person.city ?? "Location not shared"} · {person.countryCode}</Text><Text style={styles.personMeta}>{person.intent === "MARRIAGE" ? "Looking for marriage" : "Serious relationship"}</Text></View><Pressable accessibilityRole="button" accessibilityLabel={person.isShortlisted ? "Remove from shortlist" : "Add to shortlist"} accessibilityState={{ selected: person.isShortlisted }} disabled={busy} onPress={onShortlist} style={styles.smallIcon}><Ionicons name={person.isShortlisted ? "bookmark" : "bookmark-outline"} size={20} color={colors.primary} /></Pressable></View>
+    <View style={styles.personTop}><ProfileAvatar imageUri={person.avatarUrl} fallbackImageUri={person.defaultAvatar?.assetKey} displayName={person.nickname} gender={person.gender} size={58} /><View style={{ flex: 1, minWidth: 0 }}><Text style={styles.personName}>{person.nickname}, {person.age}</Text>{location ? <Text accessibilityLabel={location.accessibilityLabel} style={styles.personMeta}>{location.text}</Text> : null}<Text style={styles.personMeta}>{person.intent === "MARRIAGE" ? "Looking for marriage" : "Serious relationship"}</Text></View><Pressable accessibilityRole="button" accessibilityLabel={person.isShortlisted ? "Remove from shortlist" : "Add to shortlist"} accessibilityState={{ selected: person.isShortlisted }} disabled={busy} onPress={onShortlist} style={styles.smallIcon}><Ionicons name={person.isShortlisted ? "bookmark" : "bookmark-outline"} size={20} color={colors.primary} /></Pressable></View>
     <Text style={styles.intro}>{person.introduction}</Text>
     <Text style={styles.personMeta}>{[person.education, person.profession, person.sharedLanguages.length ? `Speaks ${person.sharedLanguages.join(", ")}` : null].filter(Boolean).join(" · ") || "Shared details appear when available"}</Text>
     {person.sharedCityPreference ? <Text style={styles.matchReason}>Matches your city preference</Text> : null}
@@ -208,8 +210,9 @@ function CandidateCard({ person, busy, onShortlist, onInterest, onSafety }: { pe
 }
 
 function InterestCard({ item, incoming = false, onAccept, onDecline, busy, onCall, onSafety }: { item: MatrimonyInterestView; incoming?: boolean; onAccept?: () => void; onDecline?: () => void; busy: boolean; onCall: (mode: CallMode) => void; onSafety: (action: "report" | "block") => void }) {
+  const location = publicLocationPresentation(true, item.user.city);
   const callReady = item.matched && item.user.presence === "AVAILABLE";
-  return <View style={styles.personCard}><View style={styles.personTop}><ProfileAvatar imageUri={item.user.avatarUrl} fallbackImageUri={item.user.defaultAvatar?.assetKey} displayName={item.user.nickname} gender={item.user.gender} size={50} /><View style={{ flex: 1 }}><Text style={styles.personName}>{item.user.nickname}, {item.user.age}</Text><Text style={styles.personMeta}>{item.user.city ?? "Location not shared"} · {item.user.countryCode}</Text><Text style={styles.status}>{item.matched ? "Mutual interest" : "Waiting for a response"}</Text></View></View>{item.message ? <Text style={styles.intro}>{item.message}</Text> : null}
+  return <View style={styles.personCard}><View style={styles.personTop}><ProfileAvatar imageUri={item.user.avatarUrl} fallbackImageUri={item.user.defaultAvatar?.assetKey} displayName={item.user.nickname} gender={item.user.gender} size={50} /><View style={{ flex: 1 }}><Text style={styles.personName}>{item.user.nickname}, {item.user.age}</Text>{location ? <Text accessibilityLabel={location.accessibilityLabel} style={styles.personMeta}>{location.text}</Text> : null}<Text style={styles.status}>{item.matched ? "Mutual interest" : "Waiting for a response"}</Text></View></View>{item.message ? <Text style={styles.intro}>{item.message}</Text> : null}
     {incoming && item.status === "PENDING" ? <View style={styles.actions}><Action label="Accept" disabled={busy} onPress={onAccept ?? (() => undefined)} /><Action label="Decline" variant="outline" disabled={busy} onPress={onDecline ?? (() => undefined)} /></View> : null}
     {callReady ? <CallActions audio={item.user.audioCallsEnabled} video={item.user.videoCallsEnabled} disabled={busy} onCall={onCall} /> : item.matched ? <Text style={styles.personMeta}>Audio and video introductions appear when this member is available.</Text> : null}
     <SafetyActions disabled={busy} onSafety={onSafety} />

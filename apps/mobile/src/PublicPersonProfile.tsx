@@ -7,7 +7,7 @@ import { ProfileAvatar } from "./ProfileAvatar";
 import { UOkayLogo } from "./UOkayLogo";
 import { presenceColor } from "./presence";
 
-import { connectProfileLocation, publicProfileAvailability, publicProfileCallEnabled } from "./connect-profile-state";
+import { publicLocationPresentation, publicProfileAvailability, publicProfileCallEnabled } from "./connect-profile-state";
 import { callerCallModeDisabledHint } from "./caller-call-mode";
 import { colors, sizes, radius, shadows } from "./theme";
 
@@ -49,7 +49,7 @@ export function PublicPersonProfile(props: Props) {
   const portraitSize = Math.max(88, Math.min(112, width - 96));
   const status = p ? publicProfileAvailability(p, props.fresh, props.blocked) : null;
   const statusColor = status ? presenceColor(status.presence) : colors.textMuted;
-  const location = p ? connectProfileLocation(p.showLocation, p.locationName) : null;
+  const location = p ? publicLocationPresentation(p.showLocation, p.locationName, false) : null;
   const rowAction = (label: string, icon: keyof typeof Ionicons.glyphMap, onPress: () => void, disabled = false, danger = false, selected?: boolean) =>
     <Pressable accessibilityRole="button" accessibilityState={{ disabled, ...(selected === undefined ? {} : {selected}) }} disabled={disabled} onPress={onPress} style={[styles.rowAction, disabled && styles.disabled]}>
       <Ionicons name={icon} color={danger ? colors.error : colors.primaryButton} size={19}/>
@@ -68,7 +68,7 @@ export function PublicPersonProfile(props: Props) {
         <Text translateContent={false} accessibilityRole="header" style={styles.name}>{p.nickname}</Text>
         {(p.celebrityApproved === true || p.featuredCelebrity === true) && props.fresh && !props.blocked ? <View accessibilityLabel="Celebrity" style={styles.celebrityBadge}><Ionicons name="star" color={colors.secondaryPressed} size={13}/><Text style={styles.celebrityLabel}>Celebrity</Text></View> : null}
         <View style={styles.status} accessibilityLabel={status.label}><View style={[styles.dot,{backgroundColor:statusColor}]}/><Text style={styles.statusText}>{status.label}</Text></View>
-        {location ? <View style={styles.location}><Ionicons name="location-outline" color={colors.textMuted} size={15}/><Text translateContent={false} style={styles.detail}>{location}</Text></View> : null}
+        {location ? <View accessibilityLabel={location.accessibilityLabel} style={styles.location}><Ionicons name="location-outline" color={colors.textMuted} size={15}/><Text translateContent={false} style={styles.detail}>{location.text}</Text></View> : null}
         <View style={styles.callRow}>{(["AUDIO","VIDEO"] as const).map(mode => {
           const active = publicProfileCallEnabled(p, mode, props.callerModes, props.busy, props.fresh, props.blocked);
           const audio = mode === "AUDIO";

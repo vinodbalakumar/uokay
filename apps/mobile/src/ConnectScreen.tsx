@@ -9,7 +9,7 @@ import { ConnectCallPreferencesSheet } from "./ConnectCallPreferencesSheet";
 import { UCoinHeaderBadge, UCoinIcon } from "./UCoinHeaderBadge";
 import { getConnectCenteredHeaderLayout, getUCoinHeaderMetrics } from "./ucoin-header-layout";
 import { callerCallModeDisabledHint } from "./caller-call-mode";
-import { canStartProfileCall, connectColumnCount, connectProfileLocation, connectProfilePhotoSize, connectProfileStatus, prioritizeAvailableProfiles } from "./connect-profile-state";
+import { canStartProfileCall, connectColumnCount, publicLocationPresentation, connectProfilePhotoSize, connectProfileStatus, prioritizeAvailableProfiles } from "./connect-profile-state";
 import { categoryTopicNames, DISCOVERY_FILTER_LIMIT, toggleDiscoveryCategory, toggleFilterValue, validDiscoveryFilterValue, validDiscoverySelection, type RecommendedFilters } from "./discovery-filters";
 import { getInterestCatalogue, getLanguageCatalogue, getRandomConnectPricing, type InterestCatalogueCategory, type LanguageCatalogueEntry } from "./services/api";
 import { colors, radius, shadows, sizes } from "./theme";
@@ -66,7 +66,7 @@ const ProfileCard = memo(function ProfileCard({
 }) {
   const { width: screenWidth, height: screenHeight } = useWindowDimensions();
   const portrait = connectProfilePhotoSize(screenWidth, screenHeight);
-  const locationName = connectProfileLocation(profile.showLocation, profile.locationName);
+  const location = publicLocationPresentation(profile.showLocation, profile.locationName);
   const isOnline = online(profile);
   const statusText = connectProfileStatus(profile);
   const statusColor = isOnline ? colors.success : colors.textMuted;
@@ -108,7 +108,7 @@ const ProfileCard = memo(function ProfileCard({
           <Ionicons name={favourite ? "heart" : "heart-outline"} size={20} color={colors.primary} />
         </Pressable>
       </View>
-      {locationName ? <Pressable accessibilityRole="button" accessibilityLabel={`Open ${profile.nickname}'s profile, ${locationName}`} onPress={onOpen} style={[styles.metaLine, { alignItems: "flex-start" }]}><Ionicons name="location-outline" size={15} color={colors.textMuted} /><Text style={styles.meta}>{locationName}</Text></Pressable> : null}
+      {location ? <Pressable accessibilityRole="button" accessibilityLabel={`Open ${profile.nickname}'s profile, ${location.accessibilityLabel}`} onPress={onOpen} style={[styles.metaLine, { alignItems: "flex-start" }]}><Ionicons name="location-outline" size={15} color={colors.textMuted} /><Text translateContent={false} style={styles.meta}>{location.text}</Text></Pressable> : null}
       {profile.languages.length ? <View style={styles.metaLine}><Ionicons name="globe-outline" size={15} color={colors.textMuted} /><Text numberOfLines={1} style={styles.meta}>{profile.languages.join(" · ")}</Text></View> : null}
       {profile.interests.length ? <View style={styles.interests}>{profile.interests.slice(0, 2).map(interest => <View key={interest} style={styles.interestChip}><Text translateContent={false} numberOfLines={1} style={styles.interestText}>{interest}</Text></View>)}</View> : null}
       <View style={styles.callRow}>{callButton("AUDIO")}{callButton("VIDEO")}</View>

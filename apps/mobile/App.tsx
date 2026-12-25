@@ -73,6 +73,7 @@ import { PROFILE_CHILD_ROUTES, routeForProfileAction, type ProfileAction } from 
 import { androidBackAction } from "./src/android-back-navigation";
 import { PublicPersonProfile } from "./src/PublicPersonProfile";
 import { HOME_FAVOURITES_MAX_AGE_MS } from "./src/home-favourites-model";
+import { publicLocationPresentation } from "./src/connect-profile-state";
 import { UOkayLogo } from "./src/UOkayLogo";
 import { P2pMediaCall } from "./src/P2pMediaCall";
 import { LiveMediaCall, type CallFooterMediaControls } from "./src/LiveMediaCall";
@@ -209,8 +210,7 @@ const HomeProfileCard = React.memo(function HomeProfileCard({ profile, callerMod
   const shadowOpacity = scrollX.interpolate({ inputRange, outputRange: [0.04, 0.18, 0.04], extrapolate: "clamp" });
   const presence = profile.presence;
   const statusColor = presenceColor(presence);
-  const locationName = profile.showLocation ? profile.locationName?.trim() : null;
-  const locationLabel = locationName || (profile.showLocation ? "Location unavailable" : "Location not shared");
+  const location = publicLocationPresentation(profile.showLocation, profile.locationName);
   return <Animated.View style={[homeCardStyles.card, { width, transform: [{ scale }], opacity, borderColor, shadowOpacity }]}>
       <Pressable accessibilityRole="button" accessibilityLabel={`View ${profile.nickname}'s profile`} onPress={onOpen} style={homeCardStyles.portrait}>
         <ProfileAvatar imageUri={profile.avatarUrl} fallbackImageUri={profile.defaultAvatar?.assetKey} displayName={profile.nickname} gender={profile.gender} variant="portrait" width={width} height={100} borderRadius={17} style={homeCardStyles.portraitImage} />
@@ -220,7 +220,7 @@ const HomeProfileCard = React.memo(function HomeProfileCard({ profile, callerMod
           <Pressable accessibilityRole="button" accessibilityLabel={`View ${profile.nickname}'s profile`} onPress={onOpen} style={uconnectCardPresenceCopy(presence) === "Online" && onlineNameStyles.name}><Text numberOfLines={uconnectCardPresenceCopy(presence) === "Online" ? 1 : undefined} style={homeCardStyles.name}>{profile.nickname}{profile.age !== null && profile.age !== undefined ? `, ${profile.age}` : ""}</Text></Pressable>
           {uconnectCardPresenceCopy(presence) === "Online" ? <Text accessibilityLabel="Status: Online" style={[onlineNameStyles.label, { color: statusColor }]}>Online</Text> : <View accessibilityRole="text" accessibilityLabel={`Status: ${uconnectCardPresenceCopy(presence)}`} style={homeCardStyles.statusPill}><View style={[homeCardStyles.statusDot, { backgroundColor: statusColor }]} /><Text style={[homeCardStyles.statusText, { color: statusColor }]}>{uconnectCardPresenceCopy(presence)}</Text></View>}
         </View>
-        <View accessibilityLabel={locationLabel} style={[homeCardStyles.metaRow, { alignItems: "flex-start" }]}><Ionicons name="location-outline" size={14} color={colors.textMuted} /><Text style={[homeCardStyles.languages, !locationName && homeCardStyles.locationUnavailable]}>{locationLabel}</Text></View>
+        {location ? <View accessibilityLabel={location.accessibilityLabel} style={[homeCardStyles.metaRow, { alignItems: "flex-start" }]}><Ionicons name="location-outline" size={14} color={colors.textMuted} /><Text translateContent={false} style={homeCardStyles.languages}>{location.text}</Text></View> : null}
         {profile.languages.length ? <View style={homeCardStyles.metaRow}><Ionicons name="globe-outline" size={14} color={colors.textMuted} /><Text numberOfLines={2} style={homeCardStyles.languages}>{profile.languages.join(" · ")}</Text></View> : null}
         {modes.length ? <View style={homeCardStyles.actions}>{modes.map(mode => {
           const audio = mode === "AUDIO";
@@ -2437,7 +2437,6 @@ const homeCardStyles = StyleSheet.create({
   portraitImage: { position: "absolute", left: 0, top: 0 },
   nameStatusRow: { width: "100%", flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 5 },
   statusPill: { minHeight: 24, flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 4, paddingHorizontal: 2, maxWidth: "100%" },
-  locationUnavailable: { color: colors.textMuted },
   statusDot: { width: 7, height: 7, borderRadius: 4 },
   statusDotOnline: { backgroundColor: colors.success },
   statusDotBusy: { backgroundColor: colors.warning },

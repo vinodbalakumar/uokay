@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { canStartProfileCall, connectColumnCount, connectProfileLocation, connectProfilePhotoSize, connectProfileStatus, prioritizeAvailableProfiles } from "../src/connect-profile-state.ts";
+import { canStartProfileCall, connectColumnCount, connectProfileLocation, publicLocationPresentation, connectProfilePhotoSize, connectProfileStatus, prioritizeAvailableProfiles } from "../src/connect-profile-state.ts";
 
 const profile = (id, overrides = {}) => ({
   id,
@@ -74,5 +74,36 @@ describe("Connect profile call affordances", () => {
     assert.equal(connectProfileStatus(profile("invalid", { presence: "BUSY", busyCallEstimate: { lowerMinutes: 5, upperMinutes: 5, approximate: true, variable: true } })), "Busy");
     assert.equal(connectProfileStatus(profile("offline", { presence: "OFFLINE", online: false })), "Offline");
     assert.equal(connectProfileStatus(profile("unknown", { presence: "UNKNOWN", online: false })), "Status unavailable");
+  });
+});
+
+
+describe("Public location display", () => {
+  it("omits all absent, invalid, sentinel, coordinate, unshared and malformed labels", () => {
+    for (const label of [undefined, null, "", "   ", "Unknown", "UNKNOWN LOCATION", "N/A", "NA", "None", "null", "undefined", "Location not shared", "Unavailable", "no location", "Approx.", "Estimated country:", "Approximate location: Unknown", "Approx. null, United States", "0, 0", "33.448, -112.074", "https://example.test", "hello@example.test", "—", "A\nB"]) {
+      assert.equal(publicLocationPresentation(true, label), null, String(label));
+    }
+    assert.equal(publicLocationPresentation(false, "Seattle"), null);
+    assert.equal(publicLocationPresentation(undefined, "Seattle"), null);
+  });
+  it("keeps only the genuine compact city or country while preserving approximate precision and full accessible detail", () => {
+    for (const [input, text, detail] of [
+      ["Estimated country: United States", "≈ United States", "Approximate location: United States"],
+      ["Approx. San Francisco, California, United States", "≈ San Francisco", "Approximate location: San Francisco, California, United States"],
+      ["Approximate location: San Francisco", "≈ San Francisco", "Approximate location: San Francisco"],
+      ["Estimated country (device region): India", "≈ India", "Approximate location: India"],
+      ["  Hyderabad, Telangana, India  ", "Hyderabad", "Hyderabad, Telangana, India"],
+      ["Hyderabad, Hyderabad, India", "Hyderabad", "Hyderabad, India"],
+      ["São Paulo", "São Paulo", "São Paulo"],
+      ["హైదరాబాద్", "హైదరాబాద్", "హైదరాబాద్"],
+    ]) {
+      const result = publicLocationPresentation(true, input);
+      assert.deepEqual(result, {text, accessibilityLabel:detail});
+      assert.doesNotMatch(result.text, /Estimated|Approximate|Approx\./i);
+    }
+    assert.deepEqual(publicLocationPresentation(true, "Approx. San Francisco, California, United States", false), {
+      text: "≈ San Francisco, California, United States",
+      accessibilityLabel: "Approximate location: San Francisco, California, United States",
+    });
   });
 });

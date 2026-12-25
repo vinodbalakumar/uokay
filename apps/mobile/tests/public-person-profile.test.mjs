@@ -32,7 +32,7 @@ test("Public person UI uses real profile, original logo, consistent accessible a
   assert.match(screen,/<UOkayLogo width=\{104\} height=\{42\}/);
   assert.match(screen,/imageUri=\{p.avatarUrl\} fallbackImageUri=\{p.defaultAvatar\?\.assetKey\}/);
   assert.match(screen,/p.nickname/);
-  assert.match(screen,/connectProfileLocation\(p.showLocation, p.locationName\)/);
+  assert.match(screen,/publicLocationPresentation\(p.showLocation, p.locationName, false\)/);
   assert.match(screen,/publicProfileCallEnabled\(p, mode, props.callerModes, props.busy, props.fresh, props.blocked\)/);
   assert.match(screen,/disabled=\{!active\} onPress=\{\(\)=>props.onCall\(mode\)\}/);
   assert.match(screen,/callTarget:\{[^\n]*minHeight:sizes.touchTarget/);
