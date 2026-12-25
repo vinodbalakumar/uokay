@@ -29,6 +29,24 @@ export async function setAdminCallRouting(token: string, route: "LIVEKIT" | "P2P
   return result as AdminCallRoutingStatus;
 }
 
+export type AdminCallRecordingStatus = {
+  enabled: boolean;
+  ready: boolean;
+  mediaScope: "AUDIO_ONLY";
+  scope: "EXPLICIT_QA_PAIR_ONLY";
+  canEnable: boolean;
+  playbackAvailable: boolean;
+  reason: string;
+};
+export async function getAdminCallRecording(token: string): Promise<AdminCallRecordingStatus> {
+  const result = unwrapData(await request<unknown>("/admin/call-recording", token));
+  if (!result || typeof result !== "object" || !("enabled" in result) || typeof result.enabled !== "boolean"
+    || !("canEnable" in result) || typeof result.canEnable !== "boolean"
+    || !("playbackAvailable" in result) || typeof result.playbackAvailable !== "boolean"
+    || !("reason" in result) || typeof result.reason !== "string") throw new AdminApiError("Invalid recording status.", 502);
+  return result as AdminCallRecordingStatus;
+}
+
 export type AdminPasswordChangeInput = { currentPassword: string; newPassword: string; confirmPassword: string };
 
 export type ApiPayload = Record<string, unknown> | unknown[];

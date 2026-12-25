@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useState } from "react";
-import { AdminApiError, canCreateAdminAccounts, createAdminAccount, type CreateAdminAccountInput, changeAdminPassword, getAdminCallRouting, setAdminCallRouting, type AdminCallRoutingStatus } from "./api";
+import { AdminApiError, canCreateAdminAccounts, createAdminAccount, type CreateAdminAccountInput, changeAdminPassword, getAdminCallRouting, setAdminCallRouting, type AdminCallRoutingStatus, getAdminCallRecording, type AdminCallRecordingStatus } from "./api";
 
 type PasswordField = "current" | "next" | "confirm";
 
@@ -53,7 +53,28 @@ export function AdminSettingsSection({ token, role, onPasswordChanged, onSignOut
       <p className="admin-password-hint">Passwords must be 16–256 characters. Your password is sent only to the authenticated API and is never saved in this browser.</p>
       <button className="button button-primary" type="submit" disabled={busy}>{busy ? <><span className="spinner" /> Changing password…</> : "Change password"}</button>
     </form>
-  </section>{role === "ADMIN" ? <><CallRoutingStatus token={token} /><AdminAccountCreation token={token} /></> : null}</>;
+  </section>{role === "ADMIN" ? <><CallRoutingStatus token={token} /><CallRecordingStatus token={token} /><AdminAccountCreation token={token} /></> : null}</>;
+}
+
+function CallRecordingStatus({ token }: { token: string }) {
+  const [status, setStatus] = useState<AdminCallRecordingStatus | null>(null);
+  const [error, setError] = useState("");
+  const [revision, setRevision] = useState(0);
+  useEffect(() => {
+    let current = true;
+    setStatus(null); setError("");
+    void getAdminCallRecording(token).then(result => { if (current) setStatus(result); })
+      .catch(() => { if (current) setError("Recording status unavailable."); });
+    return () => { current = false; };
+  }, [token, revision]);
+  return <section className="panel data-panel admin-settings-panel">
+    <div className="panel-heading"><div><span className="panel-kicker">MEDIA SAFETY</span><h2>QA call audio recording</h2><p>Optional audio-only test recording requires affirmative consent from both current call participants.</p></div><button className="button button-quiet" onClick={() => setRevision(value => value + 1)}>Refresh</button></div>
+    {error ? <p role="alert">{error}</p> : !status ? <p role="status">Checking recording status…</p> : <>
+      <label><input type="checkbox" role="switch" checked={status.enabled} disabled aria-label="QA call audio recording" /> {status.enabled ? "On" : "Off"}</label>
+      <p role="status">{status.reason}</p>
+      <p>Playback: {status.playbackAvailable ? "Available" : "Unavailable"}. No video or screen recording; no live listening.</p>
+    </>}
+  </section>;
 }
 
 function CallRoutingStatus({ token }: { token: string }) {

@@ -49,3 +49,18 @@ describe("persisted call routing API", () => {
     await expect(writeCallRouting(db,"LIVEKIT")).rejects.toThrow("unavailable");
   });
 });
+
+describe("QA call recording readiness API", () => {
+  it("reports hard-disabled status, without touching database or provider", async () => {
+    const f = fixture("LIVEKIT");
+    expect((await f.controller.callRecording(admin)).data).toMatchObject({
+      enabled: false, ready: false, canEnable: false, playbackAvailable: false,
+      mediaScope: "AUDIO_ONLY", scope: "EXPLICIT_QA_PAIR_ONLY",
+    });
+    await expect(f.controller.callRecording({...admin, role:"SUPPORT"})).rejects.toMatchObject({ status: 403 });
+    await expect(f.controller.callRecording({...admin, role:"MODERATOR"})).rejects.toMatchObject({ status: 403 });
+    expect(f.query).not.toHaveBeenCalled();
+    expect(f.write).not.toHaveBeenCalled();
+    expect(f.audit).not.toHaveBeenCalled();
+  });
+});

@@ -16,6 +16,7 @@ import { PublicSupportService } from "./public-support.service.js";
 import { ChangeAdminPasswordDto, CreateAdminAccountDto } from "./admin-password.dto.js";
 import { AdminPasswordService } from "./admin-password.service.js";
 import { readCallRouting, writeCallRouting } from "./call-routing-store.js";
+import { QA_AUDIO_RECORDING_RUNTIME_READY } from "./qa-audio-egress.js";
 import { P2P_ROUTING_READY } from "./p2p-runtime-readiness.js";
 import { callRoutingStatus, canManageCallRouting, routingSelectionDecision } from "./call-routing-policy.js";
 import { liveKitCallMediaConfigured } from "./call-media-rtc.js";
@@ -55,6 +56,20 @@ export class AdminController {
   @Post("accounts")
   async createAdminAccount(@CurrentAdmin() admin: AdminClaims, @Body() body: CreateAdminAccountDto) {
     return data(await this.passwords.createAdminAccount(admin.sub,body));
+  }
+
+  @Get("call-recording")
+  async callRecording(@CurrentAdmin() admin: AdminClaims) {
+    if (admin.role !== "ADMIN") throw new ForbiddenException({ code: "ADMIN_ROLE_FORBIDDEN", message: "Only administrators can manage call recording." });
+    return data({
+      enabled: false,
+      ready: QA_AUDIO_RECORDING_RUNTIME_READY,
+      mediaScope: "AUDIO_ONLY",
+      scope: "EXPLICIT_QA_PAIR_ONLY",
+      canEnable: false,
+      playbackAvailable: false,
+      reason: "Private storage, per-call consent and visible status, stop reconciliation and playback verification are required before recording can be enabled.",
+    });
   }
 
   @Get("call-routing")
