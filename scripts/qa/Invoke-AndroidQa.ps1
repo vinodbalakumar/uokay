@@ -6,6 +6,8 @@ param(
   [string]$PreparedStage,
   [ValidateRange(3500,65536)][int]$MinimumFreeMemoryMiB = 4000,
   [ValidateSet('arm64-v8a','x86_64')][string[]]$Architectures = @('arm64-v8a','x86_64'),
+  [switch]$EnablePrivateSpinVideo,
+  [switch]$PrivateSpinVideoBackendVerified,
   [switch]$InstallAndSmoke,
   [switch]$WipeOnlyUOkayAndroid10QA
 )
@@ -22,6 +24,27 @@ $commit = $Matches[1]
 if ($commit -cne $ExpectedDevelopCommit) { throw "origin/develop is $commit, expected $ExpectedDevelopCommit; refusing to build." }
 & git -C $Repository cat-file -e "$commit^{commit}"
 if ($LASTEXITCODE -ne 0) { throw "Expected commit is not available in the selected repository: $commit" }
+
+# Always override an inherited Expo flag; never implicitly enable private QA video.
+# The verification switch is an explicit operator attestation after read-only
+# backend/owner-approved QA-account eligibility and clip checks; health alone is insufficient.
+$clipVerified = $false
+$apiHealthy = $false
+if ($EnablePrivateSpinVideo) {
+  if (-not $PrivateSpinVideoBackendVerified) { throw 'Verify private QA backend and authorized account eligibility before opting in.' }
+  $approvedClip = Join-Path $env:LOCALAPPDATA 'UOkayQA\SpinPrivate\videoplayback.mp4'
+  if (Test-Path -LiteralPath $approvedClip -PathType Leaf) {
+    $clip = Get-Item -LiteralPath $approvedClip -Force
+    $clipVerified = -not ($clip.Attributes -band [IO.FileAttributes]::ReparsePoint) -and
+      $clip.Length -eq 10824888 -and
+      (Get-FileHash -LiteralPath $approvedClip -Algorithm SHA256).Hash -ceq '1C2E317DCC7C6D4E54495377A8724773DBD74081A4E64DCCCF5DF4A8CD621323'
+  }
+  if (-not $clipVerified) { throw 'Approved private QA Spin clip missing or hash mismatch.' }
+  $health = Invoke-RestMethod -Uri "$ApiUrl/health" -TimeoutSec 10
+  $apiHealthy = $health.data.status -eq 'ok' -and $health.data.dependencies.postgres -eq 'ok'
+}
+$privateSpinVideoFlag = Resolve-QaPrivateSpinVideoFlag -Enabled $EnablePrivateSpinVideo.IsPresent -BackendVerified $PrivateSpinVideoBackendVerified.IsPresent -ClipVerified $clipVerified -ApiHealthy $apiHealthy
+$priorSpinVideoFlag = [Environment]::GetEnvironmentVariable('EXPO_PUBLIC_SPIN_QA_ADS','Process')
 
 $buildId = "android-$($commit.Substring(0,12))-$(Get-Date -Format yyyyMMdd-HHmmss)-$PID"
 $stageRoot = 'C:\Build'
@@ -78,12 +101,13 @@ $log = Join-Path $out 'build.log'
 Start-Transcript -Path $log | Out-Null
 try {
   $env:EXPO_PUBLIC_API_URL = $ApiUrl
+  $env:EXPO_PUBLIC_SPIN_QA_ADS = $privateSpinVideoFlag
   $sdk = if ($env:ANDROID_HOME) { $env:ANDROID_HOME } else { $env:LOCALAPPDATA + '\Android\Sdk' }
   $bt = Get-ChildItem (Join-Path $sdk 'build-tools') -Directory | Sort-Object Name -Descending | Select-Object -First 1
   if (-not $bt) { throw 'Android build-tools not found.' }
   $signer = Join-Path $bt.FullName 'apksigner.bat'
   $aapt = Join-Path $bt.FullName 'aapt.exe'
-  "Build ID: $buildId`nCommit: $commit`nAPI: $ApiUrl`nGenerated: $(Get-Date -Format o)`nAuthenticated/OTP checks: SKIPPED (no approved QA account/backend fixture)`n" | Set-Content -LiteralPath (Join-Path $out 'release-note.txt')
+  "Build ID: $buildId`nCommit: $commit`nAPI: $ApiUrl`nGenerated: $(Get-Date -Format o)`nAuthenticated/OTP checks: SKIPPED (no approved QA account/backend fixture)`nPrivate QA Spin video build flag: $privateSpinVideoFlag (runtime eligibility still required)`n" | Set-Content -LiteralPath (Join-Path $out 'release-note.txt')
   Push-Location (Join-Path $stage 'apps\mobile')
   try {
     if ($preparedStageReused) { & pnpm install --offline --frozen-lockfile }
@@ -309,4 +333,7 @@ android {
     Add-Content -LiteralPath (Join-Path $out 'release-note.txt') -Value "Device: UOkayAndroid10QA / Android API 29`nObserved: Welcome; blank phone; US +1; consents unchecked; no OTP entered; screenshot files in this folder. Session-expiry/live authenticated scenario: SKIPPED."
   }
   Write-Output (Get-Content -LiteralPath (Join-Path $out 'release-note.txt') -Raw)
-} finally { Stop-Transcript | Out-Null }
+} finally {
+  [Environment]::SetEnvironmentVariable('EXPO_PUBLIC_SPIN_QA_ADS',$priorSpinVideoFlag,'Process')
+  Stop-Transcript | Out-Null
+}

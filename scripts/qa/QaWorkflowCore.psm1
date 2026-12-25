@@ -20,6 +20,15 @@ function Assert-QaPreparedStagePath {
   return $fullPath
 }
 
+function Resolve-QaPrivateSpinVideoFlag {
+  param([bool]$Enabled, [bool]$BackendVerified, [bool]$ClipVerified, [bool]$ApiHealthy)
+  if (-not $Enabled) { return 'false' }
+  if (-not ($BackendVerified -and $ClipVerified -and $ApiHealthy)) {
+    throw 'Private Spin video requires explicit backend/account readiness, approved clip verification and healthy API.'
+  }
+  return 'true'
+}
+
 function Test-QaMemorySamples {
   param(
     [Parameter(Mandatory)][int[]]$SamplesMiB,
@@ -144,4 +153,4 @@ function Get-QaApkReport {
   }
 }
 
-Export-ModuleMember -Function Assert-QaPathWithinRoot, Assert-QaPreparedStagePath, Test-QaMemorySamples, Get-QaStableMemorySamples, Resolve-QaArchitectures, Assert-QaGeneratedAndroidConfig, Assert-QaDeviceScope, Get-QaApkReport
+Export-ModuleMember -Function Resolve-QaPrivateSpinVideoFlag, Assert-QaPathWithinRoot, Assert-QaPreparedStagePath, Test-QaMemorySamples, Get-QaStableMemorySamples, Resolve-QaArchitectures, Assert-QaGeneratedAndroidConfig, Assert-QaDeviceScope, Get-QaApkReport

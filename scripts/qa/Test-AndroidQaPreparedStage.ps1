@@ -101,6 +101,16 @@ if ($workflow -notmatch '\$InstallAndSmoke.*x86_64') { throw 'Emulator smoke is 
 if ($workflow -notmatch 'ls-remote origin refs/heads/develop' -or $workflow -match '(?im)git\s+clean\s+-') { throw 'Remote commit validation is missing or worktree cleanup was introduced.' }
 $checks.Add('workflow has prepared-stage, per-ABI memory, pause, and selected-ABI guards')
 
+if ((Resolve-QaPrivateSpinVideoFlag -Enabled $false -BackendVerified $true -ClipVerified $true -ApiHealthy $true) -cne 'false') { throw 'Private QA build default must remain OFF.' }
+if ((Resolve-QaPrivateSpinVideoFlag -Enabled $true -BackendVerified $true -ClipVerified $true -ApiHealthy $true) -cne 'true') { throw 'Explicit verified private QA opt-in failed.' }
+foreach ($missing in @(@($false,$true,$true),@($true,$false,$true),@($true,$true,$false))) {
+  $rejected = $false
+  try { Resolve-QaPrivateSpinVideoFlag -Enabled $true -BackendVerified $missing[0] -ClipVerified $missing[1] -ApiHealthy $missing[2] | Out-Null } catch { $rejected = $true }
+  if (-not $rejected) { throw 'Unverified private QA enable was accepted.' }
+}
+if (-not $workflow.Contains('$env:EXPO_PUBLIC_SPIN_QA_ADS = $privateSpinVideoFlag') -or -not $workflow.Contains('Private QA Spin video build flag:') -or -not $workflow.Contains("SetEnvironmentVariable('EXPO_PUBLIC_SPIN_QA_ADS',")) { throw 'Private QA build flag scope/report/restore missing.' }
+$checks.Add('private QA Spin build switch defaults OFF; explicit verified clip/backend/health required, report and process environment restored')
+
 foreach ($path in @($workflowPath, (Join-Path $qaRoot 'QaWorkflowCore.psm1'), $PSCommandPath)) {
   $tokens = $null
   $parseErrors = $null
