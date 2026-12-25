@@ -19,3 +19,9 @@ export function liveRadioLanguages(rooms: readonly LiveRoomSummary[], profileLan
   }
   return ["all", ...result.values()];
 }
+
+/** Two-up cards only when each room retains enough actual content width and readable text. */
+export function liveRadioColumnCount(contentWidth: number, fontScale: number): 1 | 2 {
+  return Number.isFinite(contentWidth) && contentWidth >= 660
+    && Number.isFinite(fontScale) && fontScale > 0 && fontScale <= 1.2 ? 2 : 1;
+}

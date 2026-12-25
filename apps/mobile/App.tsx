@@ -7,6 +7,7 @@ import { getHomeCoinHeaderLayout, getUCoinHeaderMetrics } from "./src/ucoin-head
 import { HomeSpinBanner } from "./src/HomeSpinBanner";
 import { HomeFavouritesRail } from "./src/HomeFavouritesRail";
 import { GroupLiveRoom } from "./src/GroupLiveRoom";
+import { RadioRoomDetail } from "./src/RadioRoomDetail";
 import { Ionicons } from "@expo/vector-icons";
 import type { AuthSession, AuthenticatedUserProfile, BlockedAccountView, CallHistoryItem, CallMode, CallSession, ChatMessage, ConversationSummary, CreatorApplicationView, CreatorDiscoveryProfile, CreatorLiveStartResult, FriendsOverview, LiveRoomDetail, LiveRoomSummary, NotificationView, ProfileUpdate, RandomConnectPricing, RoomCategory, SafetyReport, SpinClaimHistoryItem, SpinClaimReceipt, SpinClaimSource, SpinStatus, UserProfile } from "@uokay/contracts";
 import { StatusBar } from "expo-status-bar";
@@ -52,6 +53,7 @@ import { NearbyFriendsScreen } from "./src/NearbyFriendsScreen";
 import type { NearbyDiscoveryResponse } from "./src/nearby-discovery";
 import { getNearbyDiscovery } from "./src/services/api";
 import { MomentsScreen, canShowMoments, momentsQaEnabled } from "./src/MomentsScreen";
+import { CommunityFeedScreen, canShowCommunityFeed } from "./src/CommunityFeedScreen";
 import { favouritesStore, useFavouritesStore } from "./src/favourites-store";
 import { formatCallDuration } from "./src/call-feedback";
 import { CallGiftTray } from "./src/CallGiftTray";
@@ -451,11 +453,12 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
   const [nearbyFilters, setNearbyFilters] = useState<RecommendedFilters>({});
   const [uokaySection, setUokaySection] = useState<"nearby" | "moments">("nearby");
   const [momentsAvailable, setMomentsAvailable] = useState(false);
+  const [communityFeedAvailable, setCommunityFeedAvailable] = useState(false);
   const [momentBlockedCreatorIds, setMomentBlockedCreatorIds] = useState<Set<string>>(() => new Set());
   useEffect(() => {
     nearbyDiscoveryRequestRef.current += 1;
     setNearbyDiscovery(null); setNearbyDiscoveryError(""); setNearbyDiscoveryLoading(false);
-    setNearbyFilters({}); setUokaySection("nearby"); setMomentsAvailable(false); setMomentBlockedCreatorIds(new Set());
+    setNearbyFilters({}); setUokaySection("nearby"); setMomentsAvailable(false); setCommunityFeedAvailable(false); setMomentBlockedCreatorIds(new Set());
   }, [session?.user.id]);
   const [notifications, setNotifications] = useState<NotificationView[]>([]);
   const [notificationsLoading, setNotificationsLoading] = useState(false);
@@ -1039,19 +1042,34 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
   }, [session, nearbyFilters]);
 
   useEffect(() => {
-    if (screen !== "friends" || !session || !momentsQaEnabled) {
+    const target = sessionRef.current;
+    if (screen !== "friends" || !session || !appIsForeground || !target) {
       setMomentsAvailable(false);
+      setCommunityFeedAvailable(false);
       setUokaySection("nearby");
       return;
     }
     const controller = new AbortController();
     setMomentsAvailable(false);
-    setUokaySection("nearby");
-    void canShowMoments(session, controller.signal).then(available => {
-      if (!controller.signal.aborted) setMomentsAvailable(available);
-    });
+    setCommunityFeedAvailable(false);
+    void (async () => {
+      const community = await canShowCommunityFeed(target, controller.signal);
+      if (controller.signal.aborted) return;
+      if (community) {
+        setCommunityFeedAvailable(true);
+        setMomentsAvailable(true);
+        setUokaySection("moments");
+        return;
+      }
+      // Preserve the explicit synthetic QA path only when that build flag is on.
+      const available = momentsQaEnabled && await canShowMoments(target, controller.signal);
+      if (!controller.signal.aborted) {
+        setMomentsAvailable(available);
+        setUokaySection("nearby");
+      }
+    })();
     return () => controller.abort();
-  }, [screen, session]);
+  }, [screen, session?.user.id, appIsForeground]);
 
   const refreshNotifications = useCallback(async () => {
     if (!session) return;
@@ -1889,24 +1907,26 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
       {acceptedConversations.map(thread => <Pressable key={thread.id} accessibilityRole="button" accessibilityLabel={`Open chat with ${thread.participant.nickname}`} onPress={() => void openConversationWith(thread.participant, thread)} style={s.profileCard}><Avatar profile={thread.participant} size={48} /><View style={{ flex: 1, gap: 4 }}><Text translateContent={false} style={s.profileName}>{thread.participant.nickname}</Text><Text translateContent={!thread.lastMessage} numberOfLines={1} style={s.small}>{thread.lastMessage?.body ?? "No messages yet"}</Text></View><Ionicons name="chevron-forward" size={19} color={colors.textMuted} /></Pressable>)}
     </> : null}
     </View>;
+  const onFeedBlocked = (creatorId: string) => {
+    setMomentBlockedCreatorIds(current => new Set(current).add(creatorId));
+    setProfiles(current => current.filter(profile => profile.id !== creatorId));
+    setOfflineProfiles(current => current.filter(profile => profile.id !== creatorId));
+    setNearbyDiscovery(current => current ? { ...current, matches: current.matches.filter(match => match.profile.id !== creatorId), languageFallback: current.languageFallback.filter(profile => profile.id !== creatorId) } : current);
+    void refreshBlockedAccounts();
+    void refreshNearbyDiscovery();
+  };
+  const feedUnavailable = () => { setCommunityFeedAvailable(false); setMomentsAvailable(false); setUokaySection("nearby"); };
   const friendsPage = <View style={[s.page, centered, { flex: 1, minHeight: 0 }]}>
     <NearbyFriendsScreen
       activeSection={uokaySection}
       momentsAvailable={momentsAvailable}
-      momentsContent={session && uokaySection === "moments" ? <MomentsScreen
+      momentsContent={session && uokaySection === "moments" && momentsAvailable ? communityFeedAvailable ? <CommunityFeedScreen key={session.user.id} session={session} onBlocked={onFeedBlocked} onUnavailable={feedUnavailable} onFindPeople={() => setScreen("discover")} /> : <MomentsScreen
         key={`${session.user.id}:${blockedAccounts.map(account => account.id).sort().join(",")}:${[...momentBlockedCreatorIds].sort().join(",")}`}
         session={session}
         profiles={momentPermittedProfiles}
         onCall={(profile, mode) => void callProfile(profile, mode)}
-        onBlocked={creatorId => {
-          setMomentBlockedCreatorIds(current => new Set(current).add(creatorId));
-          setProfiles(current => current.filter(profile => profile.id !== creatorId));
-          setOfflineProfiles(current => current.filter(profile => profile.id !== creatorId));
-          setNearbyDiscovery(current => current ? { ...current, matches: current.matches.filter(match => match.profile.id !== creatorId), languageFallback: current.languageFallback.filter(profile => profile.id !== creatorId) } : current);
-          void refreshBlockedAccounts();
-          void refreshNearbyDiscovery();
-        }}
-        onUnavailable={() => { setMomentsAvailable(false); setUokaySection("nearby"); }}
+        onBlocked={onFeedBlocked}
+        onUnavailable={feedUnavailable}
       /> : null}
       legacyContent={friendsAndChatsContent}
       callerModes={randomCallModes}
@@ -1985,7 +2005,7 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
   const roomPage = <ScrollView contentContainerStyle={[s.page, centered]}>
     <Pressable accessibilityRole="button" accessibilityLabel="Back to rooms" onPress={() => { setScreen(selectedRoomCategory === "FLIRT_LOUNGE_18_PLUS" ? "flirt-rooms" : "rooms"); setRoomsError(""); }} style={s.back}><Ionicons name="chevron-back" size={24} color={colors.textPrimary} /></Pressable>
     {roomsError ? <Notice text={roomsError} error /> : null}
-    {!activeRoom ? roomsError ? <Empty icon="alert-circle-outline" title="Room unavailable" body={roomsError} action="Back to rooms" onPress={() => { setRoomsError(""); setScreen(selectedRoomCategory === "FLIRT_LOUNGE_18_PLUS" ? "flirt-rooms" : "rooms"); }} /> : <Loading label="Loading room details…" /> : <>
+    {!activeRoom ? roomsError ? <Empty icon="alert-circle-outline" title="Room unavailable" body={roomsError} action="Back to rooms" onPress={() => { setRoomsError(""); setScreen(selectedRoomCategory === "FLIRT_LOUNGE_18_PLUS" ? "flirt-rooms" : "rooms"); }} /> : <Loading label="Loading room details…" /> : activeRoom.category === "RADIO" && session ? <RadioRoomDetail session={session} room={activeRoom} actionBusy={roomActionBusy} refreshing={roomsLoading} onJoin={() => void joinRoom()} onLeave={() => void leaveRoom()} onEnd={() => void endRoom()} onPromote={id => void promoteRoomListener(id)} onRefresh={() => void refreshRoom(activeRoom.id)} onReport={startReport} /> : <>
       <View style={s.rowBetween}><View style={{ flex: 1 }}><Text style={s.eyebrow}>{activeRoom.provider === "LIVEKIT_LOCAL" ? activeRoom.category === "CELEBRITY_LIVE" ? `LIVE ${activeRoomMediaMode}` : "LIVE AUDIO" : "Room chat"}</Text><Text style={s.title}>{activeRoom.title}</Text></View><Text style={s.roomLive}>{activeRoom.status === "LIVE" ? activeRoom.provider === "LIVEKIT_LOCAL" ? "LIVE" : "OPEN" : "ENDED"}</Text></View>
       <Text style={s.small}>{activeRoom.language}</Text>
       {(() => {
@@ -2187,11 +2207,12 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
   const isCallEngaged = Boolean(call && ["QUEUED", "RINGING", "ACTIVE"].includes(call.status));
   const mediaFooter = call?.status === "ACTIVE" && call.provider === "LIVEKIT_LOCAL" && localMediaStoppedCallId !== call.id && activeMediaControls?.callId === call.id ? activeMediaControls.controls : null;
   const activeVideoSurface = Boolean(call?.status === "ACTIVE" && call.mode === "VIDEO" && call.provider === "LIVEKIT_LOCAL" && session && localMediaStoppedCallId !== call.id);
+  const callControlsRoomy = width < 340 || fontScale >= 1.5;
   const callPage = call?.status === "ENDED" && call.startedAt && call.participant && session
     ? <CallFeedbackScreen key={call.id} session={session} call={call} onDone={() => dismissTerminalCall(session.user.id, call.id)} onReport={() => startReport(call.participant)} onBlock={() => call.participant && block(call.participant)} />
     : <View testID="call-stage-screen" style={callStyles.frame}>
       {/* The enclosing SafeAreaView supplies system insets. Only call content scrolls. */}
-      <ScrollView testID="call-stage-scroll" style={callStyles.scroll} contentContainerStyle={[callStyles.page, centered]} showsVerticalScrollIndicator={false}>
+      <ScrollView testID="call-stage-scroll" style={callStyles.scroll} contentContainerStyle={[callStyles.page, centered, activeVideoSurface && callStyles.videoPage]} showsVerticalScrollIndicator={false}>
       {call ? <>
         <View style={callStyles.header}>
           <Pressable
@@ -2202,37 +2223,41 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
             onPress={() => !isCallEngaged || call.status === "ACTIVE" ? setScreen("home") : void stopCall()}
             style={callStyles.backButton}
           ><Ionicons name={call.status === "ACTIVE" ? "chevron-back" : "close"} size={21} color={colors.textPrimary} /></Pressable>
-          <Text style={callStyles.headerTitle}>{unavailableLegacyCall ? "Call unavailable" : !isCallEngaged ? "Call closed" : call.status === "ACTIVE" ? "Call accepted" : incomingRinging ? "Incoming call" : "Calling"}</Text>
-          {call.status === "ACTIVE" && call.provider === "LIVEKIT_LOCAL" && call.participant ? <View accessibilityLabel="Private call" style={callStyles.secureTag}><Ionicons name="lock-closed" size={13} color={colors.success} /><Text style={callStyles.secureTagText}>Private call</Text></View> : <View style={{ width: 48 }} />}
+          <View style={callStyles.headerTitleBlock}>
+            <Text accessibilityRole="header" numberOfLines={2} style={callStyles.headerTitle}>{call.mode === "VIDEO" ? "Video call" : "Audio call"}</Text>
+            {!isCallEngaged || unavailableLegacyCall ? <Text style={callStyles.headerSubtitle}>{unavailableLegacyCall ? "Unavailable" : "Call closed"}</Text> : null}
+          </View>
+          {call.status === "ACTIVE" && call.provider === "LIVEKIT_LOCAL" && call.participant ? <View accessibilityLabel="Private call" style={callStyles.secureTag}><Ionicons name="lock-closed-outline" size={13} color={colors.textSecondary} />{!callControlsRoomy ? <Text style={callStyles.secureTagText}>Private call</Text> : null}</View> : <View style={callStyles.headerSpacer} />}
         </View>
-        {!activeVideoSurface && isCallEngaged ? <View style={callStyles.stageBadge}>
-          <View style={[callStyles.stageDot, call.status === "ACTIVE" && callStyles.stageDotActive]} />
-          <Ionicons name={call.mode === "AUDIO" ? "call" : "videocam"} size={14} color={call.mode === "VIDEO" ? colors.secondary : colors.primaryButton} />
-          <Text style={callStyles.stageBadgeText}>{call.mode === "AUDIO" ? "AUDIO CALL" : "VIDEO CALL"}</Text>
-          <Text style={callStyles.stageDivider}>·</Text>
-          <Text style={callStyles.stageBadgeText}>{unavailableLegacyCall ? "UNAVAILABLE" : call.status === "ACTIVE" ? "ACCEPTED" : incomingRinging ? "INCOMING" : "OUTGOING"}</Text>
+        <View style={[callStyles.stageBody, activeVideoSurface && callStyles.videoStageBody]}>
+        {!activeVideoSurface && isCallEngaged && call.status !== "ACTIVE" ? <View style={[callStyles.stageBadge, call.mode === "VIDEO" && callStyles.stageBadgeVideo]}>
+          <Ionicons name={call.mode === "AUDIO" ? "call-outline" : "videocam-outline"} size={15} color={call.mode === "VIDEO" ? colors.secondaryPressed : colors.primaryButton} />
+          <Text style={[callStyles.stageBadgeText, call.mode === "VIDEO" && callStyles.stageBadgeTextVideo]}>{unavailableLegacyCall ? "Unavailable" : incomingRinging ? "Incoming" : call.status === "QUEUED" ? "Finding a match" : "Outgoing"}</Text>
         </View> : null}
         {!activeVideoSurface ? <View style={callStyles.hero}>
-          <CallStageHalos enabled={appIsForeground && (call.status === "QUEUED" || call.status === "RINGING")} />
-          <View style={callStyles.avatarFrame}><Avatar profile={call.participant} size={118} /></View>
+          <CallStageHalos enabled={appIsForeground && (call.status === "QUEUED" || call.status === "RINGING")} video={call.mode === "VIDEO"} />
+          <View style={callStyles.avatarFrame}><Avatar profile={call.participant} size={116} /></View>
           <View style={[callStyles.modeBadge, call.mode === "VIDEO" && callStyles.modeBadgeVideo]}>
-            <Ionicons name={call.mode === "AUDIO" ? "call" : "videocam"} size={18} color={colors.white} />
+            <Ionicons name={call.mode === "AUDIO" ? "call" : "videocam"} size={17} color={colors.white} />
           </View>
         </View> : null}
-        <View style={callStyles.identity}>
-          <Text numberOfLines={1} style={callStyles.name}>{incomingRinging ? `${call.participant?.nickname ?? "A UOkay member"} is calling` : call.participant?.nickname ?? "Finding someone to talk to"}</Text>
-          <Text style={callStyles.statusTitle}>{unavailableLegacyCall ? "Call unavailable" : call.status === "MISSED" ? "Call missed" : call.status === "CANCELLED" ? "Call cancelled" : call.status === "DECLINED" ? "Call declined" : call.status === "FAILED" ? "Call unavailable" : call.status === "ENDED" ? "Call ended" : call.status === "QUEUED" ? "Connecting you." : call.status === "RINGING" ? incomingRinging ? "Ready when you are" : "Ringing." : "Call accepted"}</Text>
+        <View testID="call-participant-identity" style={[callStyles.identity, activeVideoSurface && callStyles.videoIdentity]}>
+          {activeVideoSurface ? <Avatar profile={call.participant} size={44} /> : null}
+          <View style={[callStyles.identityCopy, activeVideoSurface && callStyles.videoIdentityCopy]}>
+            <Text numberOfLines={2} style={[callStyles.name, activeVideoSurface && callStyles.videoName]}>{call.participant?.nickname ?? "Finding someone to talk to"}</Text>
+            <Text style={[callStyles.statusTitle, activeVideoSurface && callStyles.videoStatusTitle]}>{unavailableLegacyCall ? "Call unavailable" : call.status === "MISSED" ? "Call missed" : call.status === "CANCELLED" ? "Call cancelled" : call.status === "DECLINED" ? "Call declined" : call.status === "FAILED" ? "Call unavailable" : call.status === "ENDED" ? "Call ended" : call.status === "QUEUED" ? "Connecting you…" : call.status === "RINGING" ? incomingRinging ? "Incoming call" : "Ringing…" : "Call accepted"}</Text>
+          </View>
           {!unavailableLegacyCall && call.status === "ACTIVE" && call.startedAt ? <CallElapsed startedAt={call.startedAt} /> : null}
-          {!unavailableLegacyCall && !activeVideoSurface && isCallEngaged ? <Text style={callStyles.statusCopy}>{incomingRinging ? "Accept to start your private conversation." : call.status === "QUEUED" ? "We’re finding someone available for a conversation." : call.status === "RINGING" ? `Waiting for ${call.participant?.nickname ?? "them"} to answer.` : "The other person accepted. Check the media status below before speaking."}</Text> : null}
+          {!unavailableLegacyCall && !activeVideoSurface && isCallEngaged && call.status !== "ACTIVE" ? <Text style={callStyles.statusCopy}>{incomingRinging ? "Accept when you're ready." : call.status === "QUEUED" ? "Looking for someone available." : `Waiting for ${call.participant?.nickname ?? "them"} to answer.`}</Text> : null}
         </View>
         {call.status === "ACTIVE" && call.provider === "LIVEKIT_LOCAL" && session && localMediaStoppedCallId !== call.id ? <View style={[callStyles.media, activeVideoSurface && callStyles.videoMedia]}><LiveMediaCall session={session} callId={call.id} mode={call.mode} registerLocalStop={registerCallMediaStop} registerControls={registerActiveMediaControls} /></View> : call.status === "ACTIVE" && localMediaStoppedCallId !== call.id ? <Notice text="Calls are unavailable right now. Please try again later." /> : null}
-        {call.status === "ACTIVE" ? <View style={callStyles.actions}><Button label="Report this person" icon="flag-outline" variant="outline" onPress={() => startReport(call.participant)} /></View> : null}
-        <Text style={callStyles.footerNote}>You can leave the call at any time.</Text>
+        {call.status === "ACTIVE" ? <Pressable testID="call-report-person" accessibilityRole="button" accessibilityLabel="Report this person" onPress={() => startReport(call.participant)} style={callStyles.reportAction}><Ionicons name="flag-outline" size={16} color={colors.textSecondary} /><Text style={callStyles.reportText}>Report this person</Text></Pressable> : null}
+        </View>
       </> : <Empty icon="call-outline" title="No active call" body="Start a call from Home or Connect." action="Go home" onPress={() => setScreen("home")} />}
       </ScrollView>
       {call ? <View testID="call-action-footer" style={callStyles.actionFooter}>
         <View style={callStyles.footerActions}>
-          {!unavailableLegacyCall && call.status === "ACTIVE" && session && call.participant && call.participant.id !== session.user.id ? <CallGiftTray key={session.user.id + ":" + call.id} session={session} callId={call.id} peerId={call.participant.id} balance={demoBalance} onBalanceChanged={() => void loadDemoBalance()} /> : null}
+          {!unavailableLegacyCall && call.status === "ACTIVE" && localMediaStoppedCallId !== call.id && session && call.participant && call.participant.id !== session.user.id ? <CallGiftTray key={session.user.id + ":" + call.id} session={session} callId={call.id} peerId={call.participant.id} mediaAvailable={Boolean(mediaFooter && !mediaFooter.disabled)} balance={demoBalance} onBalanceChanged={() => void loadDemoBalance()} /> : null}
           {incomingRinging ? <>
             <Pressable testID="call-accept" accessibilityRole="button" accessibilityState={{ disabled: busy || unavailableLegacyCall }} disabled={busy || unavailableLegacyCall} onPress={() => void acceptIncomingCall()} style={[callStyles.primaryAction, call.mode === "VIDEO" && callStyles.primaryVideo, busy && s.disabled]}>
               <Ionicons name={call.mode === "VIDEO" ? "videocam" : "call"} size={19} color={colors.white} /><Text style={callStyles.primaryActionText}>{call.mode === "VIDEO" ? "Accept video" : "Accept audio"}</Text>
@@ -2242,18 +2267,18 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
             </Pressable>
           </> : call.status === "ACTIVE" ? <View testID="call-active-controls" style={callStyles.activeControls}>
             {call.provider === "LIVEKIT_LOCAL" && localMediaStoppedCallId !== call.id ? <>
-              <Pressable testID="call-microphone-control" accessibilityRole="button" accessibilityLabel={mediaFooter ? mediaFooter.microphoneEnabled ? "Mute microphone" : "Unmute microphone" : "Microphone unavailable"} accessibilityState={{ disabled: busy || !mediaFooter || mediaFooter.disabled, selected: Boolean(mediaFooter && !mediaFooter.microphoneEnabled) }} disabled={busy || !mediaFooter || mediaFooter.disabled} onPress={() => mediaFooter?.toggleMicrophone()} style={[callStyles.mediaAction, mediaFooter && !mediaFooter.microphoneEnabled && callStyles.mediaActionOff, (busy || !mediaFooter || mediaFooter.disabled) && s.disabled]}>
-                <View style={[callStyles.controlCircle, mediaFooter && !mediaFooter.microphoneEnabled && callStyles.controlCircleOff]}><Ionicons name={mediaFooter?.microphoneEnabled ? "mic-outline" : "mic-off-outline"} size={24} color={colors.textPrimary} /></View>
-                <Text style={callStyles.mediaActionText}>{mediaFooter ? mediaFooter.microphoneEnabled ? "Mute" : "Unmute" : "Mic"}</Text>
+              <Pressable testID="call-microphone-control" accessibilityRole="button" accessibilityLabel={mediaFooter ? mediaFooter.microphoneEnabled ? "Mute microphone" : "Unmute microphone" : "Microphone unavailable"} accessibilityState={{ disabled: busy || !mediaFooter || mediaFooter.disabled, selected: Boolean(mediaFooter && !mediaFooter.microphoneEnabled) }} disabled={busy || !mediaFooter || mediaFooter.disabled} onPress={() => mediaFooter?.toggleMicrophone()} style={({ pressed }) => [callStyles.mediaAction, callControlsRoomy && callStyles.mediaActionRoomy, pressed && callStyles.controlPressed, (busy || !mediaFooter || mediaFooter.disabled) && s.disabled]}>
+                <View style={[callStyles.controlCircle, mediaFooter && !mediaFooter.microphoneEnabled && callStyles.controlCircleOff]}><Ionicons name={mediaFooter?.microphoneEnabled ? "mic-outline" : "mic-off-outline"} size={23} color={mediaFooter && !mediaFooter.microphoneEnabled ? colors.primaryButton : colors.textPrimary} /></View>
+                <Text style={[callStyles.mediaActionText, mediaFooter && !mediaFooter.microphoneEnabled && callStyles.controlTextOff]}>{mediaFooter ? mediaFooter.microphoneEnabled ? "Mute" : "Unmute" : "Mic"}</Text>
               </Pressable>
-              <Pressable testID="call-audio-output-control" accessibilityRole="button" accessibilityLabel={mediaFooter?.speakerEnabled ? "Turn speaker off" : "Turn speaker on"} accessibilityState={{ disabled: busy || !mediaFooter || mediaFooter.disabled, selected: Boolean(mediaFooter?.speakerEnabled) }} disabled={busy || !mediaFooter || mediaFooter.disabled} onPress={() => mediaFooter?.toggleSpeaker()} style={[callStyles.mediaAction, (busy || !mediaFooter || mediaFooter.disabled) && s.disabled]}><View style={[callStyles.controlCircle, mediaFooter?.speakerEnabled && callStyles.controlCircleOff]}><Ionicons name={mediaFooter?.speakerEnabled ? "volume-high-outline" : "volume-low-outline"} size={23} color={colors.textPrimary}/></View><Text style={callStyles.mediaActionText}>Speaker</Text></Pressable>
-              {call.mode === "VIDEO" ? <Pressable testID="call-camera-control" accessibilityRole="button" accessibilityLabel={mediaFooter ? mediaFooter.cameraEnabled ? "Turn camera off" : "Turn camera on" : "Camera unavailable"} accessibilityState={{ disabled: busy || !mediaFooter || mediaFooter.disabled, selected: Boolean(mediaFooter && !mediaFooter.cameraEnabled) }} disabled={busy || !mediaFooter || mediaFooter.disabled} onPress={() => mediaFooter?.toggleCamera()} style={[callStyles.mediaAction, mediaFooter && !mediaFooter.cameraEnabled && callStyles.mediaActionOff, (busy || !mediaFooter || mediaFooter.disabled) && s.disabled]}>
-                <View style={[callStyles.controlCircle, mediaFooter && !mediaFooter.cameraEnabled && callStyles.controlCircleOff]}><Ionicons name={mediaFooter?.cameraEnabled ? "videocam-outline" : "videocam-off-outline"} size={24} color={colors.textPrimary} /></View>
-                <Text style={callStyles.mediaActionText}>{mediaFooter ? mediaFooter.cameraEnabled ? "Camera off" : "Camera on" : "Camera"}</Text>
+              <Pressable testID="call-audio-output-control" accessibilityRole="button" accessibilityLabel={mediaFooter?.speakerEnabled ? "Turn speaker off" : "Turn speaker on"} accessibilityState={{ disabled: busy || !mediaFooter || mediaFooter.disabled, selected: Boolean(mediaFooter?.speakerEnabled) }} disabled={busy || !mediaFooter || mediaFooter.disabled} onPress={() => mediaFooter?.toggleSpeaker()} style={({ pressed }) => [callStyles.mediaAction, callControlsRoomy && callStyles.mediaActionRoomy, pressed && callStyles.controlPressed, (busy || !mediaFooter || mediaFooter.disabled) && s.disabled]}><View style={[callStyles.controlCircle, mediaFooter?.speakerEnabled && callStyles.controlCircleSelected]}><Ionicons name="volume-high-outline" size={23} color={mediaFooter?.speakerEnabled ? colors.white : colors.textPrimary}/></View><Text style={callStyles.mediaActionText}>{mediaFooter?.speakerEnabled ? "Speaker on" : "Speaker"}</Text></Pressable>
+              {call.mode === "VIDEO" ? <Pressable testID="call-camera-control" accessibilityRole="button" accessibilityLabel={mediaFooter ? mediaFooter.cameraEnabled ? "Turn camera off" : "Turn camera on" : "Camera unavailable"} accessibilityState={{ disabled: busy || !mediaFooter || mediaFooter.disabled, selected: Boolean(mediaFooter && !mediaFooter.cameraEnabled) }} disabled={busy || !mediaFooter || mediaFooter.disabled} onPress={() => mediaFooter?.toggleCamera()} style={({ pressed }) => [callStyles.mediaAction, callControlsRoomy && callStyles.mediaActionRoomy, pressed && callStyles.controlPressed, (busy || !mediaFooter || mediaFooter.disabled) && s.disabled]}>
+                <View style={[callStyles.controlCircle, mediaFooter && !mediaFooter.cameraEnabled && callStyles.controlCircleOff]}><Ionicons name={mediaFooter?.cameraEnabled ? "videocam-outline" : "videocam-off-outline"} size={23} color={mediaFooter && !mediaFooter.cameraEnabled ? colors.primaryButton : colors.textPrimary} /></View>
+                <Text style={[callStyles.mediaActionText, mediaFooter && !mediaFooter.cameraEnabled && callStyles.controlTextOff]}>{mediaFooter ? mediaFooter.cameraEnabled ? "Camera off" : "Camera on" : "Camera"}</Text>
               </Pressable> : null}
             </> : null}
-            <Pressable testID="call-end-conversation" accessibilityRole="button" accessibilityLabel="End conversation" accessibilityState={{ disabled: busy }} disabled={busy} onPress={() => void stopCall()} style={[callStyles.endAction, callStyles.endCompact, busy && s.disabled]}>
-              <View style={callStyles.endCircle}><Ionicons name="call" size={24} color={colors.white} /></View><Text style={callStyles.endCompactText}>End call</Text>
+            <Pressable testID="call-end-conversation" accessibilityRole="button" accessibilityLabel="End conversation" accessibilityState={{ disabled: busy }} disabled={busy} onPress={() => void stopCall()} style={({ pressed }) => [callStyles.endAction, callStyles.endCompact, callControlsRoomy && callStyles.mediaActionRoomy, pressed && callStyles.controlPressed, busy && s.disabled]}>
+              <View style={callStyles.endCircle}><Ionicons name="call" size={24} color={colors.white} style={callStyles.endIcon} /></View><Text style={callStyles.endCompactText}>End call</Text>
             </Pressable>
           </View> : isCallEngaged ? <Pressable testID="call-cancel" accessibilityRole="button" accessibilityLabel="Cancel call request" accessibilityState={{ disabled: endingCallId === call.id, busy: endingCallId === call.id }} disabled={endingCallId === call.id} onPress={() => void stopCall()} style={[callStyles.cancelAction, endingCallId === call.id && s.disabled]}>
             <Ionicons name="close-circle-outline" size={19} color={colors.error} /><Text style={callStyles.cancelActionText}>{endingCallId === call.id ? "Cancelling." : "Cancel call"}</Text>
@@ -2456,7 +2481,7 @@ const referenceScreenStyles = StyleSheet.create({
 });
 
 /** Decorative only: pulse while ringing, static with Reduce Motion or once connected. */
-function CallStageHalos({ enabled }: { enabled: boolean }) {
+function CallStageHalos({ enabled, video }: { enabled: boolean; video: boolean }) {
   const [reducedMotion, setReducedMotion] = useState(true);
   const pulse = useRef(new Animated.Value(0)).current;
   useEffect(() => {
@@ -2484,65 +2509,82 @@ function CallStageHalos({ enabled }: { enabled: boolean }) {
   const outer = { opacity: pulse.interpolate({ inputRange: [0, 1], outputRange: [1, 0.68] }), transform: [{ scale: pulse.interpolate({ inputRange: [0, 1], outputRange: [0.96, 1] }) }] };
   const inner = { opacity: pulse.interpolate({ inputRange: [0, 1], outputRange: [1, 0.82] }), transform: [{ scale: pulse.interpolate({ inputRange: [0, 1], outputRange: [0.98, 1.025] }) }] };
   return <>
-    <Animated.View pointerEvents="none" accessible={false} style={[callStyles.heroHaloOuter, enabled && !reducedMotion && outer]} />
-    <Animated.View pointerEvents="none" accessible={false} style={[callStyles.heroHaloInner, enabled && !reducedMotion && inner]} />
+    <Animated.View pointerEvents="none" accessible={false} style={[callStyles.heroHaloOuter, video && callStyles.heroHaloOuterVideo, enabled && !reducedMotion && outer]} />
+    <Animated.View pointerEvents="none" accessible={false} style={[callStyles.heroHaloInner, video && callStyles.heroHaloInnerVideo, enabled && !reducedMotion && inner]} />
   </>;
 }
 
 function CallElapsed({ startedAt }: { startedAt: string }) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => { const timer = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(timer); }, [startedAt]);
-  return <Text accessibilityLabel="Call elapsed time" style={callStyles.elapsed}>{formatCallDuration(startedAt, new Date(now).toISOString())}</Text>;
+  return <View style={callStyles.elapsedPill}><Ionicons name="time-outline" size={14} color={colors.textSecondary} /><Text accessibilityLabel="Call elapsed time" style={callStyles.elapsed}>{formatCallDuration(startedAt, new Date(now).toISOString())}</Text></View>;
 }
 
 const callStyles = StyleSheet.create({
   frame: { flex: 1, minHeight: 0, width: "100%", backgroundColor: colors.background },
   scroll: { flex: 1, minHeight: 0, width: "100%" },
-  actionFooter: { flexShrink: 0, width: "100%", alignItems: "center", paddingHorizontal: 22, paddingTop: 10, paddingBottom: 10, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border, backgroundColor: colors.surface },
-  footerActions: { width: "100%", maxWidth: 460, gap: 8 },
-  page: { flexGrow: 1, width: "100%", alignItems: "center", paddingHorizontal: 22, paddingTop: 12, paddingBottom: 16, gap: 12, backgroundColor: colors.background },
-  header: { width: "100%", maxWidth: 520, minHeight: 48, flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-  backButton: { width: sizes.touchTarget, height: sizes.touchTarget, alignItems: "center", justifyContent: "center", borderRadius: 22, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white },
-  headerTitle: { flexShrink: 1, minWidth: 0, color: colors.textPrimary, fontSize: 15, fontWeight: "800", textAlign: "center" },
-  secureTag: { flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 8, paddingVertical: 5, borderRadius: 20, backgroundColor: colors.successSurface },
-  secureTagText: { color: colors.success, fontSize: 10, fontWeight: "700" },
-  stageBadge: { maxWidth: "100%", flexDirection: "row", flexWrap: "wrap", justifyContent: "center", alignItems: "center", gap: 7, paddingHorizontal: 14, paddingVertical: 9, borderRadius: 24, borderWidth: 1, borderColor: colors.callStageBadgeBorder, backgroundColor: colors.pinkSurface },
-  stageDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: colors.primary },
-  stageDotActive: { backgroundColor: colors.success },
-  stageBadgeText: { color: colors.primaryButton, fontSize: 9, fontWeight: "900", letterSpacing: 0.65 },
-  stageDivider: { color: colors.textMuted, fontSize: 13 },
-  hero: { width: 230, maxWidth: "100%", height: 230, alignItems: "center", justifyContent: "center", marginTop: 3 },
-  heroHaloOuter: { position: "absolute", width: 230, maxWidth: "100%", height: 230, borderRadius: 115, backgroundColor: colors.pinkSurface },
-  heroHaloInner: { position: "absolute", width: 184, height: 184, borderRadius: 92, borderWidth: 1, borderColor: colors.callHeroHaloBorder, backgroundColor: colors.callHeroHaloSurface },
-  avatarFrame: { width: 138, height: 138, alignItems: "center", justifyContent: "center", borderRadius: 70, borderWidth: 5, borderColor: colors.white, backgroundColor: colors.white, shadowColor: colors.primaryButton, shadowOpacity: 0.12, shadowRadius: 18, shadowOffset: { width: 0, height: 7 }, elevation: 4 },
-  modeBadge: { position: "absolute", right: 40, top: 40, width: 43, height: 43, alignItems: "center", justifyContent: "center", borderRadius: 22, borderWidth: 3, borderColor: colors.white, backgroundColor: colors.primaryButton },
-  modeBadgeVideo: { backgroundColor: colors.secondary },
-  identity: { width: "100%", maxWidth: 480, alignItems: "center", gap: 7 },
-  name: { maxWidth: "100%", color: colors.textPrimary, fontSize: 23, fontWeight: "800", letterSpacing: -0.5, textAlign: "center" },
-  statusTitle: { color: colors.primaryButton, fontSize: 17, fontWeight: "800", textAlign: "center" },
-  statusCopy: { maxWidth: 340, color: colors.textSecondary, fontSize: 13, lineHeight: 19, textAlign: "center" },
-  elapsed: { color: colors.textSecondary, fontSize: 14, fontWeight: "700", fontVariant: ["tabular-nums"] },
-  videoMedia: { flexGrow: 1, minHeight: 300, maxWidth: "100%", padding: 0, borderWidth: 0, backgroundColor: colors.background },
-  media: { width: "100%", maxWidth: 520, padding: 15, borderRadius: 22, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white },
-  actions: { width: "100%", maxWidth: 460, gap: 10, marginTop: 3 },
-  primaryAction: { width: "100%", minHeight: Math.max(54, sizes.touchTarget), paddingVertical: 8, paddingHorizontal: 12, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 9, borderRadius: 17, backgroundColor: colors.primaryButton, shadowColor: colors.primaryButton, shadowOpacity: 0.16, shadowRadius: 12, shadowOffset: { width: 0, height: 5 }, elevation: 3 },
-  primaryVideo: { backgroundColor: colors.secondary, shadowColor: colors.secondary },
-  primaryActionText: { flexShrink: 1, textAlign: "center", color: colors.white, fontSize: 15, fontWeight: "800" },
-  secondaryAction: { width: "100%", minHeight: Math.max(50, sizes.touchTarget), paddingVertical: 8, paddingHorizontal: 12, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, borderRadius: 16, borderWidth: 1, borderColor: colors.errorBorder, backgroundColor: colors.white },
-  secondaryActionText: { flexShrink: 1, textAlign: "center", color: colors.error, fontSize: 14, fontWeight: "800" },
-  cancelAction: { width: "100%", maxWidth: 460, minHeight: Math.max(52, sizes.touchTarget), paddingVertical: 8, paddingHorizontal: 12, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, marginTop: 4, borderRadius: 16, borderWidth: 1, borderColor: colors.errorBorder, backgroundColor: colors.callCancelSurface },
-  cancelActionText: { flexShrink: 1, textAlign: "center", color: colors.error, fontSize: 14, fontWeight: "800" },
-  activeControls: { width: "100%", flexDirection: "row", flexWrap: "wrap", alignItems: "stretch", justifyContent: "center", gap: 10 },
-  mediaAction: { flex: 1, minWidth: 58, minHeight: Math.max(68, sizes.touchTarget), alignItems: "center", justifyContent: "center", paddingVertical: 4, paddingHorizontal: 2, gap: 4 },
-  mediaActionOff: { opacity: 1 },
-  controlCircle: { width: 48, height: 48, borderRadius: 24, alignItems: "center", justifyContent: "center", backgroundColor: colors.white, borderWidth: 1, borderColor: colors.border },
+  actionFooter: { flexShrink: 0, width: "100%", alignItems: "center", paddingHorizontal: 16, paddingTop: 12, paddingBottom: 12, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.inputBorder, backgroundColor: colors.surface },
+  footerActions: { width: "100%", maxWidth: 480, gap: 10 },
+  page: { flexGrow: 1, width: "100%", alignItems: "center", paddingHorizontal: 18, paddingTop: 10, paddingBottom: 16, gap: 14, backgroundColor: colors.background },
+  videoPage: { paddingHorizontal: 12, paddingTop: 8, paddingBottom: 4, gap: 8 },
+  stageBody: { width: "100%", flexGrow: 1, alignItems: "center", justifyContent: "center", gap: 14 },
+  videoStageBody: { justifyContent: "flex-start", gap: 8 },
+  header: { width: "100%", maxWidth: 720, minHeight: 48, flexDirection: "row", alignItems: "center", gap: 12, paddingBottom: 5 },
+  backButton: { width: sizes.touchTarget, height: sizes.touchTarget, alignItems: "center", justifyContent: "center", borderRadius: 15, backgroundColor: colors.white, borderWidth: 1, borderColor: colors.inputBorder },
+  headerTitleBlock: { flex: 1, minWidth: 0, gap: 2 },
+  headerTitle: { color: colors.textPrimary, fontSize: 19, fontWeight: "700", letterSpacing: -0.4 },
+  headerSubtitle: { color: colors.textSecondary, fontSize: 12, lineHeight: 16 },
+  headerSpacer: { width: sizes.touchTarget },
+  secureTag: { flexShrink: 1, flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 9, paddingVertical: 6, borderRadius: 12, backgroundColor: colors.offlineSurface },
+  secureTagText: { flexShrink: 1, color: colors.textSecondary, fontSize: 11, fontWeight: "600" },
+  stageBadge: { maxWidth: "100%", flexDirection: "row", flexWrap: "wrap", justifyContent: "center", alignItems: "center", gap: 7, paddingHorizontal: 12, paddingVertical: 7, borderRadius: 12, borderWidth: 1, borderColor: colors.pinkBorder, backgroundColor: colors.pinkSurfaceSoft },
+  stageBadgeVideo: { borderColor: colors.blueBorder, backgroundColor: colors.blueSurface },
+  stageBadgeText: { color: colors.primaryButton, fontSize: 12, fontWeight: "700" },
+  stageBadgeTextVideo: { color: colors.secondaryPressed },
+  hero: { width: 196, maxWidth: "100%", height: 196, alignItems: "center", justifyContent: "center", marginTop: 8 },
+  heroHaloOuter: { position: "absolute", width: 190, maxWidth: "100%", height: 190, borderRadius: 95, borderWidth: 1, borderColor: colors.pinkBorderSoft, backgroundColor: colors.pinkSurfaceSoft },
+  heroHaloOuterVideo: { borderColor: colors.blueBorder, backgroundColor: colors.blueSurface },
+  heroHaloInner: { position: "absolute", width: 158, height: 158, borderRadius: 79, borderWidth: 1, borderColor: colors.pinkBorder, backgroundColor: colors.white },
+  heroHaloInnerVideo: { borderColor: colors.blueBorder },
+  avatarFrame: { width: 132, height: 132, alignItems: "center", justifyContent: "center", borderRadius: 66, borderWidth: 5, borderColor: colors.white, backgroundColor: colors.white, shadowColor: colors.textPrimary, shadowOpacity: 0.12, shadowRadius: 12, shadowOffset: { width: 0, height: 5 }, elevation: 3 },
+  modeBadge: { position: "absolute", right: 29, bottom: 28, width: 38, height: 38, alignItems: "center", justifyContent: "center", borderRadius: 19, borderWidth: 3, borderColor: colors.white, backgroundColor: colors.primaryButton },
+  modeBadgeVideo: { backgroundColor: colors.secondaryPressed },
+  identity: { width: "100%", maxWidth: 480, alignItems: "center", gap: 12 },
+  identityCopy: { width: "100%", alignItems: "center", gap: 5 },
+  name: { maxWidth: "100%", color: colors.textPrimary, fontSize: 30, fontWeight: "700", letterSpacing: -0.8, textAlign: "center" },
+  statusTitle: { color: colors.textSecondary, fontSize: 15, fontWeight: "600", textAlign: "center" },
+  statusCopy: { maxWidth: 340, color: colors.textSecondary, fontSize: 14, lineHeight: 20, textAlign: "center" },
+  elapsedPill: { flexShrink: 0, flexDirection: "row", alignItems: "center", gap: 6, paddingVertical: 6, paddingHorizontal: 10, borderRadius: 12, backgroundColor: colors.offlineSurface },
+  elapsed: { color: colors.textPrimary, fontSize: 14, fontWeight: "600", fontVariant: ["tabular-nums"] },
+  videoIdentity: { maxWidth: 720, flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 12, paddingHorizontal: 10, paddingVertical: 8, borderRadius: 15, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.inputBorder, backgroundColor: colors.surface },
+  videoIdentityCopy: { flex: 1, width: "auto", minWidth: 100, alignItems: "flex-start", gap: 2 },
+  videoName: { fontSize: 17, letterSpacing: -0.2, textAlign: "left" },
+  videoStatusTitle: { fontSize: 12, textAlign: "left" },
+  videoMedia: { flexGrow: 1, minHeight: 300, maxWidth: 720, padding: 0, borderWidth: 0, backgroundColor: colors.background },
+  media: { width: "100%", maxWidth: 460, padding: 14, borderRadius: 16, borderWidth: 1, borderColor: colors.inputBorder, backgroundColor: colors.white },
+  reportAction: { minHeight: sizes.touchTarget, paddingHorizontal: 12, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 7 },
+  reportText: { flexShrink: 1, color: colors.textSecondary, fontSize: 12, fontWeight: "600", textAlign: "center" },
+  primaryAction: { width: "100%", minHeight: Math.max(54, sizes.touchTarget), paddingVertical: 8, paddingHorizontal: 12, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 9, borderRadius: 15, backgroundColor: colors.primaryButton },
+  primaryVideo: { backgroundColor: colors.secondaryPressed },
+  primaryActionText: { flexShrink: 1, textAlign: "center", color: colors.white, fontSize: 15, fontWeight: "700" },
+  secondaryAction: { width: "100%", minHeight: Math.max(50, sizes.touchTarget), paddingVertical: 8, paddingHorizontal: 12, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, borderRadius: 15, borderWidth: 1, borderColor: colors.errorBorder, backgroundColor: colors.white },
+  secondaryActionText: { flexShrink: 1, textAlign: "center", color: colors.error, fontSize: 14, fontWeight: "700" },
+  cancelAction: { width: "100%", maxWidth: 480, minHeight: Math.max(52, sizes.touchTarget), paddingVertical: 8, paddingHorizontal: 12, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, borderRadius: 15, borderWidth: 1, borderColor: colors.errorBorder, backgroundColor: colors.callCancelSurface },
+  cancelActionText: { flexShrink: 1, textAlign: "center", color: colors.error, fontSize: 14, fontWeight: "700" },
+  activeControls: { width: "100%", flexDirection: "row", flexWrap: "wrap", alignItems: "stretch", justifyContent: "center", gap: 8 },
+  mediaAction: { flex: 1, minWidth: 62, minHeight: Math.max(76, sizes.touchTarget), alignItems: "center", justifyContent: "center", paddingVertical: 4, paddingHorizontal: 2, gap: 6 },
+  mediaActionRoomy: { flexBasis: "43%", flexGrow: 0 },
+  controlPressed: { opacity: 0.72 },
+  controlCircle: { width: 48, height: 48, borderRadius: 24, alignItems: "center", justifyContent: "center", backgroundColor: colors.offlineSurface, borderWidth: 1, borderColor: colors.inputBorder },
   controlCircleOff: { backgroundColor: colors.pinkSurface, borderColor: colors.pinkBorder },
+  controlCircleSelected: { backgroundColor: colors.secondaryPressed, borderColor: colors.secondaryPressed },
+  controlTextOff: { color: colors.primaryButton },
   endCircle: { width: 52, height: 52, borderRadius: 26, alignItems: "center", justifyContent: "center", backgroundColor: colors.error },
-  mediaActionText: { color: colors.textPrimary, fontSize: 12, fontWeight: "800", textAlign: "center" },
-  endCompact: { width: "auto", flex: 1, minWidth: 72, minHeight: Math.max(68, sizes.touchTarget), flexDirection: "column", gap: 4, paddingVertical: 2, paddingHorizontal: 2, backgroundColor: colors.surface },
-  endCompactText: { color: colors.error, fontSize: 12, fontWeight: "900", textAlign: "center" },
+  endIcon: { transform: [{ rotate: "135deg" }] },
+  mediaActionText: { color: colors.textPrimary, fontSize: 12, fontWeight: "600", textAlign: "center" },
+  endCompact: { width: "auto", flex: 1, minWidth: 68, minHeight: Math.max(76, sizes.touchTarget), flexDirection: "column", gap: 5, paddingVertical: 2, paddingHorizontal: 2, backgroundColor: colors.surface },
+  endCompactText: { color: colors.error, fontSize: 12, fontWeight: "700", textAlign: "center" },
   endAction: { width: "100%", minHeight: Math.max(54, sizes.touchTarget), paddingVertical: 8, paddingHorizontal: 12, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 9, borderRadius: 17, backgroundColor: colors.error },
-  footerNote: { color: colors.textMuted, fontSize: 11, textAlign: "center" },
 });
 
 const s = StyleSheet.create({

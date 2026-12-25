@@ -44,6 +44,13 @@ export const colors = {
   callHeroHaloBorder: "#F4C9DE",
   callHeroHaloSurface: "#FFF7FB",
   callCancelSurface: "#FFF7F7",
+  radioStage: {
+    secondaryText: "#D7E1F2",
+    badgeSurface: white + "17",
+    statusSurface: white + "19",
+    avatarBorder: white + "80",
+    divider: white + "23",
+  },
   divider: "#E9E5EF",
   chevron: textMuted,
   brandGradient: [primary, accent, secondary] as const,

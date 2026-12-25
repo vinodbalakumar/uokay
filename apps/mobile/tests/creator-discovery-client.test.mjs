@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { API_ROUTES } from "@uokay/contracts";
+import { creatorCallModes, filterCreatorDirectory } from "../src/creator-discovery-view.ts";
 
 const apiSource = await readFile(new URL("../src/services/api.ts", import.meta.url), "utf8");
 const creatorScreen = await readFile(new URL("../src/CelebrityConnectScreen.tsx", import.meta.url), "utf8");
@@ -27,19 +28,66 @@ test("mobile creator discovery uses the typed authenticated endpoint and bounds 
 
 test("creator application approval is not presented as identity verification", () => {
   assert.match(creatorScreen, /Application approved · not identity verified/);
+  assert.match(creatorScreen, /item\.celebrityApproved === true \? <View accessibilityLabel="Administrator-approved celebrity, not identity verification"/);
+  assert.doesNotMatch(creatorScreen, /item\.featuredCelebrity === true \|\| item\.celebrityApproved/);
+  assert.match(creatorScreen, /Temporary QA creator access/);
   assert.doesNotMatch(creatorScreen, /verified badge|identity verified creator/i);
 });
 
 test("creator live badges and viewer counts come from the authenticated LiveKit-backed API", () => {
   assert.match(creatorScreen, /LIVE \{item\.liveRoom\.mediaMode\}/);
-  assert.match(creatorScreen, /\{item\.liveRoom\.viewerCount\} watching · local LiveKit/);
+  assert.match(creatorScreen, /\{item\.liveRoom\.viewerCount\} watching/);
+  assert.match(creatorScreen, /item\.liveRoom && onJoinRoom && discoveryAvailable/);
   assert.match(creatorScreen, /Join Live/);
-  assert.doesNotMatch(creatorScreen, /TEXT ROOM PREVIEW|members · chat only/);
+  assert.doesNotMatch(creatorScreen, /local LiveKit|TEXT ROOM PREVIEW|members · chat only/);
 });
 
 test("available call actions remain visible when a creator also has a live broadcast", () => {
-  const roomAndActionSource = /\{item\.liveRoom \? <View style=\{styles\.roomRow\}>[\s\S]*?<\/View> : null\}[\s\S]*?\{modes\.length && onCall \?/;
+  const roomAndActionSource = /\{item\.liveRoom && discoveryAvailable \? <View style=\{styles\.roomRow\}>[\s\S]*?\{discoveryAvailable && modes\.length > 0 && onCall \?/;
   assert.match(creatorScreen, roomAndActionSource);
-  assert.ok(creatorScreen.includes("item.age}</Text>"));
-  assert.ok(!creatorScreen.includes("item.age}+"));
+  assert.match(creatorScreen, /typeof item\.age === "number"/);
+  assert.match(creatorScreen, /The creator must accept your call/);
+  assert.match(creatorScreen, /onPress=\{\(\) => onCall\(item, mode\)\}/);
+});
+
+test("the responsive directory keeps all call and follow targets accessible", () => {
+  assert.match(creatorScreen, /useWindowDimensions\(\)/);
+  assert.match(creatorScreen, /numColumns=\{columns\}/);
+  assert.match(creatorScreen, /columnWrapperStyle=\{columns === 2/);
+  assert.match(creatorScreen, /follow: \{[^\n]*minHeight: sizes\.touchTarget/);
+  assert.match(creatorScreen, /join: \{[^\n]*minHeight: sizes\.touchTarget/);
+  assert.match(creatorScreen, /call: \{[^\n]*minHeight: sizes\.touchTarget/);
+  assert.match(creatorScreen, /followCreator\(session, creator.id\)/);
+  assert.match(creatorScreen, /unfollowCreator\(session, creator.id\)/);
+  assert.match(creatorScreen, /followLocks\.current\.has\(creator.id\)/);
+});
+
+const liveRoom = { id: "room", title: "Music session", mediaMode: "VIDEO", viewerCount: 0, language: "Telugu" };
+const profiles = [
+  { id: "1", displayName: "Nila", languages: ["Telugu"], showLocation: false, locationName: "Hyderabad", presence: "AVAILABLE", isFollowing: true, liveRoom, audioCallsEnabled: true, videoCallsEnabled: true },
+  { id: "2", displayName: "Dev", languages: ["English"], showLocation: true, locationName: "Phoenix", presence: "OFFLINE", isFollowing: false, liveRoom: null, audioCallsEnabled: true, videoCallsEnabled: true },
+  { id: "3", displayName: "Mira", languages: ["Hindi"], showLocation: false, locationName: null, presence: "AVAILABLE", isFollowing: false, liveRoom: null, audioCallsEnabled: true, videoCallsEnabled: false },
+];
+const ids = items => items.map(item => item.id);
+
+test("actual public creator directory filters and query compose; private location is not searchable", () => {
+  assert.deepEqual(ids(filterCreatorDirectory(profiles, "ALL", "")), ["1", "2", "3"]);
+  assert.deepEqual(ids(filterCreatorDirectory(profiles, "LIVE", "")), ["1"]);
+  assert.deepEqual(ids(filterCreatorDirectory(profiles, "AVAILABLE", "")), ["1", "3"]);
+  assert.deepEqual(ids(filterCreatorDirectory(profiles, "FOLLOWING", "")), ["1"]);
+  assert.deepEqual(ids(filterCreatorDirectory(profiles, "ALL", "NILA telugu")), ["1"]);
+  assert.deepEqual(ids(filterCreatorDirectory(profiles, "ALL", "Phoenix")), ["2"]);
+  assert.deepEqual(ids(filterCreatorDirectory(profiles, "ALL", "Hyderabad")), []);
+  assert.deepEqual(ids(filterCreatorDirectory(profiles, "LIVE", "English")), []);
+  assert.deepEqual(filterCreatorDirectory([], "LIVE", ""), []);
+});
+
+test("actual creator availability and requested modes remain independent of live or badge state", () => {
+  assert.deepEqual(creatorCallModes(profiles[0]), ["AUDIO", "VIDEO"]);
+  assert.deepEqual(creatorCallModes(profiles[1]), []);
+  assert.deepEqual(creatorCallModes(profiles[2]), ["AUDIO"]);
+  assert.deepEqual(creatorCallModes({ ...profiles[1], celebrityApproved: true, liveRoom }), []);
+  for (const presence of ["BUSY", "DO_NOT_DISTURB", "AWAY", "OFFLINE", "UNKNOWN"]) {
+    assert.deepEqual(creatorCallModes({ ...profiles[0], presence }), []);
+  }
 });

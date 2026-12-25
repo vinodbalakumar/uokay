@@ -35,7 +35,7 @@ test("pinned controls preserve call-stage actions, busy guards and media status 
   assert.match(page, /call\.status === "ACTIVE" && call\.provider === "LIVEKIT_LOCAL"[\s\S]*?localMediaStoppedCallId !== call\.id[\s\S]*?<LiveMediaCall/);
   assert.match(page, /Calls are unavailable right now\. Please try again later\./);
   assert.doesNotMatch(page, /<CallRecordingStatusNotice|Recording off/i);
-  assert.match(page, /label="Report this person"/);
+  assert.match(page, /testID="call-report-person"[^\n]*accessibilityLabel="Report this person"[^\n]*onPress=\{\(\) => startReport\(call.participant\)\}/);
 });
 
 test("legacy signaling-only active call is unavailable and cannot display billable media controls",()=>{

@@ -8,6 +8,7 @@ import { callMediaStatusLabel } from "./call-media-status";
 import { createLiveMediaCleanup } from "./live-media-cleanup";
 import { colors } from "./theme";
 import { callAudioOutput } from "./call-audio-route";
+import { useVideoFaceRenderGate } from "./use-video-face-render-gate";
 import { startCallBackgroundAudio, stopCallBackgroundAudio, subscribeCallBackgroundAudioStopped } from "./call-background-audio";
 import { rtcQaStatsEnabled, summarizeRtpStats } from "./rtc-qa-stats";
 
@@ -409,6 +410,17 @@ function NativeRoomControls({ callId, mode, room, sdk, diagnostics, registerCont
   }, [captureReady, room, sdk, speakerEnabled, isMediaStopped]);
   const remoteCamera = cameraTracks.filter(sdk.native.isTrackReference).find(track => !track.participant.isLocal && track.publication.isSubscribed && track.publication.track && !track.publication.isMuted);
   const localCamera = cameraTracks.filter(sdk.native.isTrackReference).find(track => track.participant.isLocal && track.publication.track && !track.publication.isMuted);
+  // The room's authenticated remote participant and actually decoded camera
+  // frames are the inputs, not an untrusted "face present" payload from a peer.
+  // Display-only opt-in gate: negotiated media transport is unchanged.
+  const faceGate = useVideoFaceRenderGate({
+    callId,
+    eligible: mode === "VIDEO" && cameraForeground && !isMediaStopped() && connection === "connected" &&
+      room.remoteParticipants.size === 1 && isCameraEnabled && Boolean(localCamera && remoteCamera),
+    local: localCamera?.publication.track?.mediaStreamTrack,
+    remote: remoteCamera?.publication.track?.mediaStreamTrack,
+    remoteParticipantSid: remoteCamera?.participant.sid ?? null,
+  });
   const VideoTrack = sdk.native.VideoTrack;
   const controlsDisabled = !captureReady || controlBusy || connection !== "connected";
   // Only the authoritative local SDK state and actions are lifted into the
@@ -425,10 +437,10 @@ function NativeRoomControls({ callId, mode, room, sdk, diagnostics, registerCont
     {captureError ? <Text accessibilityRole="alert" style={s.error}>{captureError}</Text> : null}
     {mode === "VIDEO" && cameraForeground && captureReady && !isCameraEnabled ? <Text style={s.caption}>Your camera is not publishing.</Text> : null}
     {mode === "VIDEO" && cameraForeground ? <View testID="call-remote-video-surface" style={s.videoSurface}>
-      {remoteCamera ? <VideoTrack key={remoteCamera.publication.trackSid} trackRef={remoteCamera} objectFit="cover" zOrder={0} style={s.remoteVideo} /> : <View style={s.videoWaiting}><Text style={s.videoWaitingText}>Waiting for the other person's camera.</Text></View>}
+      {remoteCamera && faceGate.open ? <VideoTrack key={remoteCamera.publication.trackSid} trackRef={remoteCamera} objectFit="cover" zOrder={0} style={s.remoteVideo} /> : <View style={s.videoWaiting}><Text style={s.videoWaitingText}>{faceGate.enabled ? "Show both faces to see video. Audio continues." : "Waiting for the other person's camera."}</Text></View>}
       {localCamera ? <VideoTrack key={localCamera.publication.trackSid} trackRef={localCamera} objectFit="cover" zOrder={1} style={s.localPreview} /> : null}
     </View> : null}
-    <Text style={s.caption}>Track status does not verify that the other person can hear or see you.</Text>
+
   </View>;
 }
 

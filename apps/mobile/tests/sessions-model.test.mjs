@@ -71,9 +71,10 @@ test("call states have readable labels, including missed and failed calls", () =
 
 test("the call screen labels accepted signaling without claiming media is connected", () => {
   const app = readFileSync(join(import.meta.dirname, "../App.tsx"), "utf8");
-  assert.match(app, /call\.status === "ACTIVE" \? "Call accepted"/);
-  assert.match(app, /call\.status === "ACTIVE" \? "ACCEPTED"/);
-  assert.match(app, /Check the media status below before speaking\./);
+  const page = app.slice(app.indexOf("const callPage ="), app.indexOf("const reportPage ="));
+  assert.match(page, /call\.status === "RINGING" \? incomingRinging \? "Incoming call" : "Ringing…" : "Call accepted"/);
+  assert.match(page, /<LiveMediaCall session=\{session\} callId=\{call.id\} mode=\{call.mode\}/);
+  assert.doesNotMatch(page, /"Media connected"|"Audio connected"|"Video connected"/);
 });
 
 test("the sessions screen owns one dismissible anchored menu and uses authenticated API helpers", () => {

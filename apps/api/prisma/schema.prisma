@@ -273,6 +273,9 @@ model User {
   creatorApplication           CreatorApplication?
   creatorFollowsMade           CreatorFollow[]               @relation("CreatorFollowActor")
   creatorFollowsReceived       CreatorFollow[]               @relation("CreatorFollowTarget")
+  communityMoments             CommunityMoment[]
+  communityMomentLikes         CommunityMomentLike[]
+  communityMomentReports       CommunityMomentReport[]
   hostedRooms                  LiveRoom[]
   roomMemberships              RoomParticipant[]
   roomGameMemberships          RoomGamePlayer[]
@@ -1281,4 +1284,44 @@ model QaAdPlayback {
   creative         QaAdCreative @relation(fields: [creativeId], references: [id], onDelete: Restrict, onUpdate: Cascade)
   @@index([creativeId, startedAt], map: "qa_ad_playbacks_creative_started_idx")
   @@map("qa_ad_playbacks")
+}
+
+model CommunityMoment {
+  id          String                  @id @default(uuid()) @db.Uuid
+  authorId    String                  @map("author_id") @db.Uuid
+  kind        String                  @db.VarChar(8)
+  body        String                  @db.VarChar(1000)
+  status      String                  @default("PENDING") @db.VarChar(12)
+  createdAt   DateTime                @default(now()) @map("created_at") @db.Timestamptz(3)
+  publishedAt DateTime?               @map("published_at") @db.Timestamptz(3)
+  expiresAt   DateTime?               @map("expires_at") @db.Timestamptz(3)
+  author      User                    @relation(fields: [authorId], references: [id], onDelete: Cascade, map: "community_moments_author_fkey")
+  likes       CommunityMomentLike[]
+  reports     CommunityMomentReport[]
+
+  @@index([authorId, createdAt(sort: Desc)], map: "community_moments_author_created_idx")
+  @@index([status, kind, publishedAt(sort: Desc), id(sort: Desc)], map: "community_moments_feed_idx")
+  @@map("community_moments")
+}
+model CommunityMomentLike {
+  momentId  String          @map("moment_id") @db.Uuid
+  userId    String          @map("user_id") @db.Uuid
+  createdAt DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  moment    CommunityMoment @relation(fields: [momentId], references: [id], onDelete: Cascade, map: "community_moment_likes_moment_fkey")
+  user      User            @relation(fields: [userId], references: [id], onDelete: Cascade, map: "community_moment_likes_user_fkey")
+
+  @@id([momentId, userId])
+  @@index([userId], map: "community_moment_likes_user_idx")
+  @@map("community_moment_likes")
+}
+model CommunityMomentReport {
+  momentId  String          @map("moment_id") @db.Uuid
+  userId    String          @map("user_id") @db.Uuid
+  createdAt DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  moment    CommunityMoment @relation(fields: [momentId], references: [id], onDelete: Cascade, map: "community_moment_reports_moment_fkey")
+  user      User            @relation(fields: [userId], references: [id], onDelete: Cascade, map: "community_moment_reports_user_fkey")
+
+  @@id([momentId, userId])
+  @@index([userId], map: "community_moment_reports_user_idx")
+  @@map("community_moment_reports")
 }

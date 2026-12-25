@@ -1086,3 +1086,21 @@ export function advanceRoomTriviaGame(session: AuthSession, roomId: string) {
 
 export function getMemberFollow(session:AuthSession,id:string) {return request<CreatorFollowResult>(`/api/v1/friends/following/${encodeURIComponent(id)}`,{},accessToken(session));}
 export function setMemberFollow(session:AuthSession,id:string,follow:boolean) {return request<CreatorFollowResult>(`/api/v1/friends/following/${encodeURIComponent(id)}`,{method:follow?"POST":"DELETE"},accessToken(session));}
+
+// Real community feed uses the same authenticated, refresh-aware request pipeline.
+// No fallback to the synthetic /feed QA fixtures.
+export function getCommunityFeed(session: AuthSession, cursor?: string, signal?: AbortSignal) {
+  return request<import("@uokay/contracts").CommunityFeedPage>(`/api/v1/community-feed${cursor ? "?cursor="+encodeURIComponent(cursor) : ""}`, { signal }, accessToken(session));
+}
+export function submitCommunityMoment(session: AuthSession, payload: import("@uokay/contracts").CommunityMomentSubmission, signal?: AbortSignal) {
+  return request<import("@uokay/contracts").CommunityOwnMoment>("/api/v1/community-feed", { method:"POST", body:JSON.stringify(payload), signal }, accessToken(session));
+}
+export function setCommunityMomentLike(session: AuthSession, id: string, liked:boolean, signal?: AbortSignal) {
+  return request<import("@uokay/contracts").CommunityMomentLike>(`/api/v1/community-feed/${encodeURIComponent(id)}/like`, { method:"POST", body:JSON.stringify({liked}), signal }, accessToken(session));
+}
+export function reportCommunityMoment(session: AuthSession, id:string, signal?: AbortSignal) {
+  return request<{received:true}>(`/api/v1/community-feed/${encodeURIComponent(id)}/report`, {method:"POST",body:"{}",signal}, accessToken(session));
+}
+export function removeCommunityMoment(session: AuthSession, id:string, signal?: AbortSignal) {
+  return request<{removed:true}>(`/api/v1/community-feed/${encodeURIComponent(id)}`, {method:"DELETE",signal}, accessToken(session));
+}
