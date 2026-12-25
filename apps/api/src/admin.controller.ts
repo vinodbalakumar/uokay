@@ -1,4 +1,4 @@
-import { Body, ConflictException, Controller, ForbiddenException, Get, HttpCode, HttpStatus, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Query, Req, UseGuards } from "@nestjs/common";
+import { BadRequestException, Body, ConflictException, Controller, ForbiddenException, Get, HttpCode, HttpStatus, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Query, Req, UseGuards } from "@nestjs/common";
 import { Prisma, PublicRequestStatus } from "@prisma/client";
 import type { Request } from "express";
 import { PrismaService } from "./prisma.service.js";
@@ -15,6 +15,13 @@ import { canManageCelebrityDesignation, canManagePublicSupport, canManageUserAcc
 import { PublicSupportService } from "./public-support.service.js";
 import { ChangeAdminPasswordDto } from "./admin-password.dto.js";
 import { AdminPasswordService } from "./admin-password.service.js";
+import { callRoutingStatus, canManageCallRouting, routingSelectionDecision } from "./call-routing-policy.js";
+import { liveKitCallMediaConfigured } from "./call-media-rtc.js";
+import { configuration } from "./config.js";
+
+function currentRoutingConfiguration() {
+  return { qaPairOnly: configuration.livekitQaPairEnabled, liveKitConfigured: liveKitCallMediaConfigured(), explicitRooms: configuration.livekitCallRoomsExplicitOnly };
+}
 
 @Controller("admin")
 export class AdminAuthController {
@@ -36,6 +43,27 @@ export class AdminController {
   @HttpCode(HttpStatus.OK)
   async changePassword(@CurrentAdmin() admin: AdminClaims, @Body() body: ChangeAdminPasswordDto) {
     return data(await this.passwords.changePassword(admin.sub, body.currentPassword, body.newPassword, body.confirmPassword));
+  }
+
+  @Get("call-routing")
+  async callRouting(@CurrentAdmin() admin: AdminClaims) {
+    if (!canManageCallRouting(admin.role)) throw new ForbiddenException({ code: "ADMIN_ROLE_FORBIDDEN", message: "Only administrators can manage call routing." });
+    return data(callRoutingStatus(currentRoutingConfiguration()));
+  }
+
+  @Post("call-routing")
+  @HttpCode(HttpStatus.OK)
+  async selectCallRouting(@CurrentAdmin() admin: AdminClaims, @Body() body: { route?: unknown }) {
+    if (!canManageCallRouting(admin.role)) throw new ForbiddenException({ code: "ADMIN_ROLE_FORBIDDEN", message: "Only administrators can manage call routing." });
+    const decision = routingSelectionDecision(body?.route, currentRoutingConfiguration());
+    if (decision === "INVALID") throw new BadRequestException({ code: "INVALID_CALL_ROUTE", message: "Choose LiveKit or peer-to-peer." });
+    await this.prisma.adminAuditLog.create({ data: {
+      adminId: admin.sub, action: "CALL_ROUTING_SELECTION", targetType: "CallRouting", targetId: "one-to-one",
+      metadata: { requestedRoute: body.route as string, decision, changed: false },
+    } });
+    if (decision === "P2P_NOT_READY") throw new ConflictException({ code: decision, message: "Peer-to-peer calls are not ready; the existing route was not changed." });
+    if (decision === "LIVEKIT_UNAVAILABLE") throw new ConflictException({ code: decision, message: "LiveKit is not configured for calls; the existing route was not changed." });
+    return data({ ...callRoutingStatus(currentRoutingConfiguration()), changed: false });
   }
 
   @Get("overview")

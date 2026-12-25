@@ -63,3 +63,12 @@ test("all primer controls meet shared native touch targets and adapt for small o
   assert.match(primer, /accessibilityHint=.*system asks only after this tap/);
   assert.doesNotMatch(primer, /minHeight: 42/);
 });
+
+test("primer uses compact rows and responsive actions while retaining privacy disclosures", () => {
+  assert.match(primer, /choice: \{ minHeight: 66/);
+  assert.match(primer, /footerStacked: \{ flexDirection: "column"/);
+  assert.match(primer, /City sharing is a separate choice/);
+  assert.match(primer, /No background location/);
+  assert.match(primer, /Tap Choose to open the device permission prompt/);
+  assert.doesNotMatch(primer, /minHeight: 92/);
+});

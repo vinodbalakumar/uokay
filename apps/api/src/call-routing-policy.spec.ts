@@ -1,0 +1,27 @@
+import { callRoutingStatus, canManageCallRouting, defaultCallProvider, routingSelectionDecision } from "./call-routing-policy.js";
+
+const configured = { qaPairOnly: false, liveKitConfigured: true, explicitRooms: true };
+
+describe("call routing capability", () => {
+  it("is accessible only to ADMIN", () => {
+    expect(canManageCallRouting("ADMIN")).toBe(true);
+    for (const role of ["MODERATOR", "SUPPORT", ""]) expect(canManageCallRouting(role)).toBe(false);
+  });
+  it("preserves existing LiveKit defaults and dedicated QA isolation", () => {
+    expect(defaultCallProvider(configured)).toBe("LIVEKIT_LOCAL");
+    expect(defaultCallProvider({ ...configured, qaPairOnly: true })).toBe("LOCAL_SIMULATION");
+    expect(defaultCallProvider({ ...configured, explicitRooms: false })).toBe("LOCAL_SIMULATION");
+    expect(defaultCallProvider({ ...configured, liveKitConfigured: false })).toBe("LOCAL_SIMULATION");
+    expect(callRoutingStatus({ ...configured, qaPairOnly: true }).liveKitScope).toBe("QA_PAIR_ONLY");
+    expect(callRoutingStatus({ ...configured, qaPairOnly: true, liveKitConfigured: false }).liveKitScope).toBe("UNAVAILABLE");
+  });
+  it("rejects P2P and invalid input without changing existing routes", () => {
+    for (const config of [configured, { ...configured, liveKitConfigured: false }]) {
+      expect(routingSelectionDecision("P2P", config)).toBe("P2P_NOT_READY");
+      expect(callRoutingStatus(config)).toMatchObject({ selectedRoute: "LIVEKIT", p2pReady: false, canChangeRoute: false });
+      expect(routingSelectionDecision(null, config)).toBe("INVALID");
+    }
+    expect(routingSelectionDecision("LIVEKIT", configured)).toBe("UNCHANGED");
+    expect(routingSelectionDecision("LIVEKIT", { ...configured, liveKitConfigured: false })).toBe("LIVEKIT_UNAVAILABLE");
+  });
+});
