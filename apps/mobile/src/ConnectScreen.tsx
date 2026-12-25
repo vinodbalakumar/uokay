@@ -279,7 +279,7 @@ export function ConnectScreen(props: ConnectScreenProps) {
             </Pressable>;
           })}
         </View>
-        {pricingError?<Pressable accessibilityRole="button" onPress={()=>setPricingRetry(value=>value+1)} style={styles.retryPricing}><Text style={styles.matchNotice}>Rates unavailable. Retry</Text></Pressable>:<Text style={styles.matchNotice}>{pricing?.billingEnabled?"Paid matching unavailable":pricing?"No UCoins charged":"Checking call rates"}</Text>}
+        {pricingError?<Pressable accessibilityRole="button" onPress={()=>setPricingRetry(value=>value+1)} style={styles.retryPricing}><Text style={styles.matchNotice}>Rates unavailable. Retry</Text></Pressable>:pricing?.billingEnabled?<Text style={styles.matchNotice}>Paid matching unavailable</Text>:!pricing?<Text style={styles.matchNotice}>Checking call rates</Text>:null}
       </>}
     </View>
     <ConnectCallPreferencesSheet visible={callPreferencesOpen} session={props.session} onClose={()=>setCallPreferencesOpen(false)} />

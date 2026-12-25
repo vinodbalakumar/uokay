@@ -1,8 +1,9 @@
-import React from "react";
+import React, { useState } from "react";
 import { Image, StyleSheet, useWindowDimensions, View } from "react-native";
 import Svg, { Circle, Defs, Ellipse, LinearGradient, Path, Stop } from "react-native-svg";
 import { LocalizedPressable as Pressable, LocalizedText as Text } from "./localization";
 import { colors } from "./theme";
+import { getHomeSpinBannerLayout } from "./home-spin-banner-layout";
 
 // Exact owner-supplied decorative artwork: not the interactive outcome wheel.
 function RewardWheelArt() {
@@ -50,25 +51,34 @@ function RewardGiftArt({ compact = false }: { compact?: boolean }) {
 }
 
 export function HomeSpinBanner({ subtitle, actionLabel, onOpen }: { subtitle: string; actionLabel: string; onOpen: () => void }) {
-  const { width } = useWindowDimensions();
-  return <Pressable testID="home-spin-navigation" accessibilityRole="button" accessibilityLabel={`Open Spin and Win. ${subtitle}`} onPress={onOpen} style={styles.banner}>
-    <RewardWheelArt />
-    <View style={styles.copy}><Text style={styles.title}>Spin &amp; Win</Text><Text numberOfLines={1} style={styles.subtitle}>{subtitle}</Text></View>
-    {width >= 350 ? <RewardGiftArt compact={width < 390} /> : null}
-    <View style={styles.action}><View style={styles.actionPill}><Text style={styles.actionLabel}>{actionLabel}</Text></View></View>
+  const { width, fontScale } = useWindowDimensions();
+  const [measuredWidth, setMeasuredWidth] = useState(0);
+  const availableWidth = Math.min(width, measuredWidth || Math.min(width, width >= 840 ? 760 : 600) - 36);
+  const layout = getHomeSpinBannerLayout(availableWidth, fontScale);
+  return <Pressable testID="home-spin-navigation" accessibilityRole="button" accessibilityLabel={`Open Spin and Win. ${subtitle}`} onPress={onOpen} onLayout={event => setMeasuredWidth(event.nativeEvent.layout.width)} style={[styles.banner, layout.stacked && styles.bannerStacked]}>
+    <View style={[styles.content, layout.stacked && styles.contentStacked]}>
+      <RewardWheelArt />
+      <View style={styles.copy}><Text style={styles.title}>Spin &amp; Win</Text><Text testID="home-spin-subtitle" style={styles.subtitle}>{subtitle}</Text></View>
+      {layout.gift !== "none" ? <RewardGiftArt compact={layout.gift === "compact"} /> : null}
+    </View>
+    <View style={[styles.action, layout.stacked && styles.actionStacked]}><View style={styles.actionPill}><Text style={styles.actionLabel}>{actionLabel}</Text></View></View>
   </Pressable>;
 }
 
 const styles = StyleSheet.create({
   banner: { width: "100%", minHeight: 82, flexDirection: "row", alignItems: "center", gap: 9, paddingHorizontal: 12, paddingVertical: 10, borderRadius: 18, backgroundColor: colors.pinkSurface },
-  art: { width: 58, height: 58, alignItems: "center", justifyContent: "center", borderRadius: 29, backgroundColor: colors.white },
+  bannerStacked: { flexDirection: "column", alignItems: "stretch", gap: 4 },
+  content: { flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 9 },
+  contentStacked: { flex: 0, width: "100%" },
+  art: { width: 58, height: 58, alignItems: "center", justifyContent: "center", borderRadius: 29, backgroundColor: colors.white, flexShrink: 0 },
   wheelImage: { width: 58, height: 58 },
   copy: { flex: 1, minWidth: 0, gap: 3 },
   title: { color: colors.textPrimary, fontSize: 16, fontWeight: "800" },
-  subtitle: { color: colors.textMuted, fontSize: 12, lineHeight: 17 },
-  action: { minHeight: 44, minWidth: 44, alignItems: "center", justifyContent: "center" },
+  subtitle: { color: colors.textMuted, fontSize: 12 },
+  action: { minHeight: 44, minWidth: 44, alignItems: "center", justifyContent: "center", maxWidth: "40%", flexShrink: 1 },
+  actionStacked: { alignSelf: "flex-end", maxWidth: "100%" },
   actionPill: { minHeight: 34, paddingHorizontal: 12, paddingVertical: 5, borderRadius: 999, alignItems: "center", justifyContent: "center", backgroundColor: colors.primaryButton },
-  actionLabel: { color: colors.white, fontSize: 13, fontWeight: "800" },
+  actionLabel: { color: colors.white, fontSize: 13, fontWeight: "800", textAlign: "center" },
   rewardArt: { width: 74, height: 64, alignItems: "center", justifyContent: "center" },
   compactRewardArt: { width: 48, height: 46 },
 });

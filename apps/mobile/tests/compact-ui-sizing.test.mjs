@@ -106,3 +106,11 @@ test("top plus opens real temporary waiting room, not coins or persistent prefer
  assert.match(calls,/randomReceiverModeAvailability\(preferences.mode,/);
  assert.match(calls,/mode === "AUDIO" \? \{ audioCallsEnabled: true \} : \{ videoCallsEnabled: true \}/);
 });
+
+test("Connect removes the redundant no-charge notice while retaining rate and unavailable state", () => {
+  assert.doesNotMatch(connect, /No UCoins charged/);
+  assert.match(connect, /pricingError\?<Pressable[\s\S]*?Rates unavailable\. Retry/);
+  assert.match(connect, /pricing\?\.billingEnabled\?<Text style=\{styles.matchNotice\}>Paid matching unavailable<\/Text>:!pricing\?<Text style=\{styles.matchNotice\}>Checking call rates<\/Text>:null/);
+  assert.match(connect, /Boolean\(pricing && !pricing.billingEnabled\)/);
+  assert.match(connect, /ratesPerMinute\[mode\]/);
+});

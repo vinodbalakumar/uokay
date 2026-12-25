@@ -10,6 +10,7 @@ const nearby = read("../src/NearbyFriendsScreen.tsx");
 const banner = read("../src/HomeSpinBanner.tsx");
 const layout = read("../src/ucoin-header-layout.ts");
 import { getUCoinHeaderMetrics, getHomeCoinHeaderLayout } from "../src/ucoin-header-layout.ts";
+import { getHomeSpinBannerLayout } from "../src/home-spin-banner-layout.ts";
 test("Home, Connect, Groups, and UOkay use one wallet badge and the real shared QA balance", () => {
   for (const id of ["home-open-wallet", "groups-open-wallet"]) assert.match(app, new RegExp(`<UCoinHeaderBadge testID="${id}" balance=\\{demoBalance\\} balanceLoading=\\{balanceLoading\\} balanceError=\\{balanceError\\}`));
   for (const [screen, id] of [[connect, "connect-open-wallet"], [nearby, "nearby-open-wallet"]]) {
@@ -32,17 +33,20 @@ test("premium Home Spin banner uses one theme-based motif and preserves real ava
   assert.match(banner, /\{subtitle\}/);
   assert.match(banner, /\{actionLabel\}/);
   assert.doesNotMatch(banner, /flexWrap: "wrap"|DAILY REWARDS|chevron-forward/);
-  // Restore exact pre-artwork-change row geometry, including the optional original gift art; only the action pill grows.
+  // Keep the original compact row, with responsive space for readable copy and decorative art.
   assert.match(banner, /banner: \{ width: "100%", minHeight: 82, flexDirection: "row", alignItems: "center", gap: 9, paddingHorizontal: 12, paddingVertical: 10, borderRadius: 18, backgroundColor: colors\.pinkSurface/);
   assert.match(banner, /art: \{ width: 58, height: 58, alignItems: "center", justifyContent: "center", borderRadius: 29, backgroundColor: colors\.white/);
   assert.match(banner, /copy: \{ flex: 1, minWidth: 0, gap: 3/);
   assert.match(banner, /action: \{ minHeight: 44, minWidth: 44, alignItems: "center", justifyContent: "center"/);
   assert.match(banner, /actionPill: \{ minHeight: 34, paddingHorizontal: 12, paddingVertical: 5, borderRadius: 999/);
   assert.match(banner, /actionLabel: \{ color: colors\.white, fontSize: 13, fontWeight: "800"/);
-  assert.match(banner, /width >= 350 \? <RewardGiftArt compact=\{width < 390\}/);
+  assert.match(banner, /layout\.gift !== "none" \? <RewardGiftArt compact=\{layout\.gift === "compact"\}/);
   assert.match(banner, /compactRewardArt: \{ width: 48, height: 46/);
   assert.match(banner, /rewardArt: \{ width: 74, height: 64/);
-  assert.match(banner, /numberOfLines=\{1\} style=\{styles.subtitle\}/);
+  assert.match(banner, /testID="home-spin-subtitle" style=\{styles.subtitle\}>\{subtitle\}/);
+  assert.doesNotMatch(banner, /numberOfLines|ellipsizeMode|allowFontScaling=\{false\}|subtitle: \{[^\n]*lineHeight/);
+  assert.match(banner, /onLayout=\{event => setMeasuredWidth\(event.nativeEvent.layout.width\)\}/);
+  assert.match(banner, /bannerStacked: \{ flexDirection: "column"/);
   assert.match(banner, /source=\{require\("\.\.\/assets\/home-spin-wheel\.png"\)\} resizeMode="contain" accessible=\{false\}/);
   assert.match(banner, /wheelImage: \{ width: 58, height: 58 \}/);
   const artwork=readFileSync(new URL("../assets/home-spin-wheel.png",import.meta.url));
@@ -52,12 +56,24 @@ test("premium Home Spin banner uses one theme-based motif and preserves real ava
   assert.equal(artwork.readUInt32BE(20),1254);
   assert.equal(artwork[25],6, "PNG preserves RGBA alpha channel");
   assert.equal((banner.match(/<Pressable\b/g) ?? []).length, 1, "whole card remains the accessible touch target");
-  for (const viewport of [320, 360, 390, 430, 768, 1024]) {
-    const card = Math.min(viewport, viewport >= 840 ? 760 : 600) - 36;
-    const gift = viewport < 350 ? 0 : viewport < 390 ? 48 : 74;
-    const copyWidth = card - 24 - 58 - (gift ? 27 : 18) - gift - 84;
-    assert.ok(copyWidth > 60, "previous row elements retain positive copy width");
+  for (const viewport of [280, 320, 360, 390, 430, 768, 1024]) {
+    for (const scale of [1, 1.3, 1.5, 2, 3]) {
+      const card = Math.min(viewport, viewport >= 840 ? 760 : 600) - 36;
+      const layout = getHomeSpinBannerLayout(card, scale);
+      if (layout.stacked) {
+        assert.equal(layout.gift, "none");
+        assert.ok(card - 24 - 58 - 9 > 0);
+      } else {
+        const giftBudget = layout.gift === "full" ? 83 : layout.gift === "compact" ? 57 : 0;
+        const copyWidth = card - 24 - 58 - 18 - Math.max(84, 70 * scale + 24) - giftBudget;
+        assert.ok(copyWidth >= 110 * scale);
+      }
+    }
   }
+  assert.deepEqual(getHomeSpinBannerLayout(284, 1), { stacked: true, gift: "none" });
+  assert.deepEqual(getHomeSpinBannerLayout(354, 1), { stacked: false, gift: "none" });
+  assert.deepEqual(getHomeSpinBannerLayout(564, 1), { stacked: false, gift: "full" });
+  assert.deepEqual(getHomeSpinBannerLayout(354, 2), { stacked: true, gift: "none" });
   assert.doesNotMatch(banner, /MiniRewardArt|1000 UCoins|guarantee/i);
   assert.doesNotMatch(app, /MiniRewardArt|MiniSpinWheel/);
 });
