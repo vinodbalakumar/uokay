@@ -1,8 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { FavouritesStore, EMPTY_SNAPSHOT } from "../src/favourites-store-core.ts";
+import { FavouritesStore, EMPTY_SNAPSHOT, peerPresenceAt, withCanonicalPeerPresence } from "../src/favourites-store-core.ts";
 import { homeFavouritesView } from "../src/home-favourites-model.ts";
+import { favouriteReadyToTalk, sessionCallEnabled } from "../src/sessions-model.ts";
 const profile = (id, presence="UNKNOWN") => ({id,nickname:id,presence,online:true});
 const session = id => ({user:{id}});
 const deferred = () => { let resolve,reject; const promise=new Promise((yes,no)=>{resolve=yes;reject=no;}); return {promise,resolve,reject}; };
@@ -93,4 +94,87 @@ test("Home section directly follows Explore Rooms; navigation reuses favourites 
   assert.match(rail, /<FavouriteReadyBadge reducedMotion=\{reducedMotion\} compact/);
   assert.doesNotMatch(rail,/callProfile|onCall=|addFavourite\(|getContacts|Math.random/);
   assert.match(app, /<HomeFavouritesRail[^\n]*caller=\{session.user\}[^\n]*callAvailable=/);
+});
+
+test("newer discovery online observation immediately replaces stale favorite offline for the exact peer without changing membership", async () => {
+  const saved = { ...profile("dug", "OFFLINE"), online:false, audioCallsEnabled:true, videoCallsEnabled:false };
+  const store = new FavouritesStore(api(async()=>response([saved])));
+  const owner = session("owner");
+  store.setActiveUser("owner");
+  await store.load(owner);
+  assert.equal(withCanonicalPeerPresence(saved, store.getSnapshot()).presence, "OFFLINE");
+  const ticket = store.beginPresence(owner, "discovery");
+  store.recordPresence(ticket, [{...saved,presence:"AVAILABLE",online:true,audioCallsEnabled:true,videoCallsEnabled:false}, profile("stranger","AVAILABLE")]);
+  const observed = withCanonicalPeerPresence(saved, store.getSnapshot());
+  assert.equal(observed.presence, "AVAILABLE");
+  assert.equal(observed.online, true);
+  assert.equal(observed.audioCallsEnabled,true);
+  assert.equal(observed.videoCallsEnabled,false);
+  assert.equal(withCanonicalPeerPresence(saved,store.getSnapshot(),Date.now(),false).presence,"UNKNOWN");
+  assert.equal(withCanonicalPeerPresence(saved,store.getSnapshot(),Date.now(),false).audioCallsEnabled,false);
+  assert.equal(peerPresenceAt(store.getSnapshot(),"dug"),ticket.startedAt);
+  const stamp=peerPresenceAt(store.getSnapshot(),"dug");
+  const caller={audioCallsEnabled:true,videoCallsEnabled:true};
+  assert.equal(favouriteReadyToTalk(observed, sessionCallEnabled(observed,caller,"AUDIO",true),false,true,stamp),true);
+  assert.equal(favouriteReadyToTalk(observed, sessionCallEnabled(observed,{audioCallsEnabled:false,videoCallsEnabled:true},"VIDEO",true),false,true,stamp),false);
+  assert.deepEqual([...store.getSnapshot().favouriteIds],["dug"]);
+  assert.equal(homeFavouritesView(store.getSnapshot(),"owner",Date.now()).items.length,1);
+  // A separate legacy Recents response does not turn a known profile UNKNOWN.
+  store.recordPresence(store.beginPresence(owner,"history"),[{...saved,presence:"UNKNOWN",online:false}]);
+  assert.equal(withCanonicalPeerPresence(saved,store.getSnapshot()).presence,"AVAILABLE");
+  // A newer actual offline favorite response overrides discovery immediately.
+  await store.load(owner);
+  assert.equal(withCanonicalPeerPresence(saved,store.getSnapshot()).presence,"OFFLINE");
+});
+
+test("late responses, expired observations and failures cannot restore stale availability or another session",async()=>{
+  const owner=session("owner");
+  const online={...profile("dug","AVAILABLE"),audioCallsEnabled:true,videoCallsEnabled:true};
+  const offline={...online,presence:"OFFLINE",online:false};
+  const store=new FavouritesStore(api(async()=>response([online])));
+  store.setActiveUser("owner");
+  const old=store.beginPresence(owner,"discovery"), newer=store.beginPresence(owner,"favourites");
+  store.recordPresence(newer,[offline]);
+  store.recordPresence(old,[online]);
+  assert.equal(withCanonicalPeerPresence(online,store.getSnapshot()).presence,"OFFLINE");
+  const good=store.beginPresence(owner,"discovery");
+  store.recordPresence(good,[online]);
+  assert.equal(withCanonicalPeerPresence(offline,store.getSnapshot()).presence,"AVAILABLE");
+  store.failPresence(newer);
+  assert.equal(withCanonicalPeerPresence(offline,store.getSnapshot()).presence,"AVAILABLE");
+  const failure=store.beginPresence(owner,"discovery");
+  store.failPresence(failure);
+  const invalid=withCanonicalPeerPresence(online,store.getSnapshot());
+  assert.equal(invalid.presence,"UNKNOWN");
+  assert.equal(invalid.audioCallsEnabled,false);
+  assert.equal(invalid.videoCallsEnabled,false);
+  const again=store.beginPresence(owner,"favourites");
+  store.recordPresence(again,[online]);
+  assert.equal(withCanonicalPeerPresence(online,store.getSnapshot(),again.startedAt+45001).presence,"UNKNOWN");
+  store.expirePresence(again.startedAt+45001);
+  assert.equal(peerPresenceAt(store.getSnapshot(),"dug"),null);
+  store.setActiveUser(null);store.setActiveUser("owner");
+  store.recordPresence(again,[online]);
+  assert.equal(withCanonicalPeerPresence(online,store.getSnapshot()).presence,"UNKNOWN");
+});
+
+test("actual Home, Connect, profile and both Sessions lists use one exact-ID presence observation source",()=>{
+  const app=readFileSync(new URL("../App.tsx",import.meta.url),"utf8");
+  const rail=readFileSync(new URL("../src/HomeFavouritesRail.tsx",import.meta.url),"utf8");
+  const sessions=readFileSync(new URL("../src/SessionsScreen.tsx",import.meta.url),"utf8");
+  const badge=readFileSync(new URL("../src/FavouriteReadyBadge.tsx",import.meta.url),"utf8");
+  assert.match(app,/favouritesStore.recordPresence\(presenceTicket, deduped\)/);
+  assert.match(app,/favouritesStore.failPresence\(presenceTicket\)/);
+  assert.match(app,/const canonicalProfiles = profiles.map\(profile => withCanonicalPeerPresence\(profile, favouritesState\)\)/);
+  assert.match(app,/profiles=\{canonicalProfiles\}/);
+  assert.match(app,/\[...canonicalProfiles, ...offlineProfiles\]/);
+  assert.match(app,/withCanonicalPeerPresence\(basePerson, favouritesState\)/);
+  assert.match(rail,/withCanonicalPeerPresence\(member, snapshot, now\)/);
+  assert.match(rail,/false, active, peerPresenceAt\(snapshot, profile.id, now\), now/);
+  assert.match(sessions,/favouritesState.items.map\(profile => withCanonicalPeerPresence\(profile, favouritesState\)\)/);
+  assert.match(sessions,/withCanonicalPeerPresence\(item.participant, favouritesState/);
+  assert.match(sessions,/favouritesStore.recordPresence\(presenceTicket, result.items.flatMap/);
+  assert.match(badge,/if \(reducedMotion\) return/);
+  assert.match(badge,/setInterval\(\(\) => \{ greeting.reset\(\); greeting.start\(\); \}, 6500\)/);
+  assert.match(badge,/clearInterval\(replay\); greeting.stop/);
 });

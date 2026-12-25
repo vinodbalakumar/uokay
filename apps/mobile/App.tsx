@@ -54,6 +54,7 @@ import { getNearbyDiscovery } from "./src/services/api";
 import { MomentsScreen, canShowMoments, momentsQaEnabled } from "./src/MomentsScreen";
 import { CommunityFeedScreen, canShowCommunityFeed } from "./src/CommunityFeedScreen";
 import { favouritesStore, useFavouritesStore } from "./src/favourites-store";
+import { withCanonicalPeerPresence, peerPresenceAt, PEER_PRESENCE_MAX_AGE_MS } from "./src/favourites-store-core";
 import { formatCallDuration } from "./src/call-feedback";
 import { CallGiftTray } from "./src/CallGiftTray";
 import { CallFeedbackScreen } from "./src/CallFeedbackScreen";
@@ -655,7 +656,15 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
     if (session) void favouritesStore.load(session);
   }, [session?.user.id]);
   useEffect(() => {
-    if (!session || !appIsForeground || (screen !== "home" && !(screen === "person" && personFromFavourite))) return;
+    if (!session || !appIsForeground) return;
+    favouritesStore.expirePresence();
+    const nextExpiry = Math.min(...[...favouritesState.peerPresence.values()].map(value => value.startedAt + PEER_PRESENCE_MAX_AGE_MS + 1).filter(expires => expires > Date.now()));
+    if (!Number.isFinite(nextExpiry)) return;
+    const timer = setTimeout(() => favouritesStore.expirePresence(), Math.max(0, nextExpiry - Date.now()));
+    return () => clearTimeout(timer);
+  }, [session?.user.id, appIsForeground, favouritesState.peerPresence]);
+  useEffect(() => {
+    if (!session || !appIsForeground || (screen !== "home" && screen !== "discover" && !(screen === "person" && personFromFavourite))) return;
     void favouritesStore.load(session);
     const timer = setInterval(() => void favouritesStore.load(session), 30_000);
     return () => clearInterval(timer);
@@ -851,24 +860,29 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
     const request = discoveryRequestGate.beginFirst(key,quiet);
     if (!request) return;
     const current = () => discoveryAccountRef.current===session.user.id && discoveryRequestGate.isCurrent(request.token);
+    const presenceTicket = favouritesStore.beginPresence(session, "discovery");
     const foreground = !quiet || request.changed;
     if (request.changed) {
       setProfiles([]); setOfflineProfiles([]); knownProfilesRef.current=[];
       discoveryOffsetRef.current=0; setProfilesHasMore(false);
     }
     setProfilesLoadingMore(false);
-    if (foreground) { setBusy(true); setProfilesLoading(true); setProfilesError(""); setMessage(""); }
+    if (foreground) { setProfilesLoading(true); setProfilesError(""); }
     try {
       const page = await getRecommended(session, filters, CONNECT_PAGE_SIZE, 0);
       if (!current()) return;
       const deduped = [...new Map(page.map(profile => [profile.id, profile])).values()];
+      favouritesStore.recordPresence(presenceTicket, deduped);
+      setProfilesError("");
       setProfiles(deduped);
       setOfflineProfiles([]);
       knownProfilesRef.current = deduped;
       discoveryOffsetRef.current = page.length;
       setProfilesHasMore(page.length === CONNECT_PAGE_SIZE && page.length < CONNECT_MAX_RESULTS);
     } catch (cause) {
-      if (!current() || !foreground) return;
+      if (!current()) return;
+      favouritesStore.failPresence(presenceTicket);
+      if (!foreground) return;
       const cached = asOfflineProfiles(knownProfilesRef.current);
       setProfiles([]);
       setOfflineProfiles(cached);
@@ -876,7 +890,7 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
       setProfilesHasMore(false);
       setProfilesError(errorText(cause));
     } finally {
-      if (current() && foreground) { setBusy(false); setProfilesLoading(false); }
+      if (current() && foreground) setProfilesLoading(false);
       discoveryRequestGate.finish(request.token);
     }
   }, [session,discoveryRequestGate]);
@@ -885,6 +899,7 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
     if (!session || !profilesHasMore || discoveryOffsetRef.current >= CONNECT_MAX_RESULTS || !validDiscoverySelection(filters)) return;
     const request=discoveryRequestGate.beginMore(discoveryFilterKey(session.user.id,filters));
     if(!request) return;
+    const presenceTicket = favouritesStore.beginPresence(session, "discovery");
     const current=()=>discoveryAccountRef.current===session.user.id && discoveryRequestGate.isCurrent(request);
     setProfilesLoadingMore(true);
     setProfilesError("");
@@ -892,6 +907,7 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
     try {
       const page = await getRecommended(session, filters, CONNECT_PAGE_SIZE, offset);
       if(!current()) return;
+      favouritesStore.recordPresence(presenceTicket, page);
       discoveryOffsetRef.current = offset + page.length;
       const byId = new Map(knownProfilesRef.current.map(profile => [profile.id, profile]));
       for (const profile of page) if (!byId.has(profile.id)) byId.set(profile.id, profile);
@@ -1125,7 +1141,7 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
   }, [session]);
 
   useEffect(() => {
-    if (screen === "home" || screen === "discover") void loadProfiles(screen === "discover" ? appliedDiscoveryFilters : {});
+    if (screen === "home" || screen === "discover") void loadProfiles(screen === "discover" ? appliedDiscoveryFilters : {}, true);
     if (screen === "home") void loadSpinStatus();
     if (screen === "home" || screen === "discover") void loadDemoBalance();
     if (screen === "home") { void refreshSocial(); }
@@ -1142,12 +1158,13 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
     if (screen === "blocked") void refreshBlockedAccounts();
   }, [screen, loadProfiles, appliedDiscoveryFilters, refreshSocial, refreshNearbyDiscovery, refreshRooms, refreshNotifications, refreshBlockedAccounts, loadDemoBalance, loadSpinStatus, loadSpinHistory, session]);
   useEffect(() => {
-    if (!session || !appIsForeground || (screen !== "home" && screen !== "discover")) return;
-    const filters = screen === "discover" ? appliedDiscoveryFilters : {};
+    const discoveryOriginProfile = screen === "person" && !personFromFavourite && (personReturnScreen === "home" || personReturnScreen === "discover");
+    if (!session || !appIsForeground || (screen !== "home" && screen !== "discover" && !discoveryOriginProfile)) return;
+    const filters = screen === "discover" || (discoveryOriginProfile && personReturnScreen === "discover") ? appliedDiscoveryFilters : {};
     void loadProfiles(filters, true);
     const timer = setInterval(() => void loadProfiles(filters, true), 15_000);
     return () => clearInterval(timer);
-  }, [session, appIsForeground, screen, appliedDiscoveryFilters, loadProfiles]);
+  }, [session, appIsForeground, screen, personFromFavourite, personReturnScreen, appliedDiscoveryFilters, loadProfiles]);
   useEffect(() => {
     if ((screen !== "home" && screen !== "spin") || spinStatus?.eligible) return;
     const timer = setInterval(() => setSpinNow(Date.now()), 1000);
@@ -1719,7 +1736,8 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
     }}
   /> : welcome;
 
-  const homeProfiles = [...new Map([...profiles, ...offlineProfiles].map(profile => [profile.id, profile])).values()]
+  const canonicalProfiles = profiles.map(profile => withCanonicalPeerPresence(profile, favouritesState));
+  const homeProfiles = [...new Map([...canonicalProfiles, ...offlineProfiles].map(profile => [profile.id, profile])).values()]
     .sort((left, right) => presencePriority[left.presence] - presencePriority[right.presence]);
   const homeCarouselWidth = Math.max(0, Math.min(width, maxWidth) - 36);
   const homeCardWidth = Math.min(homeCarouselWidth || 160, Math.max(160, Math.min(180, homeCarouselWidth * 0.47)));
@@ -1832,7 +1850,7 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
     appliedFilters={appliedDiscoveryFilters}
     onApplyFilters={filters => { if(validDiscoverySelection(filters)){setAppliedDiscoveryFilters(filters); void loadProfiles(filters);} }}
     onOpenOwnProfile={openProfile}
-    profiles={profiles}
+    profiles={canonicalProfiles}
     loading={profilesLoading}
     loadingMore={profilesLoadingMore}
     hasMore={profilesHasMore}
@@ -2199,8 +2217,11 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
   const hostPage = session ? <ScrollView contentContainerStyle={[s.page, centered]}><View style={profileStyles.navigation}><Pressable accessibilityRole="button" accessibilityLabel="Back to profile" onPress={closeProfileChild} style={profileStyles.back}><Ionicons name="chevron-back" size={23} color={colors.textPrimary} /></Pressable><Text style={profileStyles.navigationTitle}>Creator & Host</Text><View style={profileStyles.navigationSpacer} /></View><CreatorApplicationPanel session={session} onLiveStarted={openStartedCreatorLive} /></ScrollView> : welcome;
 
   const currentFavouritePerson = personFromFavourite && person ? favouritesState.items.find(row => row.id === person.id) : undefined;
-  const displayPerson = currentFavouritePerson ?? person;
-  const personFresh = !personFromFavourite || Boolean(currentFavouritePerson && !favouritesState.error && favouritesState.loadedAt !== null && Date.now() - favouritesState.loadedAt <= HOME_FAVOURITES_MAX_AGE_MS && Date.now() >= favouritesState.loadedAt);
+  const basePerson = currentFavouritePerson ?? person;
+  const canonicalPerson = Boolean(basePerson && (personFromFavourite || personReturnScreen === "discover" || personReturnScreen === "history" || (personReturnScreen === "home" && !basePerson.featuredCelebrity)));
+  const displayPerson = basePerson && canonicalPerson ? withCanonicalPeerPresence(basePerson, favouritesState) : basePerson;
+  const membershipFresh = !personFromFavourite || Boolean(currentFavouritePerson && !favouritesState.error && favouritesState.loadedAt !== null && Date.now() - favouritesState.loadedAt <= HOME_FAVOURITES_MAX_AGE_MS && Date.now() >= favouritesState.loadedAt);
+  const personFresh = membershipFresh && (!canonicalPerson || Boolean(displayPerson && peerPresenceAt(favouritesState, displayPerson.id) !== null));
   const personBlocked = Boolean(displayPerson && blockedAccounts.some(account => account.id === displayPerson.id));
   const personPage = <PublicPersonProfile
     session={session}

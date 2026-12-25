@@ -25,11 +25,13 @@ export function FavouriteReadyBadge({ reducedMotion, compact = false }: { reduce
   useEffect(() => {
     wave.setValue(0);
     if (reducedMotion) return;
-    // A short recognisable wave on appearance, then leave the emoji visible.
+    // A brief greeting on appearance and a quiet replay after a long pause, so a
+    // below-fold Home favorite still visibly waves when the owner scrolls to it.
     const greeting = Animated.sequence([1, -0.65, 1, -0.65, 0].map(toValue =>
       Animated.timing(wave, { toValue, duration: 155, useNativeDriver: true, isInteraction: false })));
     greeting.start();
-    return () => { greeting.stop(); wave.stopAnimation(); wave.setValue(0); };
+    const replay = setInterval(() => { greeting.reset(); greeting.start(); }, 6500);
+    return () => { clearInterval(replay); greeting.stop(); wave.stopAnimation(); wave.setValue(0); };
   }, [wave, reducedMotion]);
   const rotation = wave.interpolate({ inputRange: [-1, 0, 1], outputRange: ["-20deg", "0deg", "25deg"] });
   return <View testID="favourite-ready-badge" style={[styles.badge, compact && styles.compact]}>

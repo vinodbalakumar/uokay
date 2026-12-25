@@ -9,9 +9,10 @@ import { UCoinIcon } from "./UCoinHeaderBadge";
 import { colors, radius, sizes, spacing } from "./theme";
 import { getCallHistoryPage } from "./services/api";
 import { favouritesStore, useFavouritesStore } from "./favourites-store";
+import { withCanonicalPeerPresence, peerPresenceAt } from "./favourites-store-core";
 import { disableFavouriteOnlinePush, enableFavouriteOnlinePush } from "./NativePushRegistration";
 import { callerAllowsCallMode, callerCallModeDisabledHint, type CallerCallPreferences } from "./caller-call-mode";
-import { callStatusLabel, contextMenuPosition, formatConnectedDuration, groupCallHistoryByDate, favouriteReadyToTalk, freshCallPresence, resolveHistoryPeer, sessionCallEnabled, dispatchSessionCall } from "./sessions-model";
+import { callStatusLabel, contextMenuPosition, formatConnectedDuration, groupCallHistoryByDate, favouriteReadyToTalk, freshCallPresence, sessionCallEnabled, dispatchSessionCall } from "./sessions-model";
 
 import { FavouriteReadyBadge, useReducedMotion } from "./FavouriteReadyBadge";
 import { CardPresenceLabel } from "./CardPresenceLabel";
@@ -41,7 +42,7 @@ export function SessionsScreen({ session, balance, balanceLoading, onWallet, onC
   const [historyRefreshing, setHistoryRefreshing] = useState(false);
   const [historyError, setHistoryError] = useState("");
   const favouritesState = useFavouritesStore(session);
-  const favourites = favouritesState.items;
+  const favourites = favouritesState.error ? [] : favouritesState.items.map(profile => withCanonicalPeerPresence(profile, favouritesState));
   const [blockedUserIds, setBlockedUserIds] = useState<Set<string>>(new Set());
   const notifyWhenOnline = favouritesState.notifyWhenOnline;
   const favouritesLoading = favouritesState.loading;
@@ -64,6 +65,7 @@ export function SessionsScreen({ session, balance, balanceLoading, onWallet, onC
   const loadHistory = useCallback(async (reset = false, silent = false) => {
     if (inFlightHistoryRef.current || (!reset && !historyHasMore)) return;
     inFlightHistoryRef.current = true;
+    const presenceTicket = favouritesStore.beginPresence(session, "history");
     const nextPage = reset ? 1 : historyPage + 1;
     if (!silent) setHistoryLoading(history.length === 0);
     if (reset && !silent) setHistoryRefreshing(history.length > 0);
@@ -72,6 +74,8 @@ export function SessionsScreen({ session, balance, balanceLoading, onWallet, onC
       const result = await getCallHistoryPage(session, nextPage, 30);
       if (!mountedRef.current) return;
       setHistoryOffline(Boolean(result.offline));
+      if (result.offline) favouritesStore.failPresence(presenceTicket);
+      else favouritesStore.recordPresence(presenceTicket, result.items.flatMap(item => item.participant && item.interactionAllowed !== false ? [item.participant] : []));
       const fetchedAt = Date.now();
       setHistoryPresenceAt(previous => result.offline ? {} : {
         ...(reset ? {} : previous),
@@ -84,7 +88,7 @@ export function SessionsScreen({ session, balance, balanceLoading, onWallet, onC
       setHistoryPage(result.page);
       setHistoryHasMore(result.page * result.pageSize < result.total);
     } catch {
-      if (mountedRef.current) setHistoryError("Call history is unavailable. Check your connection and retry.");
+      if (mountedRef.current) { favouritesStore.failPresence(presenceTicket); setHistoryError("Call history is unavailable. Check your connection and retry."); }
     } finally {
       inFlightHistoryRef.current = false;
       if (mountedRef.current) { setHistoryLoading(false); setHistoryRefreshing(false); }
@@ -199,7 +203,7 @@ export function SessionsScreen({ session, balance, balanceLoading, onWallet, onC
   };
 
   const renderHistory = ({ item }: { item: CallHistoryItem }) => <HistoryRow
-    item={{ ...item, participant: resolveHistoryPeer(item, favouritesState.error ? [] : favourites, favouritesState.loadedAt, Math.max(presenceClock, Date.now())) }}
+    item={{ ...item, participant: item.participant ? withCanonicalPeerPresence(item.participant, favouritesState, Math.max(presenceClock, Date.now()), !historyOffline && !historyError && item.interactionAllowed !== false && !blockedUserIds.has(item.participant.id)) : null }}
     caller={session.user}
     callsEnabled={active && !callBusy && !historyOffline && !historyError && freshCallPresence(historyPresenceAt[item.id], Math.max(presenceClock, Date.now())) && session.user.presence === "AVAILABLE" && session.user.online}
     isBlocked={historyOffline || item.interactionAllowed === false || Boolean(item.participant && blockedUserIds.has(item.participant.id))}
@@ -249,7 +253,7 @@ export function SessionsScreen({ session, balance, balanceLoading, onWallet, onC
         sections={[{ title: "", data: favourites }]}
         keyExtractor={profile => profile.id}
         renderSectionHeader={() => <NotificationPreference enabled={notifyWhenOnline} saving={savingPreference} onToggle={() => void toggleNotifications()} onLearnMore={() => setLearnMore(true)} />}
-        renderItem={({ item }) => <FavouriteRow profile={item} caller={session.user} changing={changingFavourite === item.id} callsEnabled={active && !callBusy && !favouritesError && freshCallPresence(favouritesState.loadedAt, Math.max(presenceClock, Date.now())) && !blockedUserIds.has(item.id) && session.user.presence === "AVAILABLE" && session.user.online} presenceLoadedAt={favouritesState.loadedAt} presenceClock={presenceClock} active={active} reducedMotion={reducedMotion} onCall={onCall} onProfile={onProfile} onMenu={showMenu} />}
+        renderItem={({ item }) => <FavouriteRow profile={item} caller={session.user} changing={changingFavourite === item.id} callsEnabled={active && !callBusy && !favouritesError && freshCallPresence(favouritesState.loadedAt, Math.max(presenceClock, Date.now())) && peerPresenceAt(favouritesState, item.id) !== null && !blockedUserIds.has(item.id) && session.user.presence === "AVAILABLE" && session.user.online} presenceLoadedAt={peerPresenceAt(favouritesState, item.id, Math.max(presenceClock, Date.now()))} presenceClock={presenceClock} active={active} reducedMotion={reducedMotion} onCall={onCall} onProfile={onProfile} onMenu={showMenu} />}
         refreshing={favouritesPullRefreshing}
         onRefresh={() => void pullRefreshFavourites()}
         stickySectionHeadersEnabled={false}

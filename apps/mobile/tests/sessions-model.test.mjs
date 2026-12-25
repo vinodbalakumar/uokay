@@ -116,7 +116,7 @@ test("Favourite readiness is truthful, fresh, and requires a usable call mode", 
 
 test("Favorites entry renders the finite, reduced-motion greeting and silent refresh", () => {
   const screen = readFileSync(join(import.meta.dirname, "../src/SessionsScreen.tsx"), "utf8");
-  assert.match(screen, /<FavouriteRow profile=\{item\}[^\n]*presenceLoadedAt=\{favouritesState.loadedAt\}[^\n]*reducedMotion=\{reducedMotion\}/);
+  assert.match(screen, /<FavouriteRow profile=\{item\}[^\n]*presenceLoadedAt=\{peerPresenceAt\(favouritesState, item.id,[^}]*\)\}[^\n]*reducedMotion=\{reducedMotion\}/);
   assert.match(screen, /const ready = favouriteReadyToTalk\(profile, audio \|\| video, changing, active/);
   assert.match(screen, /ready \? <FavouriteReadyBadge reducedMotion=\{reducedMotion\}/);
   const badge = readFileSync(join(import.meta.dirname, "../src/FavouriteReadyBadge.tsx"), "utf8");

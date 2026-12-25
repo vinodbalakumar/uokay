@@ -19,13 +19,13 @@ const profile = (id, overrides = {}) => ({
   ...overrides,
 });
 
-test("offline cached profiles are deduplicated and never advertise call availability", () => {
+test("cached profiles are deduplicated and cannot falsely assert offline or call availability", () => {
   const source = [profile("a"), profile("a"), profile("b", { online: false, callAvailability: null })];
   const result = asOfflineProfiles(source);
 
   assert.deepEqual(result.map(({ id }) => id), ["a", "b"]);
   assert.ok(result.every((item) => item.online === false));
-  assert.ok(result.every((item) => item.presence === "OFFLINE"));
+  assert.ok(result.every((item) => item.presence === "UNKNOWN"));
   assert.ok(result.every((item) => item.callAvailability === null));
   assert.ok(result.every((item) => item.audioCallsEnabled === false && item.videoCallsEnabled === false));
   assert.equal(source[0].audioCallsEnabled, true, "the input is not mutated");

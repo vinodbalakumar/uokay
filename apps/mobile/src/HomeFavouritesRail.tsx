@@ -3,6 +3,7 @@ import { ActivityIndicator, ScrollView, StyleSheet, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import type { UserProfile } from "@uokay/contracts";
 import type { FavouritesSnapshot } from "./favourites-store";
+import { peerPresenceAt, withCanonicalPeerPresence } from "./favourites-store-core";
 import { type HomeFavouritesView, homeFavouritesView, HOME_FAVOURITES_MAX_AGE_MS } from "./home-favourites-model";
 import { LocalizedPressable as Pressable, LocalizedText as Text } from "./localization";
 import { ProfileAvatar } from "./ProfileAvatar";
@@ -42,9 +43,10 @@ export function HomeFavouritesRail({ sessionUserId, snapshot, featured, caller, 
     </View>
     {featured?.featuredCelebrity === true && featured.id !== sessionUserId ? <Pressable accessibilityRole="button" onPress={()=>onOpenProfile(featured)} style={styles.notice}><ProfileAvatar imageUri={featured.avatarUrl} fallbackImageUri={featured.defaultAvatar?.assetKey} displayName={featured.nickname} gender={featured.gender} size={40}/><View style={{flex:1}}><Text translateContent={false} style={styles.name}>{featured.nickname}</Text><Text style={styles.status}>Featured Celebrity</Text></View><Ionicons name="star" size={18} color={colors.secondaryPressed}/></Pressable>:null}
     {view.kind === "ready" ? <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.rail}>
-      {view.items.map(profile => {
+      {view.items.map(member => {
+        const profile = withCanonicalPeerPresence(member, snapshot, now);
         const presence = profile.presence === "AVAILABLE" && !profile.online ? "OFFLINE" : profile.presence;
-        const ready = favouriteReadyToTalk(profile, sessionCallEnabled(profile, caller, "AUDIO", callAvailable) || sessionCallEnabled(profile, caller, "VIDEO", callAvailable), false, active, snapshot.loadedAt, now);
+        const ready = favouriteReadyToTalk(profile, sessionCallEnabled(profile, caller, "AUDIO", callAvailable) || sessionCallEnabled(profile, caller, "VIDEO", callAvailable), false, active, peerPresenceAt(snapshot, profile.id, now), now);
         return <Pressable key={profile.id} accessibilityRole="button" accessibilityLabel={`Open ${profile.nickname}, ${presenceLabel(presence)}${ready ? ", ready to talk" : ""}`} onPress={() => {
         if (homeFavouritesView(snapshot, sessionUserId, Date.now()).kind === "ready") onOpenProfile(profile);
       }} style={styles.person}>
