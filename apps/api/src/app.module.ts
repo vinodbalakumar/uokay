@@ -10,6 +10,7 @@ import { FeedController, feedQaEnabled } from "./feed.controller.js";
 import { DiscoveryController } from "./discovery.controller.js";
 import { DiscoveryService } from "./discovery.service.js";
 import { CallsController, MatchesController } from "./calls.controller.js";
+import { P2pSignalingController } from "./p2p-signaling.controller.js";
 import { CallMediaWebhookController } from "./call-media-webhook.controller.js";
 import { CallsService } from "./calls.service.js";
 import { SafetyController } from "./safety.controller.js";
@@ -75,6 +76,7 @@ import { CallRecordingConsentService } from "./call-recording-consent.service.js
     ...(feedQaEnabled() ? [FeedController] : []),
     MatchesController,
     CallsController,
+    P2pSignalingController,
     CallMediaWebhookController,
     SafetyController,
     FavouritesController,
