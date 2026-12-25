@@ -304,6 +304,7 @@ model User {
   matrimonyInterestsSent       MatrimonyInterest[]           @relation("MatrimonyInterestSender")
   matrimonyInterestsReceived   MatrimonyInterest[]           @relation("MatrimonyInterestReceiver")
   callRecordingConsentEvents   CallRecordingConsentEvent[]
+  qaAudioRecordingAffirmations QaAudioRecordingAffirmation[]
   matrimonyShortlistsMade      MatrimonyShortlist[]          @relation("MatrimonyShortlistOwner")
   matrimonyShortlistsTargeted  MatrimonyShortlist[]          @relation("MatrimonyShortlistTarget")
 
@@ -416,6 +417,7 @@ model RefreshSession {
   createdAt DateTime  @default(now())
   user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   nativePushRegistrations NativePushRegistration[]
+  qaAudioRecordingAffirmations QaAudioRecordingAffirmation[]
 
   @@index([userId, expiresAt])
   @@index([revokedAt])
@@ -579,12 +581,57 @@ model CallSession {
   initiator      User           @relation("CallInitiator", fields: [initiatorId], references: [id], onDelete: Cascade)
   receiver       User?          @relation("CallReceiver", fields: [receiverId], references: [id], onDelete: SetNull)
   gifts          CallGift[]
+  qaAudioRecordingAffirmations QaAudioRecordingAffirmation[]
   feedback       CallFeedback[]
 
   @@index([initiatorId, createdAt])
   @@index([receiverId, createdAt])
   @@index([status, createdAt])
   @@map("call_sessions")
+}
+
+model QaAudioRecordingPolicy {
+  id Int @id
+  enabled Boolean @default(false)
+  updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamptz
+  @@map("qa_audio_recording_policy")
+}
+
+model QaAudioRecordingAffirmation {
+  callId String @map("call_id") @db.Uuid
+  userId String @map("user_id") @db.Uuid
+  sessionId String @map("session_id") @db.Uuid
+  consentRevision Int @map("consent_revision")
+  indicatorAcknowledged Boolean @map("indicator_acknowledged")
+  affirmedAt DateTime @default(now()) @map("affirmed_at") @db.Timestamptz
+  withdrawnAt DateTime? @map("withdrawn_at") @db.Timestamptz
+  call CallSession @relation(fields: [callId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  session RefreshSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  @@id([callId, userId])
+  @@map("qa_audio_recording_affirmations")
+}
+
+model QaAudioRecordingJob {
+  callId String @id @map("call_id") @db.Uuid
+  phase String
+  egressId String? @map("egress_id")
+  startOutcomePending Boolean @default(false) @map("start_outcome_pending")
+  updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamptz
+  commands QaAudioRecordingCommand[]
+  @@map("qa_audio_recording_jobs")
+}
+
+model QaAudioRecordingCommand {
+  id String @id @db.Uuid
+  callId String @map("call_id") @db.Uuid
+  kind String
+  egressId String? @map("egress_id")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+  completedAt DateTime? @map("completed_at") @db.Timestamptz
+  job QaAudioRecordingJob @relation(fields: [callId], references: [callId], onDelete: Restrict)
+  @@index([completedAt, createdAt], map: "qa_recording_commands_pending_idx")
+  @@map("qa_audio_recording_commands")
 }
 
 /// Append-only self-service consent history. Missing rows mean no consent.

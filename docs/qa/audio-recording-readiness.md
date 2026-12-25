@@ -3,6 +3,11 @@
 The Admin Settings panel shows the server-authoritative OFF state. It cannot turn on capture.
 The LiveKit SDK adapter accepts only a generated private OGG artifact key and audio-only room
 composite parameters. It is intentionally not registered with a runtime controller or service.
+The additive migration adds a default-OFF singleton, call/session/revision-bound affirmation
+storage, durable recording intent and command outbox; not applied. The transaction store
+locks the job before persisting a transition and its stop/reconcile commands. The reducer
+deduplicates start, fails closed on uncertainty, and stops late provider confirmations.
+No worker, consent endpoint, toggle mutation, or capture path consumes these tables yet.
 Account-level consent is not a recording grant. P2P, simulation, unknown/legacy clients, and
 every pair except the explicit two distinct QA identities must be excluded.
 
