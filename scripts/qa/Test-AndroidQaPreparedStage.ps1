@@ -6,10 +6,10 @@ $qaRoot = $PSScriptRoot
 Import-Module (Join-Path $qaRoot 'QaWorkflowCore.psm1') -Force
 $checks = [Collections.Generic.List[string]]::new()
 
-$validStage = Assert-QaPreparedStagePath -Path 'C:\t\952406'
-if ($validStage -cne 'C:\t\952406') { throw 'Canonical prepared stage path changed.' }
+$validStage = Assert-QaPreparedStagePath -Path 'C:\Build\qa'
+if ($validStage -cne 'C:\Build\qa') { throw 'Canonical prepared stage path changed.' }
 $checks.Add('canonical short prepared stage path is accepted')
-foreach ($badPath in @('C:\Users\HP\projects\uokay', 'C:\t\952406\nested', 'C:\t\..\952406')) {
+foreach ($badPath in @('C:\Users\HP\projects\uokay', 'C:\Build\qa\nested', 'C:\t\952406', 'C:\Build\other', 'C:\Build\..\qa')) {
   $rejected = $false
   try { Assert-QaPreparedStagePath -Path $badPath | Out-Null } catch { $rejected = $true }
   if (-not $rejected) { throw "Unsafe prepared stage path was accepted: $badPath" }

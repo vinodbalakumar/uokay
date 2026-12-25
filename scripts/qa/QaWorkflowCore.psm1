@@ -14,8 +14,8 @@ function Assert-QaPreparedStagePath {
   param([Parameter(Mandatory)][string]$Path)
   if ([string]::IsNullOrWhiteSpace($Path)) { throw 'Prepared stage path is empty.' }
   $fullPath = [IO.Path]::GetFullPath($Path.Trim()).TrimEnd('\')
-  if ($fullPath -notmatch '^C:\\t\\[0-9a-f]{6}$') {
-    throw "Prepared stage must be a canonical direct six-character child of C:\\t: $fullPath"
+  if ($fullPath -cne 'C:\Build\qa') {
+    throw "Prepared stage must be the canonical reusable C:\Build\qa slot: $fullPath"
   }
   return $fullPath
 }

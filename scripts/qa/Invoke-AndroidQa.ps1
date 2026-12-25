@@ -24,7 +24,11 @@ if ($commit -cne $ExpectedDevelopCommit) { throw "origin/develop is $commit, exp
 if ($LASTEXITCODE -ne 0) { throw "Expected commit is not available in the selected repository: $commit" }
 
 $buildId = "android-$($commit.Substring(0,12))-$(Get-Date -Format yyyyMMdd-HHmmss)-$PID"
-$stageRoot = 'C:\t'
+$stageRoot = 'C:\Build'
+$canonicalStage = Join-Path $stageRoot 'qa'
+New-Item -ItemType Directory -Force -Path $stageRoot | Out-Null
+$rootItem = Get-Item -LiteralPath $stageRoot -Force
+if ($rootItem.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'C:\Build must not be a reparse point.' }
 $preparedStageReused = $false
 $preparedCommit = $null
 if ($PreparedStage) {
@@ -32,7 +36,7 @@ if ($PreparedStage) {
   if (-not (Test-Path -LiteralPath $stage -PathType Container)) { throw "Prepared stage does not exist: $stage" }
   $stageItem = Get-Item -LiteralPath $stage -Force
   $stageRootItem = Get-Item -LiteralPath $stageRoot -Force -ErrorAction Stop
-  if (($stageItem.Attributes -band [IO.FileAttributes]::ReparsePoint) -or ($stageRootItem.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'Prepared stage or C:\t is a reparse point; refusing reuse.' }
+  if (($stageItem.Attributes -band [IO.FileAttributes]::ReparsePoint) -or ($stageRootItem.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'Prepared stage or C:\Build is a reparse point; refusing reuse.' }
   $stageTop = (& git -C $stage rev-parse --show-toplevel | Out-String).Trim()
   if ($LASTEXITCODE -ne 0 -or [IO.Path]::GetFullPath($stageTop).TrimEnd('\') -cne $stage) { throw 'Prepared stage is not the canonical root of a Git worktree.' }
   $repositoryOrigin = (& git -C $Repository remote get-url origin | Out-String).Trim()
@@ -61,10 +65,9 @@ if ($PreparedStage) {
   if ($LASTEXITCODE -ne 0 -or $trackedStatus.Count -gt 0) { throw 'Prepared stage is not tracked-clean after checkout.' }
   $preparedStageReused = $true
 } else {
-  New-Item -ItemType Directory -Force -Path $stageRoot | Out-Null
-  $stage = Join-Path $stageRoot ($commit.Substring(0,6))
+  $stage = $canonicalStage
   $stage = Assert-QaPathWithinRoot -Path $stage -Root $stageRoot
-  if (Test-Path -LiteralPath $stage) { throw "Stage already exists: $stage" }
+  if (Test-Path -LiteralPath $stage) { throw "Reusable build slot already exists: $stage. Retain signed APKs/checksums/QA report and safely remove disposable stage before rebuilding." }
   & git -C $Repository worktree add --detach $stage $commit
   if ($LASTEXITCODE -ne 0) { throw 'Could not create clean detached worktree.' }
 }

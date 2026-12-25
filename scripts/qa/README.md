@@ -10,9 +10,9 @@ Run from a clean checkout with Node/pnpm, Android SDK/build-tools, Java, and the
 pwsh -File scripts/qa/Invoke-AndroidQa.ps1 -ExpectedDevelopCommit <40-character-origin-develop-sha> -Architectures x86_64
 ```
 
-The script checks `origin/develop` against the supplied SHA, installs from `pnpm-lock.yaml`, generates or safely reuses Android native files, runs React Native codegen and Gradle release packaging, then verifies each selected APK's signature, package/version, min/target SDK, ABI, and embedded approved HTTPS API URL. Fresh worktrees and per-run logs are under `C:\t\<six-character-commit>\qa-output\<build-id>`. It appends a generated app Gradle block with `CMAKE_OBJECT_PATH_MAX=225` so pnpm-generated native code fits Windows path limits; no tracked app source or dependency file changes.
+The script checks `origin/develop` against the supplied SHA, installs from `pnpm-lock.yaml`, generates or safely reuses Android native files, runs React Native codegen and Gradle release packaging, then verifies each selected APK's signature, package/version, min/target SDK, ABI, and embedded approved HTTPS API URL. The single reusable disposable worktree and per-run logs are under `C:\Build\qa\qa-output\<build-id>`. It appends a generated app Gradle block with `CMAKE_OBJECT_PATH_MAX=225` so pnpm-generated native code fits Windows path limits; no tracked app source or dependency file changes.
 
-To reuse the prepared short stage, pass `-PreparedStage C:\t\952406`. The path must be a canonical direct six-hex child of `C:\t`; the worktree must have no tracked changes or unexpected untracked files, and no prior Gradle/CMake outputs. The workflow verifies `origin/develop`, checks that mobile, contracts, lockfile, workspace/package configuration, and native template inputs match the exact target commit, then uses a normal detached checkout. It reuses the generated native files only if the resolved Expo config and Android manifest still match the UOkay package, Google sample AdMob app ID, INTERNET permission, and removed AD_ID permission. Any mismatch fails closed without cleaning the stage. Existing `qa-output` files remain intact; each run gets a separate build-id folder.
+To reuse the prepared short stage, pass `-PreparedStage C:\Build\qa`. The path must be the canonical reusable `C:\Build\qa` slot; the worktree must have no tracked changes or unexpected untracked files, and no prior Gradle/CMake outputs. The workflow verifies `origin/develop`, checks that mobile, contracts, lockfile, workspace/package configuration, and native template inputs match the exact target commit, then uses a normal detached checkout. It reuses the generated native files only if the resolved Expo config and Android manifest still match the UOkay package, Google sample AdMob app ID, INTERNET permission, and removed AD_ID permission. Any mismatch fails closed without cleaning the stage. Existing `qa-output` files remain intact; each run gets a separate build-id folder.
 
 Before Gradle codegen and before each ABI, the script samples free RAM every five seconds, waits at most 60 seconds, and requires two consecutive samples individually at or above the configured threshold. A low reading resets the consecutive window; the full sample sequence is logged, and timeout still fails closed. This lets JVM teardown finish without lowering the guard. The default minimum is 4000 MiB (`-MinimumFreeMemoryMiB` can be set to a stricter value but not below 3500 MiB). If memory is too low before ARM64, no Gradle task starts. If ARM64 has passed APK verification but memory is too low before x86_64, the workflow records `STATUS: PAUSED`, stops, and preserves the phone APK and its hash/signature note. Build-only runs may select ARM64 alone; install/smoke or wipe operations require x86_64.
 
@@ -28,15 +28,15 @@ $env:Path = "$env:JAVA_HOME\bin;$env:Path"
 $env:COREPACK_ENABLE_NETWORK = '0'
 $env:npm_config_offline = 'true'
 function pnpm { corepack pnpm @args }
-& git -C 'C:\t\952406' fetch origin develop
+& git -C 'C:\Build\qa' fetch origin develop
 if ($LASTEXITCODE -ne 0) { throw 'Could not fetch the origin/develop commit object into the prepared stage.' }
-$remoteLine = (& git -C 'C:\t\952406' ls-remote origin refs/heads/develop | Out-String).Trim()
+$remoteLine = (& git -C 'C:\Build\qa' ls-remote origin refs/heads/develop | Out-String).Trim()
 if ($LASTEXITCODE -ne 0 -or $remoteLine -notmatch '^([0-9a-f]{40})\s+refs/heads/develop$') { throw 'Could not resolve exact origin/develop SHA.' }
 $expectedDevelop = $Matches[1]
 
 pwsh -File scripts/qa/Invoke-AndroidQa.ps1 `
-  -Repository 'C:\t\952406' `
-  -PreparedStage 'C:\t\952406' `
+  -Repository 'C:\Build\qa' `
+  -PreparedStage 'C:\Build\qa' `
   -ExpectedDevelopCommit $expectedDevelop `
   -ApiUrl 'https://vinodbalakumar.com' `
   -Architectures @('arm64-v8a','x86_64')
@@ -87,3 +87,5 @@ Use `xcrun simctl list devices available` to choose a simulator and confirm its 
 ## Gate
 
 This workflow builds and tests private QA artifacts only. Production deployment, database changes, and account testing require separate authorization. It never pushes, deploys, or invokes paid CI.
+
+After a successful signed build, copy and rehash required APKs, SHA-256 checksums and QA report into the dedicated retained artifact directory outside C:\Build. Confirm the exact C:\Build\qa worktree path, unchanged source and no active build process, then safely remove only that disposable slot. Never remove shared caches, repository, database or backups. Leave the C:\Build root in place; do not accumulate another build folder.
