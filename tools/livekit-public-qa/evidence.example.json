@@ -1,0 +1,21 @@
+{
+  "mode": "PRIVATE_QA_PAIR_ONLY",
+  "ownerApprovalRef": "",
+  "hostApproved": false,
+  "hostIsIsolatedVps": false,
+  "publicIpv4": "",
+  "rtcHostname": "rtc-qa.vinodbalakumar.com",
+  "turnHostname": "turn-qa.vinodbalakumar.com",
+  "image": "livekit/livekit-server@sha256:b0d5e14b41154c43a4b0128f58f82be2aa2ed1eaddbc4bb9aec2913b4fc23df2",
+  "dnsOnly": false,
+  "dns": {"rtcA":[],"turnA":[],"rtcAAAA":[],"turnAAAA":[]},
+  "observedAt": "",
+  "checks": {
+    "trustedRtcTls":false,"trustedTurnTls":false,"acmeRenewalReady":false,
+    "iceUdpVerified":false,"turnUdpVerified":false,"turnTlsVerified":false,
+    "explicitRoomsOnlyVerified":false,"expiredTokenRejected":false,"unrelatedAccountDenied":false,
+    "syntheticBothDirectionsVerified":false,"roomCleanupVerified":false,"rollbackPrepared":false,
+    "websiteUnchanged":false
+  },
+  "flags": {"publicMediaEnabled":false,"qaPairEnabled":false,"billingEnabled":false,"recordingEnabled":false,"pushEnabled":false}
+}
