@@ -55,13 +55,13 @@ export function CreatorSpotlightScreen({ session, onBack, onRequestIntro, onRepo
       <View style={styles.identity}>
         <ProfileAvatar imageUri={item.avatarUrl} fallbackImageUri={item.defaultAvatar?.assetKey} displayName={item.displayName} gender={item.gender} variant="portrait" width={86} height={108} borderRadius={14} online={false} />
         <View style={styles.identityCopy}>
-          <Text numberOfLines={2} style={styles.name}>{item.displayName}</Text>
+          <Text translateContent={false} numberOfLines={2} style={styles.name}>{item.displayName}</Text>
           <Text style={styles.applicationLabel}>{item.qaTemporary ? "Temporary QA creator access" : "Creator application approved · not identity verified"}</Text>
           <View style={styles.presenceLine}><View style={[styles.dot, { backgroundColor: presenceColor(item.presence) }]} /><Text style={[styles.status, { color: presenceColor(item.presence) }]}>{presenceLabel(item.presence)}</Text></View>
           {item.languages.length ? <Text numberOfLines={2} style={styles.meta}>{item.languages.join(" · ")}</Text> : null}
         </View>
       </View>
-      {item.bio?.trim() ? <Text numberOfLines={3} style={styles.bio}>{item.bio.trim()}</Text> : <Text style={styles.meta}>No creator introduction provided.</Text>}
+      {item.bio?.trim() ? <Text translateContent={false} numberOfLines={3} style={styles.bio}>{item.bio.trim()}</Text> : <Text style={styles.meta}>No creator introduction provided.</Text>}
       <Text style={styles.rights}>Creator supplied content. Ask permission before reposting. Spotlight does not offer investments, returns, or payouts.</Text>
       <View style={styles.actions}>
         <Pressable accessibilityRole="button" accessibilityLabel={`Request audio intro with ${item.displayName}; they must accept the incoming call`} accessibilityHint={callerAllowsCallMode(session.user, "AUDIO") ? undefined : callerCallModeDisabledHint("AUDIO")} accessibilityState={{ disabled: !audio || busyId === item.id }} disabled={!audio || busyId === item.id} onPress={() => void requestIntro(item, "AUDIO")} style={[styles.action, styles.audioAction, !audio && styles.disabled]}>

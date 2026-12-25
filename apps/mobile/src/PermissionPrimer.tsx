@@ -3,8 +3,8 @@ import * as Location from "expo-location";
 import * as ImagePicker from "expo-image-picker";
 import { getRecordingPermissionsAsync, requestRecordingPermissionsAsync } from "expo-audio";
 import React, { useState } from "react";
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from "react-native";
-import { LocalizedText as Text } from "./localization";
+import { ActivityIndicator, ScrollView, StyleSheet, View, useWindowDimensions } from "react-native";
+import { LocalizedPressable as Pressable, LocalizedText as Text } from "./localization";
 import { permissionPrimerOutcome, shouldStackPermissionChoices } from "./permission-primer-state";
 import { colors, sizes, spacing, typography } from "./theme";
 

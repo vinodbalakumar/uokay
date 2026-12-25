@@ -36,7 +36,7 @@ export function HomeFavouritesRail({ sessionUserId, snapshot, featured, onViewAl
         if (homeFavouritesView(snapshot, sessionUserId, Date.now()).kind === "ready") onOpenProfile(profile);
       }} style={styles.person}>
         <ProfileAvatar imageUri={profile.avatarUrl} fallbackImageUri={profile.defaultAvatar?.assetKey} displayName={profile.nickname} gender={profile.gender} size={56} online={profile.presence === "AVAILABLE"} />
-        <Text numberOfLines={2} style={styles.name}>{profile.nickname}</Text>
+        <Text translateContent={false} numberOfLines={2} style={styles.name}>{profile.nickname}</Text>
         <View style={styles.presence}><View style={[styles.dot, { backgroundColor: presenceColor(profile.presence) }]} /><Text numberOfLines={2} style={styles.status}>{presenceLabel(profile.presence)}</Text></View>
       </Pressable>)}
     </ScrollView> : <View style={styles.notice}>

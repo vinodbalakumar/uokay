@@ -1,6 +1,7 @@
 import Constants from "expo-constants";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { ActivityIndicator, AppState, Pressable, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, AppState, StyleSheet, View } from "react-native";
+import { LocalizedPressable as Pressable, LocalizedText as Text } from "./localization";
 import type { AuthSession, CallMode } from "@uokay/contracts";
 import { ApiRequestError, getLiveRoomMediaToken } from "./services/api";
 import { createLiveMediaCleanup } from "./live-media-cleanup";

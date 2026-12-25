@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Alert, AppState, FlatList, Image, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Alert, AppState, FlatList, Image, ScrollView, StyleSheet, View } from "react-native";
+import { LocalizedPressable as Pressable, LocalizedText as Text } from "./localization";
 import { Ionicons } from "@expo/vector-icons";
 import { fetch } from "expo/fetch";
 import type { AuthSession, CallMode, FeedCard, FeedPage, UserProfile } from "@uokay/contracts";
@@ -132,7 +133,7 @@ function Timeline({ session, profiles, onCall, onBlocked, onUnavailable }: Momen
     return <View key={item.id} style={[s.card, story && s.story]} testID={"moment-" + item.kind}>
       <View style={s.row}>
         <Ionicons name={item.locked ? "lock-closed" : story ? "sparkles" : "heart"} color={c.primaryButton} size={16} />
-        <Text numberOfLines={1} style={s.name}>{self ? "You" : profile?.nickname || "Creator"}</Text>
+        <Text translateContent={self || !profile?.nickname} numberOfLines={1} style={s.name}>{self ? "You" : profile?.nickname || "Creator"}</Text>
         {!self && <Pressable accessibilityRole="button" accessibilityLabel="Report or block" testID="moment-options"
           disabled={busy} hitSlop={8} onPress={() => Alert.alert("Safety", undefined, [
             { text: "Report Moment", onPress: () => confirm("report", item) },

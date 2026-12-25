@@ -101,7 +101,7 @@ const ProfileCard = memo(function ProfileCard({
     <View style={styles.cardBody}>
       <View style={styles.nameLine}>
         <Pressable accessibilityRole="button" accessibilityLabel={`Open ${profile.nickname}'s profile`} onPress={onOpen} style={styles.namePress}>
-          <Text numberOfLines={1} style={styles.name}>{profile.nickname}</Text>
+          <Text translateContent={false} numberOfLines={1} style={styles.name}>{profile.nickname}</Text>
         </Pressable>
         <View accessibilityRole="text" accessibilityLabel={statusText} style={styles.onlineStatus}><View style={[styles.onlineDot, { backgroundColor: statusColor }]} /><Text numberOfLines={1} style={[styles.onlineText, { color: statusColor }]}>{statusText}</Text></View>
         <Pressable accessibilityRole="button" accessibilityLabel={onFavourite ? `${favourite ? "Remove" : "Add"} ${profile.nickname} ${favourite ? "from" : "to"} favourites` : "Favourites unavailable"} accessibilityState={{ disabled: !onFavourite }} disabled={!onFavourite} onPress={onFavourite} style={styles.favouriteButton}>

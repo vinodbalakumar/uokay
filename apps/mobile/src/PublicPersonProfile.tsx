@@ -65,10 +65,10 @@ export function PublicPersonProfile(props: Props) {
     {p && status ? <>
       <View testID="public-person-hero" style={styles.hero}>
         <View style={styles.portrait}><ProfileAvatar imageUri={p.avatarUrl} fallbackImageUri={p.defaultAvatar?.assetKey} displayName={p.nickname} gender={p.gender} size={portraitSize}/></View>
-        <Text accessibilityRole="header" style={styles.name}>{p.nickname}</Text>
+        <Text translateContent={false} accessibilityRole="header" style={styles.name}>{p.nickname}</Text>
         {(p.celebrityApproved === true || p.featuredCelebrity === true) && props.fresh && !props.blocked ? <View accessibilityLabel="Celebrity" style={styles.celebrityBadge}><Ionicons name="star" color={colors.secondaryPressed} size={13}/><Text style={styles.celebrityLabel}>Celebrity</Text></View> : null}
         <View style={styles.status} accessibilityLabel={status.label}><View style={[styles.dot,{backgroundColor:statusColor}]}/><Text style={styles.statusText}>{status.label}</Text></View>
-        {location ? <View style={styles.location}><Ionicons name="location-outline" color={colors.textMuted} size={15}/><Text style={styles.detail}>{location}</Text></View> : null}
+        {location ? <View style={styles.location}><Ionicons name="location-outline" color={colors.textMuted} size={15}/><Text translateContent={false} style={styles.detail}>{location}</Text></View> : null}
         <View style={styles.callRow}>{(["AUDIO","VIDEO"] as const).map(mode => {
           const active = publicProfileCallEnabled(p, mode, props.callerModes, props.busy, props.fresh, props.blocked);
           const audio = mode === "AUDIO";
@@ -83,12 +83,12 @@ export function PublicPersonProfile(props: Props) {
           <Ionicons name={props.favourite?"heart":"heart-outline"} color={colors.primaryButton} size={20}/><Text style={styles.favouriteText}>{props.favourite?"Favourited":"Favourite"}</Text>
         </Pressable>
       </View>
-      {p.bio?.trim() ? <View style={styles.section}><Text accessibilityRole="header" style={styles.sectionTitle}>About</Text><Text style={styles.bio}>{p.bio.trim()}</Text></View> : null}
+      {p.bio?.trim() ? <View style={styles.section}><Text accessibilityRole="header" style={styles.sectionTitle}>About</Text><Text translateContent={false} style={styles.bio}>{p.bio.trim()}</Text></View> : null}
       {p.languages.length || p.interests.length ? <View style={styles.section}>
-        {p.languages.length ? <><Text accessibilityRole="header" style={styles.sectionTitle}>Languages</Text><View style={styles.chips}>{p.languages.map((item,index)=><View key={`language-${index}`} style={[styles.chip,styles.language]}><Text style={styles.chipText}>{item}</Text></View>)}</View></> : null}
-        {p.interests.length ? <><Text accessibilityRole="header" style={styles.sectionTitle}>Interests</Text><View style={styles.chips}>{p.interests.map((item,index)=><View key={`interest-${index}`} style={[styles.chip,styles.interest]}><Text style={styles.chipText}>{item}</Text></View>)}</View></> : null}
+        {p.languages.length ? <><Text accessibilityRole="header" style={styles.sectionTitle}>Languages</Text><View style={styles.chips}>{p.languages.map((item,index)=><View key={`language-${index}`} style={[styles.chip,styles.language]}><Text translateContent={false} style={styles.chipText}>{item}</Text></View>)}</View></> : null}
+        {p.interests.length ? <><Text accessibilityRole="header" style={styles.sectionTitle}>Interests</Text><View style={styles.chips}>{p.interests.map((item,index)=><View key={`interest-${index}`} style={[styles.chip,styles.interest]}><Text translateContent={false} style={styles.chipText}>{item}</Text></View>)}</View></> : null}
       </View> : null}
-      <View style={styles.section}>{rowAction(follow?.id!==p.id?"Follow":follow.following?"Following · Unfollow":"Follow",follow?.id===p.id&&follow.following?"person-remove-outline":"person-add-outline",()=>void toggleFollow(),working||props.busy||props.blocked||follow?.id!==p.id,false,follow?.id===p.id&&follow.following)}{followError?<Text accessibilityRole="alert" style={styles.dangerText}>{followError}</Text>:null}{props.alreadyFriend?<Text style={styles.detail}>Open Friends for your existing private conversations.</Text>:null}</View>
+      <View style={styles.section}>{rowAction(follow?.id!==p.id?"Follow":follow.following?"Following Â· Unfollow":"Follow",follow?.id===p.id&&follow.following?"person-remove-outline":"person-add-outline",()=>void toggleFollow(),working||props.busy||props.blocked||follow?.id!==p.id,false,follow?.id===p.id&&follow.following)}{followError?<Text accessibilityRole="alert" style={styles.dangerText}>{followError}</Text>:null}{props.alreadyFriend?<Text style={styles.detail}>Open Friends for your existing private conversations.</Text>:null}</View>
       {props.notice ? <Text accessibilityLiveRegion="polite" accessibilityRole={props.noticeError?"alert":undefined} style={[styles.notice,props.noticeError&&styles.dangerText]}>{props.notice}</Text> : null}
       <View style={styles.section}><Text accessibilityRole="header" style={styles.sectionTitle}>Safety</Text>{rowAction("Report this person","flag-outline",props.onReport)}{rowAction("Block this person","ban-outline",props.onBlock,props.blocked,true)}</View>
     </> : <View style={styles.section}><Text accessibilityRole="header" style={styles.sectionTitle}>Profile unavailable</Text><Text style={styles.detail}>This profile is no longer available.</Text></View>}

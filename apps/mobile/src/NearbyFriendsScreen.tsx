@@ -112,7 +112,7 @@ export function NearbyFriendsScreen(props: Props) {
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.avatarRail} accessibilityLabel="Nearby friends">
           {matches.map(({ profile, matchScope }) => <Pressable key={profile.id} testID={`nearby-avatar-${profile.id}`} accessibilityRole="button" accessibilityLabel={`Open ${profile.nickname}'s profile, ${scopeText(matchScope)}, ${connectProfileStatus(profile)}`} onPress={() => props.onProfile(profile)} style={styles.avatarItem}>
             <View style={styles.avatarRing}><ProfileAvatar imageUri={profile.avatarUrl} fallbackImageUri={profile.defaultAvatar?.assetKey} displayName={profile.nickname} gender={profile.gender} size={54} online={profile.online && profile.presence === "AVAILABLE"} /></View>
-            <Text numberOfLines={1} style={styles.avatarName}>{profile.nickname}</Text>
+            <Text translateContent={false} numberOfLines={1} style={styles.avatarName}>{profile.nickname}</Text>
             <Text numberOfLines={1} style={styles.avatarStatus}>{profile.online && profile.presence === "AVAILABLE" ? "Available" : connectProfileStatus(profile)}</Text>
           </Pressable>)}
         </ScrollView>
@@ -167,7 +167,7 @@ function NearbyCard({ profile, callerModes, scope, onProfile, onCall }: { profil
     <Pressable accessibilityRole="button" accessibilityLabel={`Open ${profile.nickname}'s profile`} onPress={onProfile} style={styles.profileButton}>
       <ProfileAvatar imageUri={profile.avatarUrl} fallbackImageUri={profile.defaultAvatar?.assetKey} displayName={profile.nickname} gender={profile.gender} size={52} online={profile.online && profile.presence === "AVAILABLE"} />
       <View style={styles.profileCopy}>
-        <Text numberOfLines={1} style={styles.profileName}>{profile.nickname}</Text>
+        <Text translateContent={false} numberOfLines={1} style={styles.profileName}>{profile.nickname}</Text>
         <Text numberOfLines={1} style={styles.profileStatus}>{status}</Text>
         <View style={styles.scopePill}><Ionicons name="location-outline" size={12} color={colors.primaryButton} /><Text numberOfLines={1} style={styles.scopeText}>{scope}</Text></View>
       </View>

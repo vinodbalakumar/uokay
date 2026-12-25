@@ -16,9 +16,9 @@ function translateNode(node: React.ReactNode, language: UiLanguage): React.React
   return node;
 }
 
-export function LocalizedText({ children, accessibilityLabel, ...props }: TextProps) {
+export function LocalizedText({ children, accessibilityLabel, accessibilityHint, translateContent = true, ...props }: TextProps & { translateContent?: boolean }) {
   const language = useContext(LanguageContext);
-  return <NativeText accessibilityLabel={accessibilityLabel ? translateMessage(accessibilityLabel, language) : undefined} {...props}>{translateNode(children, language)}</NativeText>;
+  return <NativeText accessibilityLabel={accessibilityLabel ? (translateContent ? translateMessage(accessibilityLabel, language) : accessibilityLabel) : undefined} accessibilityHint={accessibilityHint ? (translateContent ? translateMessage(accessibilityHint, language) : accessibilityHint) : undefined} {...props}>{translateContent ? translateNode(children, language) : children}</NativeText>;
 }
 
 export function LocalizedTextInput({ placeholder, accessibilityLabel, accessibilityHint, ...props }: TextInputProps) {

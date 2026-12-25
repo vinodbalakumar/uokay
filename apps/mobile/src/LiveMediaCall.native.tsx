@@ -1,6 +1,7 @@
 import Constants from "expo-constants";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, AppState, Modal, Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, AppState, Modal, Platform, StyleSheet, View } from "react-native";
+import { LocalizedPressable as Pressable, LocalizedText as Text } from "./localization";
 import type { AuthSession, CallMode } from "@uokay/contracts";
 import { getCallMediaToken } from "./services/api";
 import { callMediaStatusLabel } from "./call-media-status";

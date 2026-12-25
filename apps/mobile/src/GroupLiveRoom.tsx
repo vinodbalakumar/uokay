@@ -51,8 +51,8 @@ function LiveRoomCard({ room, onOpen }: { room: LiveRoomSummary; onOpen: () => v
     <View style={styles.roomTop}>
       <ProfileAvatar imageUri={room.host.avatarUrl} fallbackImageUri={room.host.defaultAvatar?.assetKey} displayName={room.host.nickname} gender={room.host.gender} size={58} />
       <View style={styles.roomText}>
-        <Text numberOfLines={2} style={styles.roomTitle}>{room.title}</Text><Text numberOfLines={1} style={styles.host}>Hosted by {room.host.nickname}</Text>
-        <View style={styles.badges}><View style={styles.tag}><Ionicons name="globe-outline" size={13} color={colors.textSecondary} /><Text style={styles.tagText}>{room.language}</Text></View><View style={[styles.tag, styles.liveTag]}><View style={styles.dot} /><Text style={styles.liveText}>LIVE</Text></View></View>
+        <Text translateContent={false} numberOfLines={2} style={styles.roomTitle}>{room.title}</Text><Text numberOfLines={1} style={styles.host}>Hosted by <Text translateContent={false}>{room.host.nickname}</Text></Text>
+        <View style={styles.badges}><View style={styles.tag}><Ionicons name="globe-outline" size={13} color={colors.textSecondary} /><Text translateContent={false} style={styles.tagText}>{room.language}</Text></View><View style={[styles.tag, styles.liveTag]}><View style={styles.dot} /><Text style={styles.liveText}>LIVE</Text></View></View>
       </View>
     </View>
     <View style={styles.actions}><View style={styles.roomMeta}>{speakers.length ? <View style={styles.speakers}>{speakers.map(person => <ProfileAvatar key={person.id} imageUri={person.avatarUrl} fallbackImageUri={person.defaultAvatar?.assetKey} displayName={person.nickname} gender={person.gender} size={26} />)}</View> : null}<Text style={styles.subtitle}>Free audio · no gifts</Text></View><Pressable accessibilityRole="button" accessibilityLabel={`Join Room: ${room.title}, hosted by ${room.host.nickname}`} onPress={onOpen} style={styles.join}><Ionicons name="headset-outline" size={18} color={colors.white} /><Text style={styles.joinText}>Join Room</Text></Pressable></View>
