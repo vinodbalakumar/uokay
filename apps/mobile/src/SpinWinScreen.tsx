@@ -11,10 +11,10 @@ import { getSpinLayoutMetrics } from "./spin-layout";
 import { colors, sizes } from "./theme";
 import * as SecureStore from "expo-secure-store";
 import { executeQaSpinClaim, readQaSpinClaim } from "./qa-spin-claim";
-import { claimQaTestSpin, getQaSpinStatus, getQaSpinVideoSource, type QaSpinVideoSource } from "./services/api";
+import { claimQaTestSpin, getQaSpinStatus, getQaSpinVideoSource, checkQaSpinVideoAvailability, type QaSpinVideoSource } from "./services/api";
 import { cancelQaVideo, completeQaVideo, qaAdsBuild, startQaVideoAttempt } from "./spin-qa-ad";
 import { QaSpinVideoPlayer } from "./QaSpinVideoPlayer";
-import { configuredQaWheelTarget, nextQaVideoPhase, nextSpinAction, qaSpinReadyCounts, type QaVideoEvent, type QaVideoPhase } from "./spin-qa-state";
+import { configuredQaWheelTarget, qaVideoAvailability, nextQaVideoPhase, nextSpinAction, qaSpinReadyCounts, type QaVideoEvent, type QaVideoPhase, type QaVideoMediaState } from "./spin-qa-state";
 
 export type SpinStage = "intro" | "wheel" | "result";
 type Props = {
@@ -42,6 +42,8 @@ export function SpinWinScreen({ status, receipt, stage, loading, submitting, err
   const [videoError, setVideoError] = useState("");
   const [qaStatus, setQaStatus] = useState<QaSpinStatus | null>(null);
   const [qaError, setQaError] = useState(false);
+  const [qaMedia, setQaMedia] = useState<QaVideoMediaState>("checking");
+  const qaMediaRef = useRef<QaVideoMediaState>("checking");
   const [qaClaimBusy, setQaClaimBusy] = useState(false);
   const [qaClaimError, setQaClaimError] = useState("");
   const [qaPending, setQaPending] = useState<boolean | null>(null);
@@ -70,28 +72,46 @@ export function SpinWinScreen({ status, receipt, stage, loading, submitting, err
     ++qaRead.current; // invalidate status requests issued before this write
     setQaStatus(next); setQaError(false);
   }
-  async function refreshQa(target: AuthSession) {
+  function updateMedia(state: QaVideoMediaState) {
+    qaMediaRef.current = state;
+    setQaMedia(state);
+  }
+  async function refreshQa(target: AuthSession, checkMedia = false) {
     const read = ++qaRead.current;
     try {
       const next = await getQaSpinStatus(target);
-      if (current(target) && qaRead.current === read) { setQaStatus(next); setQaError(false); }
+      if (!current(target) || qaRead.current !== read) return;
+      setQaStatus(next); setQaError(false);
+      // Status proves account entitlement and quota; the read-only metadata
+      // proves that the exact owner-approved clip is actually available.
+      if (next.testOnly === true && next.sampleViewsRemaining > 0 && (checkMedia || qaMediaRef.current !== "ready")) {
+        updateMedia("checking");
+        try {
+          await checkQaSpinVideoAvailability(target);
+          if (current(target) && qaRead.current === read) updateMedia("ready");
+        } catch {
+          if (current(target) && qaRead.current === read) updateMedia("unavailable");
+        }
+      }
     } catch {
-      if (current(target) && qaRead.current === read) { setQaStatus(null); setQaError(true); }
+      if (current(target) && qaRead.current === read) { setQaStatus(null); setQaError(true); updateMedia("unavailable"); }
     }
   }
   useEffect(() => {
-    setQaStatus(null); setQaError(false); setQaPending(null); setQaClaimError(""); setQaResult(undefined); setQaAnimated(false);
+    setQaStatus(null); setQaError(false); updateMedia("checking"); setQaPending(null); setQaClaimError(""); setQaResult(undefined); setQaAnimated(false);
     setVideoSource(null); setVideoAttempt(null); setVideoError(""); setNativeMessage("");
     phaseRef.current = "idle"; setVideoPhase("idle");
     if (session && qaAdsBuild) {
-      void refreshQa(session);
+      void refreshQa(session, true);
       void readQaSpinClaim(SecureStore, session.user.id).then(key => {
         if (current(session)) setQaPending(Boolean(key));
       }).catch(() => { if (current(session)) setQaClaimError("Could not check an earlier spin. Retry."); });
     }
-    const refreshTimer = session && qaAdsBuild ? setInterval(() => { if (phaseRef.current === "idle") void refreshQa(session); }, 60_000) : undefined;
+    const refreshTimer = session && qaAdsBuild ? setInterval(() => { if (phaseRef.current === "idle" && AppState.currentState === "active") void refreshQa(session); }, 60_000) : undefined;
+    const foregroundSubscription = session && qaAdsBuild ? AppState.addEventListener("change", state => { if (state === "active" && phaseRef.current === "idle") void refreshQa(session); }) : undefined;
     return () => {
       if (refreshTimer !== undefined) clearInterval(refreshTimer);
+      foregroundSubscription?.remove();
       ++qaRead.current;
       preparing.current?.abort(); preparing.current = null;
       const previous = attemptRef.current;
@@ -104,7 +124,7 @@ export function SpinWinScreen({ status, receipt, stage, loading, submitting, err
     };
   }, [session?.user.id]);
   async function watchVideo() {
-    if (!session || !qaAdsBuild || !qaStatus || qaStatus.sampleViewsRemaining <= 0 || qaClaimLock.current ||
+    if (!session || !qaAdsBuild || qaVideoAvailability(qaStatus, qaError, qaMediaRef.current) !== "ready" || qaClaimLock.current ||
         AppState.currentState !== "active" || !move("start")) return;
     const target = session;
     const controller = new AbortController();
@@ -137,7 +157,7 @@ export function SpinWinScreen({ status, receipt, stage, loading, submitting, err
       if (current(target)) {
         move("startFailed");
         setNativeMessage(cause instanceof Error ? cause.message : "Video unavailable. Try again.");
-        void refreshQa(target);
+        void refreshQa(target, true);
       }
     } finally {
       clearTimeout(timeout);
@@ -188,10 +208,19 @@ export function SpinWinScreen({ status, receipt, stage, loading, submitting, err
   const adRemaining = usePrivateQa ? qaRemaining : status?.rewardedAd?.viewsRemaining ?? null;
   const adLimit = usePrivateQa ? 10 : status?.rewardedAd?.dailyLimit ?? 10;
   const readySpins = counts.totalReady;
-  const onWatchAd = usePrivateQa ? (qaRemaining !== null ? () => void watchVideo() : undefined) : externalWatchAd;
+  const privateVideoAvailability = qaVideoAvailability(qaStatus, qaError, qaMedia);
+  const onWatchAd = usePrivateQa ? (privateVideoAvailability === "ready" ? () => void watchVideo() : undefined) : externalWatchAd;
   const adPlaying = externalPlaying || videoPhase === "starting";
   const adMessage = nativeMessage || externalMessage;
   const adsEnabled = Boolean(onWatchAd && (usePrivateQa || status?.rewardedAd?.available));
+  const videoDetail = usePrivateQa
+    ? privateVideoAvailability === "checking" ? "Checking video availability…"
+      : privateVideoAvailability === "limit" ? "Video view limit reached. Try again when views reset."
+      : privateVideoAvailability === "unavailable" ? "Could not confirm video availability. Refresh to retry."
+      : `${adRemaining} of ${adLimit} video views remaining (24 hours)`
+    : adsEnabled && adRemaining !== null ? `${adRemaining} of ${adLimit} video views remaining (24 hours)`
+      : "Video playback is unavailable right now.";
+  const videoButtonLabel = adsEnabled ? "Watch Video" : usePrivateQa && privateVideoAvailability === "checking" ? "Checking…" : usePrivateQa && privateVideoAvailability === "limit" ? "Limit reached" : "Unavailable";
   const nextAction = nextSpinAction({pendingRegular, pendingQa: usePrivateQa && qaPending === true,
     qaKnown: usePrivateQa && qaStatus?.testOnly === true && qaPending !== null,
     dailyEligible: Boolean(status?.eligible), regularVideoSpins: adSpins, qaSpins: counts.qaSpins});
@@ -279,13 +308,13 @@ export function SpinWinScreen({ status, receipt, stage, loading, submitting, err
       <SpinSponsoredBannerCard banner={sponsoredBanners.find(banner => banner.placement === "ABOVE_VIDEO")} />
       <View style={styles.adCard}>
         <View style={styles.adIcon}><Ionicons name="play-circle" size={30} color={colors.spinWinScreen.playBlue} /></View>
-        <View style={styles.adCopy}><Text style={styles.cardTitle}>Watch Video</Text><Text style={styles.cardDetail}>{adsEnabled && adRemaining !== null ? `${adRemaining} of ${adLimit} video views remaining (24 hours)` : usePrivateQa && !qaError ? "Checking video availability." : "Video spins are unavailable right now."}</Text>{usePrivateQa && qaCompleted !== null ? <><Text style={styles.adProgressText}>Videos watched: {qaCompleted}/10</Text><View accessible accessibilityRole="progressbar" accessibilityLabel="Completed video views" accessibilityValue={{ min: 0, max: 10, now: qaCompleted }} style={styles.adProgressTrack}><View style={[styles.adProgressFill, { width: (qaCompleted * 10 + "%") as `${number}%` }]} /></View></> : null}</View>
+        <View style={styles.adCopy}><Text style={styles.cardTitle}>Watch Video</Text><Text style={styles.cardDetail}>{videoDetail}</Text>{usePrivateQa && qaCompleted !== null ? <><Text style={styles.adProgressText}>Videos watched: {qaCompleted}/10</Text><View accessible accessibilityRole="progressbar" accessibilityLabel="Completed video views" accessibilityValue={{ min: 0, max: 10, now: qaCompleted }} style={styles.adProgressTrack}><View style={[styles.adProgressFill, { width: (qaCompleted * 10 + "%") as `${number}%` }]} /></View></> : null}</View>
         <Pressable accessibilityRole="button" accessibilityState={{ disabled: !adsEnabled || busy || (adRemaining === null || adRemaining <= 0) }} disabled={!adsEnabled || busy || (adRemaining === null || adRemaining <= 0)} onPress={onWatchAd} style={[styles.adButton, (!adsEnabled || busy || (adRemaining === null || adRemaining <= 0)) && styles.disabledAction]}>
-          {adPlaying ? <ActivityIndicator color={colors.white} /> : <Text style={styles.adButtonText}>{adsEnabled ? "Watch Video" : "Unavailable"}</Text>}
+          {adPlaying ? <ActivityIndicator color={colors.white} /> : <Text style={styles.adButtonText}>{videoButtonLabel}</Text>}
         </Pressable>
       </View>
       <SpinSponsoredBannerCard banner={sponsoredBanners.find(banner => banner.placement === "BELOW_VIDEO")} />
-      {usePrivateQa && (qaError || qaRemaining === 0) && session ? <Pressable accessibilityRole="button" disabled={busy} onPress={() => void refreshQa(session)} style={styles.rulesCard}><Text style={styles.cardTitle}>Refresh video count</Text></Pressable> : null}
+      {usePrivateQa && (privateVideoAvailability === "unavailable" || privateVideoAvailability === "limit") && session ? <Pressable testID="spin-video-retry" accessibilityRole="button" disabled={busy} onPress={() => void refreshQa(session, true)} style={styles.rulesCard}><Text style={styles.cardTitle}>Refresh video availability</Text></Pressable> : null}
       {adMessage ? <Text accessibilityLiveRegion="polite" style={styles.hint}>{adMessage}</Text> : null}
       {onAddCoins ? <Pressable accessibilityRole="button" disabled={busy} onPress={onAddCoins} style={styles.rulesCard}><Ionicons name="add-circle-outline" color={colors.primaryButton} size={23}/><View style={styles.adCopy}><Text style={styles.cardTitle}>Add UCoins</Text><Text style={styles.cardDetail}>Recharge is currently unavailable.</Text></View><Ionicons name="chevron-forward" color={colors.primaryButton} size={20}/></Pressable> : null}
       <Pressable accessibilityRole="button" onPress={onRules} style={styles.rulesCard}><Ionicons name="information-circle-outline" color={colors.primaryButton} size={23}/><View style={styles.adCopy}><Text style={styles.cardTitle}>Prizes &amp; Rules</Text><Text style={styles.cardDetail}>See reward chances, free spin timing and ad eligibility.</Text></View><Ionicons name="chevron-forward" color={colors.primaryButton} size={20}/></Pressable>

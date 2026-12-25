@@ -615,6 +615,23 @@ export function getQaSpinSponsoredBanners(session: AuthSession) {
 export function getQaSpinStatus(session: AuthSession) {
   return request<QaSpinStatus>(API_ROUTES.spinQa, { headers: { "Cache-Control": "no-store" } }, qaOwnerToken(session));
 }
+function approvedQaVideoMetadata(metadata: QaSpinVideoMetadata | null | undefined): QaSpinVideoMetadata {
+  if (metadata?.sha256 !== QA_SPIN_VIDEO_SHA256 || metadata.bytes !== QA_SPIN_VIDEO_BYTES || metadata.contentType !== QA_SPIN_VIDEO_CONTENT_TYPE) {
+    throw new ApiRequestError({ statusCode: 502, code: "QA_VIDEO_MISMATCH", message: "The private video did not match the approved file." });
+  }
+  return metadata;
+}
+
+/** Read-only preflight: no playback grant, view receipt, or reward is created. */
+export async function checkQaSpinVideoAvailability(session: AuthSession): Promise<void> {
+  const generation = sessionGeneration.capture();
+  let origin: string | undefined;
+  const metadata = await request<QaSpinVideoMetadata>(API_ROUTES.spinQaVideoMetadata, { headers: { "Cache-Control": "no-store" } }, qaOwnerToken(session, generation), selected => { origin = selected; });
+  qaOwnerToken(session, generation);
+  approvedQaVideoMetadata(metadata);
+  if (Platform.OS === "ios" && !origin?.startsWith("https://")) throw new ApiRequestError({ statusCode: 0, code: "QA_VIDEO_SECURE_ORIGIN_REQUIRED", message: "Private video requires a secure connection." });
+}
+
 export type QaSpinVideoSource = { uri: string; headers: Record<string, string> };
 export type QaSpinVideoPlayback = { source: QaSpinVideoSource; release: () => void };
 
@@ -640,10 +657,7 @@ export async function getQaSpinVideoSource(session: AuthSession, attemptId: stri
   currentToken();
   if (!metaResponse.ok) throw new ApiRequestError({ statusCode: metaResponse.status, code: "QA_VIDEO_UNAVAILABLE", message: "The private video is unavailable. Try again." });
   const payload = await metaResponse.json().catch(() => null) as { data?: QaSpinVideoMetadata } | null;
-  const metadata = payload?.data;
-  if (metadata?.sha256 !== QA_SPIN_VIDEO_SHA256 || metadata.bytes !== QA_SPIN_VIDEO_BYTES || metadata.contentType !== QA_SPIN_VIDEO_CONTENT_TYPE) {
-    throw new ApiRequestError({ statusCode: 502, code: "QA_VIDEO_MISMATCH", message: "The private video did not match the approved file." });
-  }
+  const metadata = approvedQaVideoMetadata(payload?.data);
   if (!origin) throw new ApiRequestError({ statusCode: 0, code: "API_NOT_CONFIGURED", message: "The UOkay API address is not configured for this build." });
   const attemptQuery = `?attemptId=${encodeURIComponent(attemptId)}`;
   if (Platform.OS !== "ios") {

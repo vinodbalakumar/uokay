@@ -69,7 +69,7 @@ test("first tap submits source, video controls require playback capability, paid
   assert.match(screen, /onPress=\{spinNext\}/);
   assert.match(screen, /else if \(nextAction\) onSpin\(nextAction\)/);
   assert.match(screen, /onWatchAd && \(usePrivateQa \|\| status\?\.rewardedAd\?\.available\)/);
-  assert.match(screen, /Video spins are unavailable/);
+  assert.match(screen, /Video playback is unavailable right now/);
   assert.doesNotMatch(screen, /Spin packages|Buy Spins/);
   assert.match(screen, /adRemaining/);
   assert.match(app, /setSpinReceipt\(null\); setSpinStage\("wheel"\);/);

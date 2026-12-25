@@ -26,6 +26,17 @@ export function qaSpinReadyCounts(server: QaSpinStatus | null, dailyEligible: bo
   return { qaRemaining, qaCompleted: qaRemaining === null ? null : 10 - qaRemaining, qaSpins, regularSpins, totalReady: regularSpins + qaSpins };
 }
 
+export type QaVideoMediaState = "checking" | "ready" | "unavailable";
+export type QaVideoAvailability = "checking" | "ready" | "unavailable" | "limit";
+export function qaVideoAvailability(server: QaSpinStatus | null, statusError: boolean, media: QaVideoMediaState): QaVideoAvailability {
+  if (statusError) return "unavailable";
+  if (!server) return "checking";
+  if (server.testOnly !== true || !Number.isInteger(server.sampleViewsRemaining) || server.sampleViewsRemaining < 0 || server.sampleViewsRemaining > 10) return "unavailable";
+  if (server.sampleViewsRemaining === 0) return "limit";
+  if (media === "unavailable") return "unavailable";
+  return media === "ready" ? "ready" : "checking";
+}
+
 export type NextSpinAction = "retry-regular" | "DAILY_FREE" | "REWARDED_AD" | "qa-video" | null;
 /** Recover an ambiguous receipt before creating another claim. Daily free then
  * verified video then explicitly enabled nonredeemable QA video is deterministic. */

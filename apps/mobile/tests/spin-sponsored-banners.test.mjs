@@ -45,7 +45,7 @@ test("exact placements flank Watch Video and remain independent of the reward bu
   const video=spin.indexOf('<View style={styles.adCard}>');
   const watch=spin.indexOf('>Watch Video</Text>',video);
   const bottom=spin.indexOf('banner.placement === "BELOW_VIDEO"');
-  const after=spin.indexOf('Refresh video count',bottom);
+  const after=spin.indexOf('Refresh video availability',bottom);
   assert.ok(top >= 0 && top < video && video < watch && watch < bottom && bottom < after);
   assert.match(spin,/const sponsoredBanners = useSpinSponsoredBanners\(session\)/);
   assert.equal((spin.match(/<SpinSponsoredBannerCard\b/g) ?? []).length,2);

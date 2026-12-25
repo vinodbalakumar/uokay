@@ -4,7 +4,7 @@ import test from "node:test";
 
 const read = path => readFileSync(new URL(path, import.meta.url), "utf8");
 const playback = read("../src/spin-qa-ad.ts");
-import { configuredQaWheelTarget, nextQaVideoPhase, nextSpinAction, qaSpinReadyCounts } from "../src/spin-qa-state.ts";
+import { configuredQaWheelTarget, nextQaVideoPhase, nextSpinAction, qaSpinReadyCounts, qaVideoAvailability } from "../src/spin-qa-state.ts";
 const screen = read("../src/SpinWinScreen.tsx");
 const videoPlayer = read("../src/QaSpinVideoPlayer.tsx");
 const api = read("../src/services/api.ts");
@@ -191,4 +191,30 @@ test("persistent top close cancels early video without a duplicate bottom action
  assert.match(screen,/stickyHeaderIndices=\{\[0\]\}/);
  assert.match(read("../src/SpinTopBar.tsx"),/close \? "close" : "chevron-back"/);
  assert.equal((videoPlayer.match(/accessibilityLabel="Close video"/g)||[]).length,1);
+});
+
+test("Watch Video requires both authoritative remaining views and read-only verified clip readiness", () => {
+  const qa = {testOnly:true, sampleViewsRemaining:7, availableTestSpins:1};
+  assert.equal(qaVideoAvailability(null,false,"checking"),"checking");
+  assert.equal(qaVideoAvailability(null,true,"ready"),"unavailable");
+  assert.equal(qaVideoAvailability(qa,false,"checking"),"checking");
+  assert.equal(qaVideoAvailability(qa,false,"unavailable"),"unavailable");
+  assert.equal(qaVideoAvailability(qa,false,"ready"),"ready");
+  assert.equal(qaVideoAvailability({...qa,sampleViewsRemaining:0},false,"unavailable"),"limit");
+  for (const invalid of [NaN, -1, 1.5, 11, undefined]) assert.equal(qaVideoAvailability({...qa,sampleViewsRemaining:invalid},false,"ready"),"unavailable");
+  assert.equal(qaVideoAvailability({...qa,testOnly:false},false,"ready"),"unavailable");
+  // Existing server-confirmed test spins are not revoked merely because the clip
+  // is temporarily unavailable for starting an additional playback.
+  assert.equal(qaSpinReadyCounts(qa,false,0,true).qaSpins,1);
+  const preflight=api.slice(api.indexOf("export async function checkQaSpinVideoAvailability"),api.indexOf("export type QaSpinVideoSource"));
+  assert.match(preflight,/API_ROUTES.spinQaVideoMetadata/);
+  assert.match(preflight,/qaOwnerToken\(session, generation\)/);
+  assert.match(preflight,/approvedQaVideoMetadata\(metadata\)/);
+  assert.doesNotMatch(preflight,/method: "POST"|spinQaVideoStart|spinQaVideoComplete|claim|download/i);
+  assert.match(screen,/if \(next.testOnly === true && next.sampleViewsRemaining > 0 && \(checkMedia \|\| qaMediaRef.current !== "ready"\)\)/);
+  assert.match(screen,/await checkQaSpinVideoAvailability\(target\)/);
+  assert.match(screen,/qaVideoAvailability\(qaStatus, qaError, qaMediaRef.current\) !== "ready"/);
+  assert.match(screen,/privateVideoAvailability === "ready" \? \(\) => void watchVideo/);
+  assert.match(screen,/testID="spin-video-retry"[^\n]*refreshQa\(session, true\)/);
+  assert.match(screen,/Boolean\(qaAdsBuild && session && !externalWatchAd\)/);
 });
