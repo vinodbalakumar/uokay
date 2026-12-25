@@ -46,7 +46,7 @@ export async function terminateCallsAndCollectMedia(
  */
 export async function closeLiveKitCallRooms(rooms: CallMediaRoom[]): Promise<void> {
   if (!rooms.length || !liveKitCallMediaConfigured()) return;
-  const url = configuration.livekitUrl!.replace(/^wss:/i, "https:").replace(/^ws:/i, "http:");
+  const url = (configuration.livekitControlUrl || configuration.livekitUrl!).replace(/^wss:/i, "https:").replace(/^ws:/i, "http:");
   const service = new RoomServiceClient(url, configuration.livekitApiKey, configuration.livekitApiSecret, { requestTimeout: 3 });
   await Promise.all([...new Map(rooms.filter(isManagedLiveKitRoom).map((row) => [row.id, row])).values()].map(async (room) => {
     const revokeTokenTs = BigInt(Math.floor(Date.now() / 1000) + 1);

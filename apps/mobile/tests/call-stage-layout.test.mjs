@@ -26,7 +26,7 @@ test("call content alone scrolls beneath a safe-area root and all call actions s
   assert.ok(sizes.touchTarget >= 48);
 });
 
-test("pinned controls preserve call-stage actions, busy guards, media status, and recording consent", () => {
+test("pinned controls preserve call-stage actions, busy guards and media status without a recording-off card", () => {
   assert.match(page, /call\?\.status === "ENDED"[\s\S]*?<CallFeedbackScreen/);
   assert.match(page, /incomingRinging \? <>[\s\S]*?testID="call-accept"[^\n]*disabled=\{busy \|\| unavailableLegacyCall\}[^\n]*onPress=\{\(\) => void acceptIncomingCall\(\)\}/);
   assert.match(page, /call.status === "ACTIVE" \? <View testID="call-active-controls"[\s\S]*?<Pressable testID="call-end-conversation"[^\n]*disabled=\{busy\}[^\n]*onPress=\{\(\) => void stopCall\(\)\}/);
@@ -34,8 +34,8 @@ test("pinned controls preserve call-stage actions, busy guards, media status, an
   assert.match(page, /testID="call-cancel"[^\n]*disabled=\{endingCallId === call.id\}[^\n]*onPress=\{\(\) => void stopCall\(\)\}/);
   assert.match(page, /call\.status === "ACTIVE" && call\.provider === "LIVEKIT_LOCAL"[\s\S]*?localMediaStoppedCallId !== call\.id[\s\S]*?<LiveMediaCall/);
   assert.match(page, /Calls are unavailable right now\. Please try again later\./);
-  assert.match(page, /<CallRecordingStatusNotice session=\{session\} callId=\{call\.id\}/);
-  assert.match(page, /label="Report this person"/);
+  assert.doesNotMatch(page, /<CallRecordingStatusNotice|Recording off/i);
+  assert.match(page, /testID="call-report-person"[^\n]*accessibilityLabel="Report this person"[^\n]*onPress=\{\(\) => startReport\(call.participant\)\}/);
 });
 
 test("legacy signaling-only active call is unavailable and cannot display billable media controls",()=>{

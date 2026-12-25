@@ -925,3 +925,5 @@ export interface CallGiftReceipt {
   id:string; callId:string; senderId:string; recipientId:string; giftCode:string;
   senderPoints:number; recipientPoints:number; unit:"DEMO_UCOINS"; redeemable:false; createdAt:string;
 }
+
+export type { CommunityMoment, CommunityMomentKind, CommunityMomentStatus, CommunityOwnMoment, CommunityFeedPage, CommunityMomentSubmission, CommunityMomentLike } from "./community-feed.js";

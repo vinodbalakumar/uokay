@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import test from "node:test";
-import { createSessionGeneration, createSingleFlight, handleRefreshFailure } from "../src/session-generation.ts";
+import { createAccessTokenFamily, createSessionGeneration, createSingleFlight, handleRefreshFailure } from "../src/session-generation.ts";
 import { fetchWithSessionRefresh } from "../src/session-http.ts";
 
 test("short-lived access tokens refresh once over HTTP; transient 503 keeps the session for retry", async () => {
@@ -89,4 +89,17 @@ test("short-lived access tokens refresh once over HTTP; transient 503 keeps the 
   } finally {
     await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
   }
+});
+
+test("rotated access tokens resolve only within the same local sign-in", () => {
+  const family = createAccessTokenFamily();
+  family.remember("old");
+  family.remember("new");
+  assert.equal(family.latest("old"), "new");
+  assert.equal(family.latest("unknown"), "unknown");
+  assert.equal(family.has("unknown"), false);
+  family.clear();
+  family.remember("other-account");
+  assert.equal(family.has("old"), false);
+  assert.equal(family.latest("old"), "old");
 });

@@ -1,12 +1,15 @@
 import Constants from "expo-constants";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, AppState, Modal, Platform, StyleSheet, View } from "react-native";
+import { ActivityIndicator, AppState, PermissionsAndroid, Platform, StyleSheet, View } from "react-native";
 import { LocalizedPressable as Pressable, LocalizedText as Text } from "./localization";
 import type { AuthSession, CallMode } from "@uokay/contracts";
 import { getCallMediaToken } from "./services/api";
 import { callMediaStatusLabel } from "./call-media-status";
 import { createLiveMediaCleanup } from "./live-media-cleanup";
-import { colors, sizes } from "./theme";
+import { colors } from "./theme";
+import { callAudioOutput } from "./call-audio-route";
+import { useVideoFaceRenderGate } from "./use-video-face-render-gate";
+import { startCallBackgroundAudio, stopCallBackgroundAudio, subscribeCallBackgroundAudioStopped } from "./call-background-audio";
 import { rtcQaStatsEnabled, summarizeRtpStats } from "./rtc-qa-stats";
 
 type LiveKitNative = typeof import("@livekit/react-native");
@@ -18,7 +21,8 @@ export type CallFooterMediaControls = {
   cameraEnabled: boolean;
   toggleMicrophone: () => void;
   toggleCamera: () => void;
-  chooseAudioOutput: () => void;
+  speakerEnabled: boolean;
+  toggleSpeaker: () => void;
 };
 type RegisterCallControls = (callId: string, controls: CallFooterMediaControls) => () => void;
 
@@ -65,46 +69,91 @@ export function LiveMediaCall({ session, callId, mode, registerLocalStop, regist
 }
 
 function NativeRoom({ serverUrl, participantToken, callId, mode, sdk, onRetry, registerLocalStop, registerControls }: { serverUrl: string; participantToken: string; callId: string; mode: CallMode; sdk: { native: LiveKitNative; client: LiveKitClient }; onRetry: () => void; registerLocalStop: RegisterLocalStop; registerControls: RegisterCallControls }) {
-  const room = useMemo(() => new sdk.client.Room({ adaptiveStream: { pixelDensity: "screen" } }), [sdk]);
+  // One-to-one mobile calls use a bounded single camera layer. This avoids
+  // decoder churn (180p/360p/8px transitions) and multiple encoders on low-RAM QA
+  // devices. Transport congestion control still adapts bandwidth/framerate.
+  const room = useMemo(() => new sdk.client.Room({
+    adaptiveStream: false,
+    dynacast: false,
+    audioCaptureDefaults: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+    videoCaptureDefaults: { resolution: { width: 640, height: 360, frameRate: 20 } },
+    publishDefaults: {
+      simulcast: false,
+      videoEncoding: { maxBitrate: 450_000, maxFramerate: 20 },
+      degradationPreference: "maintain-resolution",
+    },
+  }), [sdk, callId]);
   const [retrying, setRetrying] = useState(false);
   const [connectionError, setConnectionError] = useState("");
   const [audioReady, setAudioReady] = useState(false);
+  const [backgroundNotice, setBackgroundNotice] = useState("");
+  const backgroundReady = useRef(false);
   const mediaLifecycle = useMemo(() => {
     let audioStart: Promise<unknown> | null = null;
+    let disposed = false;
+    const ensureActive = () => {
+      if (disposed || AppState.currentState === "background") throw new Error("Return to UOkay to start the call.");
+    };
+    const cleanup = createLiveMediaCleanup(room, async () => {
+      // Release the foreground service even if native audio cleanup throws.
+      // Wait for in-flight initialization first so it cannot finish after stop.
+      try {
+        await audioStart?.catch(() => undefined);
+        await sdk.native.AudioSession.stopAudioSession();
+      } finally {
+        backgroundReady.current = false;
+        await stopCallBackgroundAudio(callId);
+      }
+    });
     return {
       startAudio: () => {
         audioStart = Promise.resolve().then(async () => {
+          if (Platform.OS === "android") {
+            const mic = PermissionsAndroid.PERMISSIONS.RECORD_AUDIO;
+            if (!(await PermissionsAndroid.check(mic)) &&
+                await PermissionsAndroid.request(mic) !== PermissionsAndroid.RESULTS.GRANTED) {
+              throw new Error("Microphone permission is required to start the call.");
+            }
+            ensureActive();
+            // Android 13+ requires permission for a visible ongoing-call
+            // notification. No background microphone exemption if denied.
+            if (Number(Platform.Version) >= 33) {
+              const notification = PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS;
+              if (!(await PermissionsAndroid.check(notification))) await PermissionsAndroid.request(notification);
+            }
+          }
+          ensureActive();
+          const ready = await startCallBackgroundAudio(callId);
+          backgroundReady.current = ready.ready;
+          if (!ready.ready && !disposed) setBackgroundNotice(ready.reason === "notifications-disabled"
+            ? "Allow call notifications for audio while the screen is locked. Keep UOkay open for now."
+            : "Background audio is unavailable. Keep UOkay open during this call.",
+          );
+          ensureActive();
           await sdk.native.AudioSession.configureAudio({
-            android: { audioTypeOptions: sdk.native.AndroidAudioTypePresets.communication, preferredOutputList: ["bluetooth", "headset", "speaker", "earpiece"] },
-            ios: { defaultOutput: "speaker" },
+            android: { audioTypeOptions: sdk.native.AndroidAudioTypePresets.communication, preferredOutputList: ["bluetooth", "headset", "earpiece", "speaker"] },
+            ios: { defaultOutput: "earpiece" },
           });
+          ensureActive();
           await sdk.native.AudioSession.setDefaultRemoteAudioTrackVolume(1);
           await sdk.native.AudioSession.startAudioSession();
+          ensureActive();
         });
         return audioStart;
       },
-      cleanup: createLiveMediaCleanup(room, async () => {
-        // If navigation/error happens during native session startup, wait for
-        // startup to settle before stopping it so it cannot finish after cleanup.
-        await audioStart?.catch(() => undefined);
-        await sdk.native.AudioSession.stopAudioSession();
-      }),
+      isDisposed: () => disposed,
+      cleanup: () => {
+        disposed = true;
+        backgroundReady.current = false;
+        // Stop a pending service immediately, and again after initialization
+        // settles. The native call ID guard prevents releasing another call.
+        void stopCallBackgroundAudio(callId).catch(() => undefined);
+        return cleanup();
+      },
     };
-  }, [room, sdk]);
+  }, [room, sdk, callId]);
 
   useEffect(() => registerLocalStop(mediaLifecycle.cleanup), [mediaLifecycle, registerLocalStop]);
-
-  useEffect(() => {
-    let active = true;
-    const start = mediaLifecycle.startAudio();
-    void start
-      .then(() => { if (active) setAudioReady(true); })
-      .catch(reason => { if (active) setConnectionError(reason instanceof Error ? reason.message : "Could not start the audio session."); });
-    return () => {
-      active = false;
-      void mediaLifecycle.cleanup();
-    };
-  }, [sdk, room, mediaLifecycle]);
 
   const failMedia = useCallback((message: string) => {
     setAudioReady(false);
@@ -113,14 +162,32 @@ function NativeRoom({ serverUrl, participantToken, callId, mode, sdk, onRetry, r
   }, [mediaLifecycle]);
 
   useEffect(() => {
+    let active = true;
+    const unsubscribe = subscribeCallBackgroundAudioStopped(callId, () => {
+      if (active) failMedia("The active audio service stopped. Return to UOkay to reconnect.");
+    });
+    const start = mediaLifecycle.startAudio();
+    void start
+      .then(() => { if (active) setAudioReady(true); })
+      .catch(reason => { if (active) failMedia(reason instanceof Error ? reason.message : "Could not start the audio session."); });
+    return () => {
+      active = false;
+      unsubscribe();
+      void mediaLifecycle.cleanup();
+    };
+  }, [callId, mediaLifecycle, failMedia]);
+
+  useEffect(() => {
     const subscription = AppState.addEventListener("change", state => {
-      if (state === "background") {
-        failMedia("Call media paused while UOkay is in the background. Return to the app and retry to reconnect.");
+      // A healthy foreground audio service (or iOS audio session) keeps the
+      // existing room through lock/unlock. Only an unavailable exemption
+      // requires stopping local media instead of secretly recording.
+      if (state === "background" && !backgroundReady.current) {
+        failMedia("Background audio is unavailable. Return to UOkay to reconnect.");
       }
     });
     return () => subscription.remove();
   }, [failMedia]);
-
   if (connectionError) return <View style={s.failure}>
     <Text style={s.error}>{connectionError}</Text>
     <Pressable accessibilityRole="button" disabled={retrying} onPress={() => {
@@ -133,12 +200,12 @@ function NativeRoom({ serverUrl, participantToken, callId, mode, sdk, onRetry, r
   </View>;
 
   const LiveKitRoom = sdk.native.LiveKitRoom;
-  return <LiveKitRoom room={room} serverUrl={serverUrl} token={participantToken} connect={audioReady} audio={false} video={false} connectOptions={{ autoSubscribe: true }} onError={error => failMedia(error.message)}>
-    <NativeRoomControls callId={callId} mode={mode} room={room} sdk={sdk} registerControls={registerControls} diagnostics={rtcQaStatsEnabled(process.env.EXPO_PUBLIC_RTC_QA_STATS, serverUrl)} />
+  return <LiveKitRoom room={room} serverUrl={serverUrl} token={participantToken} connect={audioReady} audio={false} video={false} connectOptions={{ autoSubscribe: true }} onDisconnected={() => { if (audioReady && !mediaLifecycle.isDisposed()) failMedia("Call media disconnected."); }} onError={error => { if (!mediaLifecycle.isDisposed()) failMedia(error.message); }}>
+    <NativeRoomControls callId={callId} mode={mode} room={room} sdk={sdk} registerControls={registerControls} backgroundNotice={backgroundNotice} isMediaStopped={mediaLifecycle.isDisposed} onUnsafeCamera={failMedia} diagnostics={rtcQaStatsEnabled(process.env.EXPO_PUBLIC_RTC_QA_STATS, serverUrl)} />
   </LiveKitRoom>;
 }
 
-function NativeRoomControls({ callId, mode, room, sdk, diagnostics, registerControls }: { callId: string; mode: CallMode; room: InstanceType<LiveKitClient["Room"]>; sdk: { native: LiveKitNative; client: LiveKitClient }; diagnostics: boolean; registerControls: RegisterCallControls }) {
+function NativeRoomControls({ callId, mode, room, sdk, diagnostics, registerControls, backgroundNotice, isMediaStopped, onUnsafeCamera }: { callId: string; mode: CallMode; room: InstanceType<LiveKitClient["Room"]>; sdk: { native: LiveKitNative; client: LiveKitClient }; diagnostics: boolean; registerControls: RegisterCallControls; backgroundNotice: string; isMediaStopped: () => boolean; onUnsafeCamera: (message: string) => void }) {
   const connection = sdk.native.useConnectionState();
   const cameraTracks = sdk.native.useTracks(mode === "VIDEO" ? [sdk.client.Track.Source.Camera] : []);
   const tracks = sdk.native.useTracks(mode === "VIDEO" ? [sdk.client.Track.Source.Camera, sdk.client.Track.Source.Microphone] : [sdk.client.Track.Source.Microphone], { onlySubscribed: true });
@@ -152,13 +219,93 @@ function NativeRoomControls({ callId, mode, room, sdk, diagnostics, registerCont
   const [captureError, setCaptureError] = useState("");
   const [subscriptionError, setSubscriptionError] = useState(false);
   const [controlBusy, setControlBusy] = useState(false);
-  const [audioOutputs, setAudioOutputs] = useState<string[] | null>(null);
+  const [speakerEnabled, setSpeakerEnabled] = useState(false);
   const controlLock = useRef(false);
   const initialPublication = useRef(false);
   const mounted = useRef(true);
-  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  const appForeground = useRef(AppState.currentState === "active");
+  const [cameraForeground, setCameraForeground] = useState(appForeground.current);
+  const cameraWanted = useRef(false);
+  const cameraQueue = useRef<Promise<void>>(Promise.resolve());
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; cameraWanted.current = false; }; }, []);
+
+  // Serialize camera changes so locking during an in-flight camera request
+  // cannot leave a newly started camera running behind the lock screen.
+  const reconcileCamera = useCallback((forcePause = false): Promise<void> => {
+    const pending = cameraQueue.current.catch(() => undefined).then(async () => {
+      const participant = room.localParticipant;
+      const shouldEnable = () => mode === "VIDEO" && mounted.current && !isMediaStopped() &&
+        appForeground.current && AppState.currentState === "active" &&
+        cameraWanted.current && room.state === "connected";
+      const pause = async () => {
+        if (!participant.isCameraEnabled) return;
+        try {
+          // LiveKit's SDK-managed Camera track mute stops the native camera
+          // MediaStreamTrack, and unmute reacquires it.
+          await participant.setCameraEnabled(false);
+          if (participant.isCameraEnabled) throw new Error("Camera did not pause");
+        } catch {
+          if (mounted.current) onUnsafeCamera("Could not safely pause the camera. Please reconnect.");
+          throw new Error("Camera could not pause");
+        }
+      };
+      if (forcePause || !shouldEnable()) {
+        await pause();
+        return;
+      }
+      if (participant.isCameraEnabled) return;
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      if (!devices.some(device => device.kind === "videoinput")) throw new Error("No camera input is available on this device.");
+      if (!shouldEnable()) return;
+      try {
+        await participant.setCameraEnabled(true);
+      } finally {
+        // Recheck after asynchronous permission/capture/publish finishes.
+        if (!shouldEnable()) await pause();
+      }
+      if (shouldEnable() && !participant.isCameraEnabled) throw new Error("Camera did not publish.");
+    });
+    cameraQueue.current = pending.catch(() => undefined);
+    return pending;
+  }, [mode, room, onUnsafeCamera, isMediaStopped]);
+
   useEffect(() => {
-    if (connection !== "connected" || initialPublication.current) return;
+    const subscription = AppState.addEventListener("change", state => {
+      const active = state === "active";
+      const wasActive = appForeground.current;
+      if (!active && wasActive) {
+        // Resume only a camera that was actually on, not one the user muted
+        // or one that had not yet successfully started.
+        cameraWanted.current = cameraWanted.current && room.localParticipant.isCameraEnabled;
+      }
+      appForeground.current = active;
+      setCameraForeground(active);
+      if (mode === "VIDEO" && (active || wasActive)) {
+        void reconcileCamera(!active).catch(() => {
+          if (mounted.current && active) setCaptureError("Camera could not resume. Use the camera button to retry.");
+        });
+      }
+    });
+    return () => subscription.remove();
+  }, [mode, reconcileCamera, room]);
+
+  useEffect(() => {
+    if (mode !== "VIDEO") return;
+    // A fixed visible video layer avoids decoder resize churn; explicitly
+    // suspend remote video (not remote audio) when it is not being displayed.
+    const syncRemoteVideo = () => {
+      for (const participant of room.remoteParticipants.values()) {
+        for (const publication of participant.videoTrackPublications.values()) {
+          if (publication.source === sdk.client.Track.Source.Camera) publication.setEnabled(cameraForeground);
+        }
+      }
+    };
+    syncRemoteVideo();
+    room.on(sdk.client.RoomEvent.TrackPublished, syncRemoteVideo);
+    return () => { room.off(sdk.client.RoomEvent.TrackPublished, syncRemoteVideo); };
+  }, [cameraForeground, mode, room, sdk]);
+  useEffect(() => {
+    if (connection !== "connected" || initialPublication.current || isMediaStopped()) return;
     initialPublication.current = true;
     void (async () => {
       const errors: string[] = [];
@@ -168,22 +315,32 @@ function NativeRoomControls({ callId, mode, room, sdk, diagnostics, registerCont
       } catch { errors.push("Microphone could not start. Check permission or device and retry."); }
       // A microphone failure must not masquerade as a published camera, or prevent
       // the separately authorized camera capture. Never start after disconnection.
-      if (mode === "VIDEO" && mounted.current && room.state === "connected") {
+      if (mode === "VIDEO" && mounted.current && room.state === "connected" &&
+          appForeground.current && AppState.currentState === "active") {
+        cameraWanted.current = true;
         try {
-          const devices = await navigator.mediaDevices.enumerateDevices();
-          if (!devices.some(device => device.kind === "videoinput")) {
-            errors.push("No camera input is available on this device.");
-            if (mounted.current) { setCaptureError(errors.join(" ")); setCaptureReady(true); }
-            return;
-          }
-          if (!mounted.current || room.state !== "connected") return;
-          await room.localParticipant.setCameraEnabled(true);
-          if (!room.localParticipant.isCameraEnabled) errors.push("Camera did not publish. Check the device or retry.");
-        } catch { errors.push("Camera could not start. Check permission or device and retry."); }
+          await reconcileCamera();
+        } catch {
+          cameraWanted.current = false;
+          errors.push("Camera could not start. Check permission or device and retry.");
+        }
       }
+      try {
+        const outputs = await sdk.native.AudioSession.getAudioOutputs();
+        const output = callAudioOutput(Platform.OS, outputs, false) ?? callAudioOutput(Platform.OS, outputs, true);
+        if (output && mounted.current && room.state === "connected") {
+          await sdk.native.AudioSession.selectAudioOutput(output);
+          if (mounted.current) setSpeakerEnabled(output === "speaker" || output === "force_speaker");
+        }
+      } catch { /* Keep the native route when enumeration is unavailable. */ }
       if (mounted.current) { setCaptureError(errors.join(" ")); setCaptureReady(true); }
     })();
-  }, [connection, mode, room]);
+  }, [connection, mode, room, reconcileCamera, sdk, isMediaStopped]);
+  useEffect(() => {
+    if (connection === "connected" && mode === "VIDEO" && cameraForeground && cameraWanted.current) {
+      void reconcileCamera().catch(() => { if (mounted.current) setCaptureError("Camera could not resume. Use the camera button to retry."); });
+    }
+  }, [connection, mode, cameraForeground, reconcileCamera]);
   useEffect(() => {
     const failed = () => setSubscriptionError(true);
     const recovered = () => setSubscriptionError(false);
@@ -223,68 +380,68 @@ function NativeRoomControls({ callId, mode, room, sdk, diagnostics, registerCont
     return () => { alive = false; clearInterval(timer); };
   }, [connection, diagnostics, room]);
   const toggle = useCallback(async (kind: "audio" | "video") => {
-    if (!mounted.current || !captureReady || controlLock.current || room.state !== "connected" || (kind === "video" && mode !== "VIDEO")) return;
+    if (!mounted.current || isMediaStopped() || !captureReady || controlLock.current || room.state !== "connected" || (kind === "video" && mode !== "VIDEO")) return;
     controlLock.current = true;
     setControlBusy(true);
     try {
       if (kind === "audio") await room.localParticipant.setMicrophoneEnabled(!room.localParticipant.isMicrophoneEnabled);
       else {
-        if (!room.localParticipant.isCameraEnabled) {
-          const devices = await navigator.mediaDevices.enumerateDevices();
-          if (!devices.some(device => device.kind === "videoinput") || !mounted.current || room.state !== "connected") throw new Error("Camera unavailable");
-        }
-        await room.localParticipant.setCameraEnabled(!room.localParticipant.isCameraEnabled);
+        if (!appForeground.current || AppState.currentState !== "active") return;
+        cameraWanted.current = !room.localParticipant.isCameraEnabled;
+        try { await reconcileCamera(); }
+        catch (error) { cameraWanted.current = false; throw error; }
       }
       if (mounted.current) setCaptureError("");
     } catch { if (mounted.current) setCaptureError(kind === "audio" ? "Microphone could not change. Check permission or device and retry." : "Camera could not change. Check permission or device and retry."); }
     finally { controlLock.current = false; if (mounted.current) setControlBusy(false); }
-  }, [captureReady, mode, room]);
-  const audioOutputLabels: Record<string, string> = { speaker: "Speaker", earpiece: "Earpiece", bluetooth: "Bluetooth", headset: "Headset", default: "System default", force_speaker: "Speaker" };
-  const chooseAudioOutput = useCallback(async () => {
-    if (!mounted.current || room.state !== "connected") return;
+  }, [captureReady, mode, room, reconcileCamera, isMediaStopped]);
+  const toggleSpeaker = useCallback(async () => {
+    if (!mounted.current || isMediaStopped() || !captureReady || room.state !== "connected" || controlLock.current) return;
+    controlLock.current = true;
+    setControlBusy(true);
     try {
       const outputs = await sdk.native.AudioSession.getAudioOutputs();
-      if (mounted.current && room.state === "connected") setAudioOutputs(outputs.filter(output => ["speaker", "earpiece", "bluetooth", "headset", "default", "force_speaker"].includes(output)));
-    } catch { if (mounted.current) setCaptureError("Audio output choices are unavailable."); }
-  }, [room, sdk]);
-  const selectAudioOutput = async (output: string) => {
-    if (!mounted.current || room.state !== "connected" || controlLock.current || !audioOutputs?.includes(output)) return;
-    controlLock.current = true;
-    setAudioOutputs(null);
-    try { await sdk.native.AudioSession.selectAudioOutput(output); }
-    catch { if (mounted.current) setCaptureError("Could not change the audio output. Try again."); }
-    finally { controlLock.current = false; }
-  };
+      const output = callAudioOutput(Platform.OS, outputs, !speakerEnabled);
+      if (!output || !mounted.current || room.state !== "connected") throw new Error("Audio route unavailable");
+      await sdk.native.AudioSession.selectAudioOutput(output);
+      if (mounted.current) { setSpeakerEnabled(!speakerEnabled); setCaptureError(""); }
+    } catch { if (mounted.current) setCaptureError("Could not change the audio output. Try again."); }
+    finally { controlLock.current = false; if (mounted.current) setControlBusy(false); }
+  }, [captureReady, room, sdk, speakerEnabled, isMediaStopped]);
   const remoteCamera = cameraTracks.filter(sdk.native.isTrackReference).find(track => !track.participant.isLocal && track.publication.isSubscribed && track.publication.track && !track.publication.isMuted);
   const localCamera = cameraTracks.filter(sdk.native.isTrackReference).find(track => track.participant.isLocal && track.publication.track && !track.publication.isMuted);
+  // The room's authenticated remote participant and actually decoded camera
+  // frames are the inputs, not an untrusted "face present" payload from a peer.
+  // Display-only opt-in gate: negotiated media transport is unchanged.
+  const faceGate = useVideoFaceRenderGate({
+    callId,
+    eligible: mode === "VIDEO" && cameraForeground && !isMediaStopped() && connection === "connected" &&
+      room.remoteParticipants.size === 1 && isCameraEnabled && Boolean(localCamera && remoteCamera),
+    local: localCamera?.publication.track?.mediaStreamTrack,
+    remote: remoteCamera?.publication.track?.mediaStreamTrack,
+    remoteParticipantSid: remoteCamera?.participant.sid ?? null,
+  });
   const VideoTrack = sdk.native.VideoTrack;
   const controlsDisabled = !captureReady || controlBusy || connection !== "connected";
   // Only the authoritative local SDK state and actions are lifted into the
   // safe-area footer; the room stays mounted in its existing media surface.
   useEffect(() => registerControls(callId, {
-    disabled: controlsDisabled, microphoneEnabled: isMicrophoneEnabled, cameraEnabled: isCameraEnabled,
-    toggleMicrophone: () => void toggle("audio"), toggleCamera: () => void toggle("video"), chooseAudioOutput: () => void chooseAudioOutput(),
-  }), [callId, controlsDisabled, isCameraEnabled, isMicrophoneEnabled, registerControls, toggle, chooseAudioOutput]);
+    disabled: controlsDisabled, microphoneEnabled: isMicrophoneEnabled, cameraEnabled: isCameraEnabled, speakerEnabled,
+    toggleMicrophone: () => void toggle("audio"), toggleCamera: () => void toggle("video"), toggleSpeaker: () => void toggleSpeaker(),
+  }), [callId, controlsDisabled, isCameraEnabled, isMicrophoneEnabled, registerControls, toggle, toggleSpeaker, speakerEnabled]);
 
   return <View style={[s.container, mode === "VIDEO" && s.videoContainer]}>
     <Text accessibilityRole="text" accessibilityLiveRegion="polite" style={s.voiceLabel}>{mediaStatus}</Text>
+    {backgroundNotice ? <Text accessibilityRole="alert" style={s.caption}>{backgroundNotice}</Text> : null}
     {subscriptionError ? <Text accessibilityRole="alert" style={s.error}>Could not subscribe to a remote media track. Check your connection.</Text> : null}
     {captureError ? <Text accessibilityRole="alert" style={s.error}>{captureError}</Text> : null}
-    {mode === "VIDEO" && captureReady && !isCameraEnabled ? <Text style={s.caption}>Your camera is not publishing.</Text> : null}
-    {mode === "VIDEO" ? <View testID="call-remote-video-surface" style={s.videoSurface}>
-      {remoteCamera ? <VideoTrack key={remoteCamera.publication.trackSid} trackRef={remoteCamera} objectFit="cover" zOrder={0} style={s.remoteVideo} /> : <View style={s.videoWaiting}><Text style={s.videoWaitingText}>Waiting for the other person's camera.</Text></View>}
+    {mode === "VIDEO" && cameraForeground && captureReady && !isCameraEnabled ? <Text style={s.caption}>Your camera is not publishing.</Text> : null}
+    {mode === "VIDEO" && cameraForeground ? <View testID="call-remote-video-surface" style={s.videoSurface}>
+      {remoteCamera && faceGate.open ? <VideoTrack key={remoteCamera.publication.trackSid} trackRef={remoteCamera} objectFit="cover" zOrder={0} style={s.remoteVideo} /> : <View style={s.videoWaiting}><Text style={s.videoWaitingText}>{faceGate.enabled ? "Show both faces to see video. Audio continues." : "Waiting for the other person's camera."}</Text></View>}
       {localCamera ? <VideoTrack key={localCamera.publication.trackSid} trackRef={localCamera} objectFit="cover" zOrder={1} style={s.localPreview} /> : null}
     </View> : null}
-    <Modal visible={audioOutputs !== null} transparent animationType="fade" onRequestClose={() => setAudioOutputs(null)}>
-      <View accessibilityViewIsModal style={s.outputOverlay}><View style={s.outputSheet}>
-        <Text style={s.outputTitle}>Audio output</Text>
-        {(audioOutputs ?? []).map(output => <Pressable key={output} accessibilityRole="button" onPress={() => void selectAudioOutput(output)} style={s.outputOption}><Text style={s.outputText}>{audioOutputLabels[output]}</Text></Pressable>)}
-        {audioOutputs?.length === 0 ? <Text style={s.caption}>No alternate output available.</Text> : null}
-        <Pressable accessibilityRole="button" onPress={() => setAudioOutputs(null)} style={s.outputOption}><Text style={s.outputText}>Cancel</Text></Pressable>
-      </View></View>
-    </Modal>
-    <Text style={s.caption}>Track status does not verify that the other person can hear or see you.</Text>
+
   </View>;
 }
 
-const s = StyleSheet.create({ container: { width: "100%", alignItems: "center", gap: 12 }, videoContainer: { flexGrow: 1 }, videoSurface: { width: "100%", flexGrow: 1, minHeight: 260, alignSelf: "stretch", overflow: "hidden", borderRadius: 20, backgroundColor: colors.textPrimary }, remoteVideo: { flex: 1, width: "100%" }, localPreview: { position: "absolute", top: 12, right: 12, width: "26%", maxWidth: 125, height: "28%", maxHeight: 170, minHeight: 92, borderRadius: 14, overflow: "hidden", borderWidth: 2, borderColor: colors.white }, videoWaiting: { flex: 1, minHeight: 260, alignItems: "center", justifyContent: "center", padding: 28 }, videoWaitingText: { color: colors.white, textAlign: "center", fontSize: 14, fontWeight: "700" }, voiceLabel: { color: colors.textSecondary, fontSize: 14, fontWeight: "700", paddingVertical: 8, textAlign: "center" }, outputOverlay: { flex: 1, justifyContent: "center", alignItems: "center", backgroundColor: colors.scrim, padding: 22 }, outputSheet: { width: "100%", maxWidth: 380, borderRadius: 20, backgroundColor: colors.white, padding: 16, gap: 8 }, outputTitle: { fontSize: 18, color: colors.textPrimary, fontWeight: "800" }, outputOption: { minHeight: sizes.touchTarget, alignItems: "center", justifyContent: "center", borderRadius: 15, backgroundColor: colors.pinkSurface }, outputText: { fontSize: 14, color: colors.textPrimary, fontWeight: "700" }, caption: { color: colors.textMuted, fontSize: 11, textAlign: "center" }, error: { color: colors.error, textAlign: "center" }, failure: { width: "100%", alignItems: "center", gap: 12 }, retry: { borderRadius: 20, backgroundColor: colors.primary, paddingHorizontal: 18, paddingVertical: 11 }, retryText: { color: colors.surface, fontWeight: "700" }, message: { color: colors.textSecondary, fontSize: 13, lineHeight: 19, textAlign: "center", maxWidth: 360 } });
+const s = StyleSheet.create({ container: { width: "100%", alignItems: "center", gap: 12 }, videoContainer: { flexGrow: 1 }, videoSurface: { width: "100%", flexGrow: 1, minHeight: 260, alignSelf: "stretch", overflow: "hidden", borderRadius: 20, backgroundColor: colors.textPrimary }, remoteVideo: { flex: 1, width: "100%" }, localPreview: { position: "absolute", top: 12, right: 12, width: "26%", maxWidth: 125, height: "28%", maxHeight: 170, minHeight: 92, borderRadius: 14, overflow: "hidden", borderWidth: 2, borderColor: colors.white }, videoWaiting: { flex: 1, minHeight: 260, alignItems: "center", justifyContent: "center", padding: 28 }, videoWaitingText: { color: colors.white, textAlign: "center", fontSize: 14, fontWeight: "700" }, voiceLabel: { color: colors.textSecondary, fontSize: 14, fontWeight: "700", paddingVertical: 8, textAlign: "center" }, caption: { color: colors.textMuted, fontSize: 11, textAlign: "center" }, error: { color: colors.error, textAlign: "center" }, failure: { width: "100%", alignItems: "center", gap: 12 }, retry: { borderRadius: 20, backgroundColor: colors.primary, paddingHorizontal: 18, paddingVertical: 11 }, retryText: { color: colors.surface, fontWeight: "700" }, message: { color: colors.textSecondary, fontSize: 13, lineHeight: 19, textAlign: "center", maxWidth: 360 } });

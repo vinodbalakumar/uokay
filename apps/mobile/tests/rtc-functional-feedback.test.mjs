@@ -47,7 +47,7 @@ test("native call uses explicit independent capture, actual SDK state, safe rout
   assert.match(native,/audio=\{false\} video=\{false\}/);
   assert.match(native,/autoSubscribe: true/);
   assert.match(native,/await room\.localParticipant\.setMicrophoneEnabled\(true\)/);
-  assert.match(native,/await room\.localParticipant\.setCameraEnabled\(true\)/);
+  assert.match(native,/await participant\.setCameraEnabled\(true\)/);
   assert.match(native,/useLocalParticipant\(\)/);
   assert.match(native,/!track\.publication\.isMuted/);
   assert.match(native,/TrackSubscriptionFailed/);

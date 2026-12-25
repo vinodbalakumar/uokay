@@ -55,13 +55,16 @@ test("Nearby layout fills the bounded tab and leaves a scrollable body below dis
   assert.doesNotMatch(appFlow, /launchApp:/);
 });
 
-test("UOkay tab offers only the synthetic QA gated Moments endpoint and removes blocked creators", () => {
+test("UOkay tab uses the authenticated gated community feed and preserves synthetic QA fallback", () => {
   const app = readFileSync(new URL("../App.tsx", import.meta.url), "utf8");
   const moments = readFileSync(new URL("../src/MomentsScreen.tsx", import.meta.url), "utf8");
-  assert.match(app, /screen !== "friends" \|\| !session \|\| !momentsQaEnabled/);
-  assert.match(app, /canShowMoments\(session, controller\.signal\)/);
+  assert.match(app, /screen !== "friends" \|\| !session \|\| !appIsForeground/);
+  assert.match(app, /canShowCommunityFeed\(target, controller\.signal\)/);
+  assert.match(app, /momentsQaEnabled && await canShowMoments\(target, controller\.signal\)/);
+  assert.match(app, /<CommunityFeedScreen/);
   assert.match(app, /<MomentsScreen/);
-  assert.match(app, /onUnavailable=\{\(\) => \{ setMomentsAvailable\(false\); setUokaySection\("nearby"\); \}\}/);
+  assert.match(app, /onUnavailable=\{feedUnavailable\}/);
+  assert.match(app, /const feedUnavailable = \(\) => \{ setCommunityFeedAvailable\(false\); setMomentsAvailable\(false\); setUokaySection\("nearby"\); \}/);
   assert.match(app, /setMomentBlockedCreatorIds\(current => new Set\(current\)\.add\(creatorId\)\)/);
   assert.match(app, /profiles=\{momentPermittedProfiles\}/);
   assert.match(moments, /export const momentsQaEnabled = momentsEnabled/);

@@ -69,7 +69,7 @@ import { releaseNotesPath, type ReleaseNote, type ReleaseNotePlatform } from "..
 import { buildRecommendedPageQuery, buildRecommendedQuery, type RecommendedFilters } from "../discovery-filters";
 import { buildRoomFilterQuery } from "../room-filters";
 import { buildNearbyDiscoveryPath, type NearbyDiscoveryResponse } from "../nearby-discovery";
-import { createSessionGeneration, createSingleFlight, handleRefreshFailure } from "../session-generation";
+import { createAccessTokenFamily, createSessionGeneration, createSingleFlight, handleRefreshFailure } from "../session-generation";
 import { fetchWithSessionRefresh } from "../session-http";
 import { afterSessionSwitchProtocol, SessionSwitchCapabilityUnavailableError, SessionSwitchUnsupportedError, type SessionSwitchCapabilities } from "../session-switch-compat";
 import { currentInstallationId } from "../installation-identity-platform";
@@ -93,6 +93,7 @@ const SESSION_INSTALLATION_ID_KEY = "uokay.session-installation-id";
 
 let memorySession: AuthSession | null = null;
 const sessionGeneration = createSessionGeneration();
+const accessTokens = createAccessTokenFamily();
 let sessionStorageQueue: Promise<void> = Promise.resolve();
 const sessionInvalidationListeners = new Set<() => void>();
 
@@ -251,6 +252,7 @@ async function refreshSavedSession(signal?: AbortSignal): Promise<AuthSession | 
       });
       if (!sessionGeneration.isCurrent(generation)) return null;
       memorySession = renewed;
+      accessTokens.remember(renewed.accessToken);
       await persistSession(renewed, generation);
       return sessionGeneration.isCurrent(generation) ? renewed : null;
     } catch (error) {
@@ -262,7 +264,10 @@ async function refreshSavedSession(signal?: AbortSignal): Promise<AuthSession | 
             else await persistSessionReplacedNotice(message, generation);
             notifySessionInvalidated();
           },
-          onUnauthorized: () => clearSession({ preserveReplacementNotice: error.code === "SESSION_REPLACED" }),
+          onUnauthorized: async () => {
+            await clearSession({ preserveReplacementNotice: error.code === "SESSION_REPLACED" });
+            if (error.code !== "SESSION_REPLACED") notifySessionInvalidated();
+          },
         });
       }
       return null;
@@ -271,10 +276,17 @@ async function refreshSavedSession(signal?: AbortSignal): Promise<AuthSession | 
 }
 
 async function request<T>(path: string, init: RequestInit = {}, token?: string, onOrigin?: (origin: string) => void): Promise<T> {
+  const generation = sessionGeneration.capture();
+  const initialToken = accessTokens.latest(token);
   const response = await fetchWithSessionRefresh(
     (requestToken) => fetchResponse(path, init, requestToken, onOrigin),
-    token,
-    refreshSavedSession,
+    initialToken,
+    async () => {
+      if (!sessionGeneration.isCurrent(generation) || !accessTokens.has(initialToken)) return null;
+      // A concurrent request may already have refreshed this token.
+      if (memorySession && memorySession.accessToken !== initialToken) return memorySession;
+      return refreshSavedSession();
+    },
     path !== API_ROUTES.refresh && path !== API_ROUTES.logout,
   );
 
@@ -324,6 +336,8 @@ export async function verifyOtp(payload: OtpVerification): Promise<OtpVerifyResu
   const generation = sessionGeneration.capture();
   if (!sessionGeneration.isCurrent(generation)) throw new ApiRequestError({ statusCode: 401, code: "SESSION_ENDED", message: "Please sign in again." });
   if ("switchRequired" in result) return result;
+  accessTokens.clear();
+  accessTokens.remember(result.accessToken);
   memorySession = result;
   await persistSession(result, generation);
   return result;
@@ -337,6 +351,8 @@ export async function confirmSessionSwitch(confirmationToken: string): Promise<A
   });
   if (!sessionGeneration.isCurrent(generation)) throw new ApiRequestError({ statusCode: 401, code: "SESSION_ENDED", message: "Please sign in again." });
   await clearCallHistoryCacheForOtherAccount(session.user.id);
+  accessTokens.clear();
+  accessTokens.remember(session.accessToken);
   memorySession = session;
   await persistSession(session, generation);
   return session;
@@ -363,6 +379,7 @@ export async function restoreSession(signal?: AbortSignal): Promise<AuthSession 
     SecureStore.getItemAsync(REFRESH_TOKEN_KEY),
   ]);
   if (!accessToken || !refreshToken || !sessionGeneration.isCurrent(generation)) return null;
+  accessTokens.remember(accessToken);
   if (installationDecision === "bind-current-install") await SecureStore.setItemAsync(SESSION_INSTALLATION_ID_KEY, installationId);
 
   try {
@@ -394,6 +411,7 @@ export async function clearSession({ preserveReplacementNotice = false }: { pres
   refreshFlight.clear();
   const current = memorySession;
   memorySession = null;
+  accessTokens.clear();
   if (current) {
     await request<{ revoked: boolean }>(API_ROUTES.logout, {
       method: "POST",
@@ -413,7 +431,7 @@ export async function clearSession({ preserveReplacementNotice = false }: { pres
 
 function accessToken(session: AuthSession | null) {
   if (!session) throw new ApiRequestError({ statusCode: 401, code: "UNAUTHENTICATED", message: "Please sign in again." });
-  return session.accessToken;
+  return accessTokens.latest(session.accessToken) ?? session.accessToken;
 }
 
 export function updateProfile(session: AuthSession, payload: ProfileUpdate) {
@@ -709,8 +727,8 @@ export function getRandomConnectPricing(session: AuthSession) {
   return request<RandomConnectPricing>(API_ROUTES.matchesPricing, {}, accessToken(session));
 }
 
-export function startDirectCall(session: AuthSession, participantId: string, mode: "AUDIO" | "VIDEO") {
-  return request<CallSession>(API_ROUTES.matches, { method: "POST", body: JSON.stringify({ participantId, mode }) }, accessToken(session));
+export function startDirectCall(session: AuthSession, participantId: string, mode: "AUDIO" | "VIDEO", signal?: AbortSignal) {
+  return request<CallSession>(API_ROUTES.matches, { method: "POST", body: JSON.stringify({ participantId, mode }), signal }, accessToken(session));
 }
 
 export function startMatrimonyIntroductionCall(session: AuthSession, interestId: string, mode: "AUDIO" | "VIDEO") {
@@ -757,8 +775,8 @@ export function getCallRecordingReadiness(session: AuthSession, callId: string) 
   return request<CallRecordingReadiness>(`${API_ROUTES.call(callId)}/recording-readiness`, {}, accessToken(session));
 }
 
-export function getCurrentCall(session: AuthSession) {
-  return request<CallSession | null>(API_ROUTES.currentCall, {}, accessToken(session));
+export function getCurrentCall(session: AuthSession, signal?: AbortSignal) {
+  return request<CallSession | null>(API_ROUTES.currentCall, { signal }, accessToken(session));
 }
 
 export function refreshPresence(session: AuthSession) {
@@ -1068,3 +1086,21 @@ export function advanceRoomTriviaGame(session: AuthSession, roomId: string) {
 
 export function getMemberFollow(session:AuthSession,id:string) {return request<CreatorFollowResult>(`/api/v1/friends/following/${encodeURIComponent(id)}`,{},accessToken(session));}
 export function setMemberFollow(session:AuthSession,id:string,follow:boolean) {return request<CreatorFollowResult>(`/api/v1/friends/following/${encodeURIComponent(id)}`,{method:follow?"POST":"DELETE"},accessToken(session));}
+
+// Real community feed uses the same authenticated, refresh-aware request pipeline.
+// No fallback to the synthetic /feed QA fixtures.
+export function getCommunityFeed(session: AuthSession, cursor?: string, signal?: AbortSignal) {
+  return request<import("@uokay/contracts").CommunityFeedPage>(`/api/v1/community-feed${cursor ? "?cursor="+encodeURIComponent(cursor) : ""}`, { signal }, accessToken(session));
+}
+export function submitCommunityMoment(session: AuthSession, payload: import("@uokay/contracts").CommunityMomentSubmission, signal?: AbortSignal) {
+  return request<import("@uokay/contracts").CommunityOwnMoment>("/api/v1/community-feed", { method:"POST", body:JSON.stringify(payload), signal }, accessToken(session));
+}
+export function setCommunityMomentLike(session: AuthSession, id: string, liked:boolean, signal?: AbortSignal) {
+  return request<import("@uokay/contracts").CommunityMomentLike>(`/api/v1/community-feed/${encodeURIComponent(id)}/like`, { method:"POST", body:JSON.stringify({liked}), signal }, accessToken(session));
+}
+export function reportCommunityMoment(session: AuthSession, id:string, signal?: AbortSignal) {
+  return request<{received:true}>(`/api/v1/community-feed/${encodeURIComponent(id)}/report`, {method:"POST",body:"{}",signal}, accessToken(session));
+}
+export function removeCommunityMoment(session: AuthSession, id:string, signal?: AbortSignal) {
+  return request<{removed:true}>(`/api/v1/community-feed/${encodeURIComponent(id)}`, {method:"DELETE",signal}, accessToken(session));
+}

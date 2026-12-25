@@ -109,5 +109,5 @@ test("terminal MISSED cannot display accepted status or offer Cancel",async()=>{
  const app=await readFile(new URL("../App.tsx",import.meta.url),"utf8");
  assert.match(app,/call.status === "MISSED" \? "Call missed"/);
  assert.match(app,/isCallEngaged \? <Pressable testID="call-cancel"/);
- assert.match(app,/!isCallEngaged \? "Call closed"/);
+ assert.match(app,/!isCallEngaged \|\| unavailableLegacyCall \? <Text[^>]*>\{unavailableLegacyCall \? "Unavailable" : "Call closed"\}/);
 });

@@ -94,3 +94,32 @@ test("Connect profile interests separate and wrap while compact call visuals kee
   assert.match(connect,/callPill: \{[^}]*minHeight: 32/);
   assert.match(connect,/matchPill: \{[^}]*minHeight:40/);
 });
+
+
+test("call stage distinguishes a compact video identity from the centered voice stage", () => {
+  const page = app.slice(app.indexOf("const callPage ="), app.indexOf("const reportPage ="));
+  assert.match(page, /call\.mode === "VIDEO" \? "Video call" : "Audio call"/);
+  assert.match(page, /!activeVideoSurface \? <View style=\{callStyles.hero\}/);
+  assert.match(page, /activeVideoSurface \? <Avatar profile=\{call.participant\} size=\{44\}/);
+  assert.match(page, /activeVideoSurface && callStyles.videoIdentity/);
+  assert.match(page, /activeVideoSurface && callStyles.videoMedia/);
+  assert.match(app, /videoIdentity: \{[^\n]*flexDirection: "row"/);
+  assert.match(app, /videoMedia: \{[^\n]*flexGrow: 1[^\n]*minHeight: 300/);
+  assert.match(app, /heroHaloOuterVideo: \{[^\n]*colors.blueBorder/);
+  assert.doesNotMatch(page, /Recording off|Check the media status below|Track status/);
+});
+
+test("call dock remains direct, state-aware and accessible for phones and large text", () => {
+  const footer = app.slice(app.indexOf('testID="call-action-footer"'), app.indexOf("const reportPage ="));
+  assert.match(app, /callControlsRoomy = width < 340 \|\| fontScale >= 1.5/);
+  assert.match(app, /mediaActionRoomy: \{ flexBasis: "43%", flexGrow: 0/);
+  assert.match(app, /activeControls: \{[^\n]*flexWrap: "wrap"/);
+  assert.match(footer, /accessibilityLabel=\{mediaFooter\?\.speakerEnabled \? "Turn speaker off" : "Turn speaker on"\}/);
+  assert.match(footer, /onPress=\{\(\) => mediaFooter\?\.toggleSpeaker\(\)\}/);
+  assert.match(footer, /mediaFooter\?\.speakerEnabled && callStyles.controlCircleSelected/);
+  assert.match(footer, /mediaFooter\?\.speakerEnabled \? "Speaker on" : "Speaker"/);
+  assert.match(footer, /mediaFooter\?\.toggleMicrophone\(\)/);
+  assert.match(footer, /mediaFooter\?\.toggleCamera\(\)/);
+  assert.match(footer, /testID="call-end-conversation"[^\n]*onPress=\{\(\) => void stopCall\(\)\}/);
+  assert.doesNotMatch(footer, /<Modal|ActionSheet|earphones|audio output chooser/i);
+});

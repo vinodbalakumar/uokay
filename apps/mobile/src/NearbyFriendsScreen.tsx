@@ -55,9 +55,9 @@ export function NearbyFriendsScreen(props: Props) {
           <Text style={styles.title}>{props.activeSection === "nearby" ? "Nearby Friends" : "Moments"}</Text>
           {props.activeSection === "nearby" ? <Text style={styles.subtitle}>People who chose to share an approximate city or state.</Text> : null}
         </View>
-        <Pressable testID="nearby-refresh" accessibilityRole="button" accessibilityLabel="Refresh nearby friends" disabled={props.loading} onPress={props.onRefresh} style={styles.refresh}>
+        {props.activeSection === "nearby" ? <Pressable testID="nearby-refresh" accessibilityRole="button" accessibilityLabel="Refresh nearby friends" disabled={props.loading} onPress={props.onRefresh} style={styles.refresh}>
           {props.loading ? <ActivityIndicator size="small" color={colors.primaryButton} /> : <Ionicons name="refresh-outline" size={20} color={colors.primaryButton} />}
-        </Pressable>
+        </Pressable> : null}
       </View>
       <View accessibilityRole="tablist" accessibilityLabel="UOkay sections" style={styles.sectionSwitch}>
         <Pressable testID="uokay-nearby-section" accessibilityRole="tab" accessibilityState={{ selected: props.activeSection === "nearby" }} onPress={() => props.onSelectSection("nearby")} style={[styles.sectionTab, props.activeSection === "nearby" && styles.sectionTabActive]}>
