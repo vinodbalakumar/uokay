@@ -3,7 +3,7 @@ import { AdminApiError, changeAdminPassword, getAdminCallRouting, type AdminCall
 
 type PasswordField = "current" | "next" | "confirm";
 
-export function AdminSettingsSection({ token, role, onPasswordChanged, onSignOut }: { token: string; role?: string; onPasswordChanged: () => void; onSignOut: () => void }) {
+export function AdminSettingsSection({ token, role, onPasswordChanged, onSignOut }: { token: string; role: string | undefined; onPasswordChanged: () => void; onSignOut: () => void }) {
   const [passwords, setPasswords] = useState({ current: "", next: "", confirm: "" });
   const [visible, setVisible] = useState<Record<PasswordField, boolean>>({ current: false, next: false, confirm: false });
   const [busy, setBusy] = useState(false);
