@@ -1,3 +1,4 @@
+import { createHmac } from "node:crypto";
 import { Body, Controller, Get, Header, HttpCode, HttpException, Param, ParseUUIDPipe, Post, Query, ServiceUnavailableException, UseGuards } from "@nestjs/common";
 import { CurrentUser, type UserClaims } from "./current-user.decorator.js";
 import { UserAuthGuard } from "./user-auth.guard.js";
@@ -7,13 +8,30 @@ import { configuration } from "./config.js";
 import { assertP2pSignalAccess, P2pSignalError, P2pSignalMailbox } from "./p2p-signaling.js";
 import { data } from "./http.js";
 
-// No configuration override. Do not activate before native transport and privacy gates pass.
-const P2P_QA_TRANSPORT_READY = false;
+import { P2P_RUNTIME_READY } from "./p2p-runtime-readiness.js";
 @Controller("calls")
 @UseGuards(UserAuthGuard)
 export class P2pSignalingController {
   private readonly mailbox = new P2pSignalMailbox();
   constructor(private readonly prisma: PrismaService) {}
+
+  @Get(":id/p2p/config")
+  @Header("Cache-Control", "no-store")
+  async config(@CurrentUser() user: UserClaims, @Param("id", ParseUUIDPipe) id: string) {
+    return data(await this.withAuthorizedCall(user.sub, id, call => {
+      // Future approved coturn REST configuration only. Do not expose the shared
+      // secret, offer arbitrary ICE servers, or permit direct IP exposure by default.
+      const url = process.env.P2P_TURN_TLS_URL?.trim();
+      const secret = process.env.P2P_TURN_SHARED_SECRET;
+      if (!url || !/^turns:[a-z0-9.-]+(?::[0-9]{1,5})?(?:\?transport=tcp)?$/i.test(url) || !secret || secret.length < 32) {
+        throw new ServiceUnavailableException({ code: "P2P_NOT_READY", message: "Peer-to-peer calls are unavailable." });
+      }
+      const expiry = Math.floor(Date.now() / 1000) + 3600;
+      const username = `${expiry}:${call.id}:${user.sub}`;
+      return { role: call.initiatorId === user.sub ? "OFFERER" : "ANSWERER", relayOnly: true,
+        iceServers: [{ urls: url, username, credential: createHmac("sha1", secret).update(username).digest("base64") }] };
+    }));
+  }
 
   @Post(":id/p2p/signals")
   @Header("Cache-Control", "no-store")
@@ -29,7 +47,7 @@ export class P2pSignalingController {
   }
 
   private async withAuthorizedCall<T>(userId: string, id: string, work: (call: import("./p2p-signaling.js").P2pCall) => T): Promise<T> {
-    if (!P2P_QA_TRANSPORT_READY || configuration.nodeEnv !== "development" || !configuration.livekitQaPairEnabled || configuration.livekitPublicMediaReady) {
+    if (!P2P_RUNTIME_READY || configuration.nodeEnv !== "development" || !configuration.livekitQaPairEnabled || configuration.livekitPublicMediaReady) {
       throw new ServiceUnavailableException({ code: "P2P_NOT_READY", message: "Peer-to-peer calls are unavailable." });
     }
     try {

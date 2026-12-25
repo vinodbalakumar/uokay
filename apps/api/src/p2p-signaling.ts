@@ -20,7 +20,7 @@ function fail(code: P2pSignalError["code"]): never { throw new P2pSignalError(co
 
 /** Caller must already verify the exact owner-authorized QA pair. */
 export function assertP2pSignalAccess(call: P2pCall | null, userId: string, now: number, pairAuthorized: boolean): asserts call is P2pCall & { receiverId: string; startedAt: Date } {
-  if (!pairAuthorized || !call || call.provider !== "P2P_QA" || call.status !== "ACTIVE" || !call.receiverId ||
+  if (!pairAuthorized || !call || call.provider !== "P2P" || call.status !== "ACTIVE" || !call.receiverId ||
     call.receiverId === call.initiatorId || (call.initiatorId !== userId && call.receiverId !== userId) || !call.startedAt) fail("NOT_ALLOWED");
   if (now < call.startedAt.getTime() || now >= call.startedAt.getTime() + P2P_SIGNAL_WINDOW_MS ||
     now - call.lastActivityAt.getTime() >= 300_000) fail("EXPIRED");

@@ -299,7 +299,7 @@ export interface CallSession {
   participant: UserProfile | null;
   startedAt: string | null;
   endedAt: string | null;
-  provider: "LOCAL_SIMULATION" | "LIVEKIT_LOCAL" | "AGORA";
+  provider: "LOCAL_SIMULATION" | "LIVEKIT_LOCAL" | "AGORA" | "P2P";
 }
 
 export interface StartCallRequest extends MatchPreferences {}

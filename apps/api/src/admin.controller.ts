@@ -15,12 +15,14 @@ import { canManageCelebrityDesignation, canManagePublicSupport, canManageUserAcc
 import { PublicSupportService } from "./public-support.service.js";
 import { ChangeAdminPasswordDto, CreateAdminAccountDto } from "./admin-password.dto.js";
 import { AdminPasswordService } from "./admin-password.service.js";
+import { readCallRouting, writeCallRouting } from "./call-routing-store.js";
+import { P2P_RUNTIME_READY } from "./p2p-runtime-readiness.js";
 import { callRoutingStatus, canManageCallRouting, routingSelectionDecision } from "./call-routing-policy.js";
 import { liveKitCallMediaConfigured } from "./call-media-rtc.js";
 import { configuration } from "./config.js";
 
 function currentRoutingConfiguration() {
-  return { qaPairOnly: configuration.livekitQaPairEnabled, liveKitConfigured: liveKitCallMediaConfigured(), explicitRooms: configuration.livekitCallRoomsExplicitOnly };
+  return { qaPairOnly: configuration.livekitQaPairEnabled, liveKitConfigured: liveKitCallMediaConfigured(), explicitRooms: configuration.livekitCallRoomsExplicitOnly, p2pReady: P2P_RUNTIME_READY };
 }
 
 @Controller("admin")
@@ -58,22 +60,30 @@ export class AdminController {
   @Get("call-routing")
   async callRouting(@CurrentAdmin() admin: AdminClaims) {
     if (!canManageCallRouting(admin.role)) throw new ForbiddenException({ code: "ADMIN_ROLE_FORBIDDEN", message: "Only administrators can manage call routing." });
-    return data(callRoutingStatus(currentRoutingConfiguration()));
+    return data(callRoutingStatus(currentRoutingConfiguration(), await readCallRouting(this.prisma)));
   }
 
   @Post("call-routing")
   @HttpCode(HttpStatus.OK)
   async selectCallRouting(@CurrentAdmin() admin: AdminClaims, @Body() body: { route?: unknown }) {
     if (!canManageCallRouting(admin.role)) throw new ForbiddenException({ code: "ADMIN_ROLE_FORBIDDEN", message: "Only administrators can manage call routing." });
-    const decision = routingSelectionDecision(body?.route, currentRoutingConfiguration());
-    if (decision === "INVALID") throw new BadRequestException({ code: "INVALID_CALL_ROUTE", message: "Choose LiveKit or peer-to-peer." });
-    await this.prisma.adminAuditLog.create({ data: {
-      adminId: admin.sub, action: "CALL_ROUTING_SELECTION", targetType: "CallRouting", targetId: "one-to-one",
-      metadata: { requestedRoute: body.route as string, decision, changed: false },
-    } });
-    if (decision === "P2P_NOT_READY") throw new ConflictException({ code: decision, message: "Peer-to-peer calls are not ready; the existing route was not changed." });
-    if (decision === "LIVEKIT_UNAVAILABLE") throw new ConflictException({ code: decision, message: "LiveKit is not configured for calls; the existing route was not changed." });
-    return data({ ...callRoutingStatus(currentRoutingConfiguration()), changed: false });
+    const route = body?.route;
+    if (route !== "LIVEKIT" && route !== "P2P") throw new BadRequestException({ code: "INVALID_CALL_ROUTE", message: "Choose LiveKit or peer-to-peer." });
+    const result = await this.prisma.$transaction(async tx => {
+      const previous = await readCallRouting(tx, true);
+      const config = currentRoutingConfiguration();
+      const decision = routingSelectionDecision(route, config, previous);
+      const changed = decision === "CHANGE";
+      if (changed) await writeCallRouting(tx, route);
+      await tx.adminAuditLog.create({ data: {
+        adminId: admin.sub, action: "CALL_ROUTING_SELECTION", targetType: "CallRouting", targetId: "one-to-one",
+        metadata: { requestedRoute: route, previousRoute: previous, decision, changed },
+      } });
+      return { decision, changed, status: callRoutingStatus(config, changed ? route : previous) };
+    });
+    if (result.decision === "P2P_NOT_READY") throw new ConflictException({ code: result.decision, message: "Peer-to-peer calls are not ready; the existing route was not changed." });
+    if (result.decision === "LIVEKIT_UNAVAILABLE") throw new ConflictException({ code: result.decision, message: "LiveKit is not configured for calls; the existing route was not changed." });
+    return data({ ...result.status, changed: result.changed });
   }
 
   @Get("overview")

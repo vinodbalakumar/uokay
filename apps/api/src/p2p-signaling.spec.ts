@@ -1,6 +1,6 @@
 import { P2pSignalError, P2pSignalMailbox, P2P_SIGNAL_WINDOW_MS, type P2pCall } from "./p2p-signaling.js";
 const start = 10_000;
-const call: P2pCall = { id: "call-a", initiatorId: "alice", receiverId: "bob", provider: "P2P_QA", status: "ACTIVE", startedAt: new Date(start), lastActivityAt: new Date(start) };
+const call: P2pCall = { id: "call-a", initiatorId: "alice", receiverId: "bob", provider: "P2P", status: "ACTIVE", startedAt: new Date(start), lastActivityAt: new Date(start) };
 const uuid = (index: number) => "11111111-1111-4111-8111-" + index.toString().padStart(12, "0");
 const offer = { id: uuid(1), kind: "OFFER", sdp: "v=0\r\n" };
 const answer = { id: uuid(2), kind: "ANSWER", sdp: "v=0\r\n" };

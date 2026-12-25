@@ -3,7 +3,9 @@ import { ConflictException, ForbiddenException, Injectable, NotFoundException, S
 import type { CallFeedback, CallFeedbackTag as ContractCallFeedbackTag, CallHistoryItem, CallMediaStatus, CallSession, CallWaitingLease, MatchPreferences, SubmitCallFeedbackRequest } from "@uokay/contracts";
 import { CallMode, CallStatus, Prisma } from "@prisma/client";
 import { AccessToken, RoomServiceClient, TrackSource, WebhookReceiver, type WebhookEvent } from "livekit-server-sdk";
-import { defaultCallProvider, usableCallProvider } from "./call-routing-policy.js";
+import { readCallRouting } from "./call-routing-store.js";
+import { P2P_RUNTIME_READY } from "./p2p-runtime-readiness.js";
+import { defaultCallProvider, usableCallProvider, newCallProvider } from "./call-routing-policy.js";
 import { closeLiveKitCallRooms, liveKitCallMediaConfigured, terminateCallsAndCollectMedia, type CallMediaRoom } from "./call-media-rtc.js";
 import { applyProviderPresenceEvent, classifyCallMediaWebhook, summarizeCallMediaStatus, type ProviderPresenceState } from "./call-media-webhook.js";
 import { configuration } from "./config.js";
@@ -109,12 +111,13 @@ export class CallsService {
   }
 
   async startMatch(userId: string, preferences: MatchPreferences): Promise<CallSession> {
-    requireUsableCallProvider(rtcProvider());
+    requireUsableCallProvider(await rtcProviderForNewMatch(this.prisma));
     // Finish global stale-call writes before acquiring participant rows. Mixing
     // those locks in the opposite order from direct calls can deadlock.
     const endedRooms = await this.prisma.$transaction(tx => expireStaleCallSessions(tx, new Date()));
     await closeLiveKitCallRooms(endedRooms);
     return this.prisma.$transaction(async (tx) => {
+      const selectedProvider = requireUsableCallProvider(await rtcProviderForNewMatch(tx));
       const excluded = new Set([userId]);
       const now = new Date();
       const availableSince = new Date(now.getTime() - PRESENCE_TTL_MS);
@@ -133,7 +136,7 @@ export class CallsService {
         where: { id: userId },
         select: { gender: true, discoveryPreference: true },
       });
-      const queuedMatch = await this.matchQueuedRequest(tx, userId, matcher, preferences, availableSince);
+      const queuedMatch = await this.matchQueuedRequest(tx, userId, matcher, preferences, availableSince, selectedProvider);
       if (queuedMatch) return queuedMatch;
 
       for (;;) {
@@ -179,7 +182,7 @@ export class CallsService {
               receiverId: null,
               mode: preferences.mode as CallMode,
               status: CallStatus.QUEUED,
-              provider: requireUsableCallProvider(rtcProvider()),
+              provider: selectedProvider,
             },
             include: { receiver: true },
           });
@@ -216,7 +219,7 @@ export class CallsService {
             ...(eligibleCandidate.waitingCallLeaseId && eligibleCandidate.waitingCallMode === preferences.mode && eligibleCandidate.waitingCallExpiresAt && eligibleCandidate.waitingCallExpiresAt > eligibleAt ? { receiverWaitingLeaseId: eligibleCandidate.waitingCallLeaseId } : {}),
             mode: preferences.mode as CallMode,
             status: CallStatus.RINGING,
-            provider: requireUsableCallProvider(rtcProvider()),
+            provider: selectedProvider,
           },
           include: { receiver: true },
         });
@@ -231,6 +234,7 @@ export class CallsService {
     matcher: { gender: "MALE" | "FEMALE" | "OTHER" | null; discoveryPreference: "WOMEN" | "MEN" | "EVERYONE" | null } | null,
     preferences: MatchPreferences,
     availableSince: Date,
+    selectedProvider: string,
   ): Promise<CallSession | null> {
     const matcherAvailability = await tx.user.findFirst({
       where: {
@@ -309,7 +313,7 @@ export class CallsService {
       });
       if (blocked) continue;
 
-      if (!usableCallProvider(currentQueued.provider, configuration.nodeEnv === "test") || currentQueued.provider !== rtcProvider()) continue;
+      if (!usableCallProvider(currentQueued.provider, configuration.nodeEnv === "test", P2P_RUNTIME_READY) || currentQueued.provider !== selectedProvider) continue;
       const changed = await tx.callSession.updateMany({
         where: { id: queued.id, status: CallStatus.QUEUED, receiverId: null },
         data: { receiverId: userId, status: CallStatus.RINGING },
@@ -588,8 +592,7 @@ export class CallsService {
       if (await hasEngagedCallExcept(tx, userId, callId) || await hasEngagedCallExcept(tx, call.initiatorId, callId)) {
         throw new ConflictException({ code: "CALL_ALREADY_ENGAGED", message: "A participant already has another call. End that call before accepting another." });
       }
-      const readyProvider = await rtcProviderForDirectPair(tx, call.initiatorId, userId, now);
-      const allowMedia = call.provider === readyProvider && usableCallProvider(call.provider, configuration.nodeEnv === "test");
+      const allowMedia = await usablePinnedCallProvider(tx, call.provider, call.initiatorId, userId, now);
       // End an unavailable legacy ring without marking it connected or changing its immutable provider.
       const changed = await tx.callSession.updateMany({
         where: { id: callId, receiverId: userId, status: "RINGING" },
@@ -790,17 +793,37 @@ export class CallsService {
 }
 
 async function rtcProviderForDirectPair(tx: Prisma.TransactionClient, initiator: string, receiver: string, now: Date): Promise<string> {
+  const preference = await routingPreference(tx);
+  if (preference === "P2P") return newCallProvider(preference, currentRoutingCapabilities());
   if (configuration.livekitQaPairEnabled) return await qaRtcPairAllowed(tx, initiator, receiver, now) ? "LIVEKIT_LOCAL" : "LOCAL_SIMULATION";
   return rtcProvider();
 }
 
 function requireUsableCallProvider(provider: string): string {
-  if (!usableCallProvider(provider, configuration.nodeEnv === "test")) {
+  if (!usableCallProvider(provider, configuration.nodeEnv === "test", P2P_RUNTIME_READY)) {
     throw new ServiceUnavailableException({ code: "CALL_MEDIA_UNAVAILABLE", message: "Calls are unavailable right now. Please try again later." });
   }
   return provider;
 }
 
+function currentRoutingCapabilities() {
+  return { qaPairOnly: configuration.livekitQaPairEnabled, liveKitConfigured: liveKitCallMediaConfigured(), explicitRooms: configuration.livekitCallRoomsExplicitOnly, p2pReady: P2P_RUNTIME_READY };
+}
+async function routingPreference(tx: Pick<Prisma.TransactionClient, "$queryRaw">) {
+  // Isolated legacy-unit test fixtures intentionally lack an actual policy DB.
+  if (configuration.nodeEnv === "test") return "LIVEKIT" as const;
+  try { return await readCallRouting(tx); } catch { throw new ServiceUnavailableException({ code: "CALL_MEDIA_UNAVAILABLE", message: "Call routing is unavailable." }); }
+}
+async function rtcProviderForNewMatch(tx: Pick<Prisma.TransactionClient, "$queryRaw">) {
+  return newCallProvider(await routingPreference(tx), currentRoutingCapabilities());
+}
+async function usablePinnedCallProvider(tx: Prisma.TransactionClient, provider: string, initiatorId: string, receiverId: string, now: Date) {
+  if (!usableCallProvider(provider, configuration.nodeEnv === "test", P2P_RUNTIME_READY)) return false;
+  if (provider === "P2P") return P2P_RUNTIME_READY;
+  if (provider === "LIVEKIT_LOCAL") return configuration.livekitQaPairEnabled
+    ? await qaRtcPairAllowed(tx, initiatorId, receiverId, now) : rtcProvider() === "LIVEKIT_LOCAL";
+  return provider === rtcProvider(); // isolated test-only simulation
+}
 function rtcProvider(): string {
   // Random/match calls must stay signaling-only when the dedicated QA pair is enabled.
   return defaultCallProvider({ qaPairOnly: configuration.livekitQaPairEnabled, liveKitConfigured: liveKitCallMediaConfigured(), explicitRooms: configuration.livekitCallRoomsExplicitOnly });

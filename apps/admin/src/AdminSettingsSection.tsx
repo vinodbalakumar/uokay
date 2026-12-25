@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useState } from "react";
-import { AdminApiError, canCreateAdminAccounts, createAdminAccount, type CreateAdminAccountInput, changeAdminPassword, getAdminCallRouting, type AdminCallRoutingStatus } from "./api";
+import { AdminApiError, canCreateAdminAccounts, createAdminAccount, type CreateAdminAccountInput, changeAdminPassword, getAdminCallRouting, setAdminCallRouting, type AdminCallRoutingStatus } from "./api";
 
 type PasswordField = "current" | "next" | "confirm";
 
@@ -60,6 +60,8 @@ function CallRoutingStatus({ token }: { token: string }) {
   const [status, setStatus] = useState<AdminCallRoutingStatus | null>(null);
   const [error, setError] = useState("");
   const [revision, setRevision] = useState(0);
+  const [savingRoute, setSavingRoute] = useState(false);
+  const [routeError, setRouteError] = useState("");
   useEffect(() => {
     let active = true;
     setStatus(null); setError("");
@@ -69,10 +71,16 @@ function CallRoutingStatus({ token }: { token: string }) {
   return <section className="panel data-panel admin-settings-panel">
     <div className="panel-heading"><div><span className="panel-kicker">MEDIA</span><h2>Call routing</h2><p>One-to-one audio and video calls. Group Live Rooms use LiveKit.</p></div><button className="button button-quiet" onClick={() => setRevision(value => value + 1)}>Refresh</button></div>
     {error ? <p role="alert">{error}</p> : !status ? <p role="status">Checking call routing…</p> : <>
-      <p><strong>Preferred route: LiveKit</strong> · {status.liveKitScope === "CONFIGURED" ? "Configured (device test required)" : status.liveKitScope === "QA_PAIR_ONLY" ? "Restricted to QA pair" : "Media not configured"}</p>
+      <p><strong>Preferred route: {status.selectedRoute === "P2P" ? "Peer-to-peer" : "LiveKit"}</strong> · {status.liveKitScope === "CONFIGURED" ? "Configured (device test required)" : status.liveKitScope === "QA_PAIR_ONLY" ? "Restricted to QA pair" : "Media not configured"}</p>
       <label htmlFor="route-mode">New one-to-one calls</label>
-      <select id="route-mode" value={status.selectedRoute} disabled><option value="LIVEKIT">LiveKit</option><option value="P2P" disabled>Peer-to-peer (not ready)</option></select>
-      <p>{status.p2pUnavailableReason} Routing changes are disabled; existing calls are unaffected.</p>
+      <select id="route-mode" value={status.selectedRoute} disabled={!status.canChangeRoute || savingRoute} onChange={event => {
+        const route = event.target.value === "P2P" ? "P2P" : "LIVEKIT";
+        setSavingRoute(true); setRouteError("");
+        void setAdminCallRouting(token, route).then(setStatus).catch(reason => setRouteError(reason instanceof AdminApiError ? reason.message : "Could not update call routing.")).finally(() => setSavingRoute(false));
+      }}><option value="LIVEKIT">LiveKit</option><option value="P2P" disabled={!status.p2pReady}>Peer-to-peer{status.p2pReady ? "" : " (not ready)"}</option></select>
+      {routeError ? <p role="alert">{routeError}</p> : null}
+      {!status.p2pReady ? <p>{status.p2pUnavailableReason}</p> : null}
+      <p>Routing changes apply only to new one-to-one calls; existing calls and group/live radio are unaffected.</p>
     </>}
   </section>;
 }

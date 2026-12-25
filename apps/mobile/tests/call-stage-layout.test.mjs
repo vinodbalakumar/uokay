@@ -39,9 +39,10 @@ test("pinned controls preserve call-stage actions, busy guards and media status 
 });
 
 test("legacy signaling-only active call is unavailable and cannot display billable media controls",()=>{
-  assert.match(source,/const unavailableLegacyCall = Boolean\(call && call.provider !== "LIVEKIT_LOCAL"/);
+  assert.match(source,/const callHasMediaProvider = call\?\.provider === "LIVEKIT_LOCAL" \|\| call\?\.provider === "P2P"/);
+  assert.match(source,/const unavailableLegacyCall = Boolean\(call && !callHasMediaProvider/);
   assert.match(page,/unavailableLegacyCall \? "Call unavailable"/);
   assert.match(page,/!unavailableLegacyCall && call.status === "ACTIVE" && call.startedAt \? <CallElapsed/);
-  assert.match(page,/!unavailableLegacyCall && call.status === "ACTIVE"[^\n]*<CallGiftTray/);
+  assert.match(page,/!unavailableLegacyCall && call.status === "ACTIVE" && call.provider === "LIVEKIT_LOCAL"[^\n]*<CallGiftTray/);
   assert.doesNotMatch(page,/This call is using local signaling only/);
 });

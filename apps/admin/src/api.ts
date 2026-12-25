@@ -8,8 +8,8 @@ export type AdminSession = {
   admin?: { id?: string; email?: string; displayName?: string; role?: string; canIssueQaOtpCodes?: boolean };
 };
 export type AdminCallRoutingStatus = {
-  selectedRoute: "LIVEKIT";
-  defaultProvider: "LOCAL_SIMULATION" | "LIVEKIT_LOCAL";
+  selectedRoute: "LIVEKIT" | "P2P";
+  defaultProvider: "LOCAL_SIMULATION" | "LIVEKIT_LOCAL" | "P2P" | "P2P_UNAVAILABLE";
   liveKitScope: "QA_PAIR_ONLY" | "CONFIGURED" | "UNAVAILABLE";
   p2pReady: boolean;
   canChangeRoute: boolean;
@@ -20,6 +20,12 @@ export type AdminCallRoutingStatus = {
 export async function getAdminCallRouting(token: string): Promise<AdminCallRoutingStatus> {
   const result = unwrapData(await request<unknown>("/admin/call-routing", token));
   if (!result || typeof result !== "object" || !("selectedRoute" in result) || !("liveKitScope" in result) || !("p2pReady" in result) || !("canChangeRoute" in result)) throw new AdminApiError("Invalid call routing status.", 502);
+  return result as AdminCallRoutingStatus;
+}
+
+export async function setAdminCallRouting(token: string, route: "LIVEKIT" | "P2P"): Promise<AdminCallRoutingStatus> {
+  const result = unwrapData(await request<unknown>("/admin/call-routing", token, { method: "POST", body: JSON.stringify({ route }) }));
+  if (!result || typeof result !== "object" || !("selectedRoute" in result) || result.selectedRoute !== route || !("p2pReady" in result)) throw new AdminApiError("Routing update was not confirmed.", 502);
   return result as AdminCallRoutingStatus;
 }
 

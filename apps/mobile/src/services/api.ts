@@ -811,6 +811,16 @@ export function sendCallGift(session: AuthSession, callId: string, payload: Pend
   return request<CallGiftReceipt>(API_ROUTES.call(callId) + "/gifts", { method: "POST", body: JSON.stringify(payload) }, accessToken(session));
 }
 
+export function getP2pMediaConfig(session: AuthSession, id: string) {
+  return request<{ role: "OFFERER" | "ANSWERER"; relayOnly: true; iceServers: { urls: string; username: string; credential: string }[] }>(`${API_ROUTES.call(id)}/p2p/config`, {}, accessToken(session));
+}
+export function sendP2pSignal(session: AuthSession, id: string, signal: import("../p2p-peer-engine").P2pSignal) {
+  return request<{ sequence: number }>(`${API_ROUTES.call(id)}/p2p/signals`, { method: "POST", body: JSON.stringify(signal) }, accessToken(session));
+}
+export function readP2pSignals(session: AuthSession, id: string, after: number) {
+  return request<{ cursor: number; signals: import("../p2p-peer-engine").P2pReceived[] }>(`${API_ROUTES.call(id)}/p2p/signals?after=${after}`, {}, accessToken(session));
+}
+
 export function getCallMediaToken(session: AuthSession, id: string) {
   return request<{ serverUrl: string; participantToken: string }>(`${API_ROUTES.call(id)}/media-token`, {}, accessToken(session));
 }

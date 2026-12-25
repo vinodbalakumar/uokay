@@ -1,4 +1,4 @@
-import { callRoutingStatus, canManageCallRouting, defaultCallProvider, routingSelectionDecision, usableCallProvider } from "./call-routing-policy.js";
+import { callRoutingStatus, canManageCallRouting, defaultCallProvider, routingSelectionDecision, usableCallProvider, newCallProvider } from "./call-routing-policy.js";
 
 const configured = { qaPairOnly: false, liveKitConfigured: true, explicitRooms: true };
 
@@ -32,5 +32,17 @@ describe("fail closed call transports", () => {
     expect(usableCallProvider("LOCAL_SIMULATION",true)).toBe(true);
     expect(usableCallProvider("LIVEKIT_LOCAL",false)).toBe(true);
     expect(usableCallProvider("P2P",true)).toBe(false);
+  });
+});
+
+describe("persisted selection decisions", () => {
+  it("can enable P2P only with readiness and fail closed without silent LiveKit fallback", () => {
+    expect(newCallProvider("P2P", configured)).toBe("P2P_UNAVAILABLE");
+    expect(newCallProvider("P2P", {...configured,p2pReady:true})).toBe("P2P");
+    expect(routingSelectionDecision("P2P",{...configured,p2pReady:true},"LIVEKIT")).toBe("CHANGE");
+    expect(routingSelectionDecision("P2P",{...configured,p2pReady:true},"P2P")).toBe("UNCHANGED");
+    expect(routingSelectionDecision("LIVEKIT", {...configured,liveKitConfigured:false}, "P2P")).toBe("CHANGE");
+    expect(usableCallProvider("P2P",false,true)).toBe(true);
+    expect(usableCallProvider("P2P",false,false)).toBe(false);
   });
 });

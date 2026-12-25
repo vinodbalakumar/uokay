@@ -553,6 +553,13 @@ model AccountDeletionRequest {
   @@map("account_deletion_requests")
 }
 
+model CallRoutingPolicy {
+  id        Int      @id
+  route     String
+  updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamptz
+  @@map("call_routing_policy")
+}
+
 model CallSession {
   id             String         @id @default(uuid()) @db.Uuid
   initiatorId    String         @db.Uuid
