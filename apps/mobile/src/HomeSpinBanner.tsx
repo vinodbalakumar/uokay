@@ -13,9 +13,9 @@ function RewardWheelArt() {
 }
 
 function RewardGiftArt({ compact = false }: { compact?: boolean }) {
-  const width = compact ? 48 : 74;
-  const height = compact ? 46 : 64;
-  return <View accessibilityElementsHidden style={[styles.rewardArt, compact && styles.compactRewardArt]}>
+  const width = compact ? 32 : 48;
+  const height = compact ? 28 : 42;
+  return <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[styles.rewardArt, compact && styles.compactRewardArt]}>
     <Svg width={width} height={height} viewBox="0 0 74 64">
       <Defs>
         <LinearGradient id="gift-front" x1="0" y1="0" x2="0.9" y2="1"><Stop offset="0" stopColor={colors.primary} /><Stop offset="1" stopColor={colors.primaryButton} /></LinearGradient>
@@ -58,8 +58,13 @@ export function HomeSpinBanner({ subtitle, actionLabel, onOpen }: { subtitle: st
   return <Pressable testID="home-spin-navigation" accessibilityRole="button" accessibilityLabel={`Open Spin and Win. ${subtitle}`} onPress={onOpen} onLayout={event => setMeasuredWidth(event.nativeEvent.layout.width)} style={[styles.banner, layout.stacked && styles.bannerStacked]}>
     <View style={[styles.content, layout.stacked && styles.contentStacked]}>
       <RewardWheelArt />
-      <View style={styles.copy}><Text style={styles.title}>Spin &amp; Win</Text><Text testID="home-spin-subtitle" style={styles.subtitle}>{subtitle}</Text></View>
-      {layout.gift !== "none" ? <RewardGiftArt compact={layout.gift === "compact"} /> : null}
+      <View style={styles.copy}>
+        <View style={styles.titleRow}>
+          <Text style={styles.title}>Spin &amp; Win</Text>
+          <RewardGiftArt compact={layout.gift === "compact"} />
+        </View>
+        <Text testID="home-spin-subtitle" style={styles.subtitle}>{subtitle}</Text>
+      </View>
     </View>
     <View style={[styles.action, layout.stacked && styles.actionStacked]}><View style={styles.actionPill}><Text style={styles.actionLabel}>{actionLabel}</Text></View></View>
   </Pressable>;
@@ -73,12 +78,13 @@ const styles = StyleSheet.create({
   art: { width: 58, height: 58, alignItems: "center", justifyContent: "center", borderRadius: 29, backgroundColor: colors.white, flexShrink: 0 },
   wheelImage: { width: 58, height: 58 },
   copy: { flex: 1, minWidth: 0, gap: 3 },
-  title: { color: colors.textPrimary, fontSize: 16, fontWeight: "800" },
+  titleRow: { flexDirection: "row", alignItems: "center", minWidth: 0, gap: 4 },
+  title: { color: colors.textPrimary, fontSize: 16, fontWeight: "800", flexShrink: 1, minWidth: 0 },
   subtitle: { color: colors.textMuted, fontSize: 12 },
   action: { minHeight: 44, minWidth: 44, alignItems: "center", justifyContent: "center", maxWidth: "40%", flexShrink: 1 },
   actionStacked: { alignSelf: "flex-end", maxWidth: "100%" },
   actionPill: { minHeight: 34, paddingHorizontal: 12, paddingVertical: 5, borderRadius: 999, alignItems: "center", justifyContent: "center", backgroundColor: colors.primaryButton },
   actionLabel: { color: colors.white, fontSize: 13, fontWeight: "800", textAlign: "center" },
-  rewardArt: { width: 74, height: 64, alignItems: "center", justifyContent: "center" },
-  compactRewardArt: { width: 48, height: 46 },
+  rewardArt: { width: 48, height: 42, alignItems: "center", justifyContent: "center", flexShrink: 0 },
+  compactRewardArt: { width: 32, height: 28 },
 });
