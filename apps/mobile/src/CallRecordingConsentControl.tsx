@@ -2,7 +2,7 @@ import React, { useEffect, useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Switch, View } from "react-native";
 import type { AuthSession } from "@uokay/contracts";
 import { LocalizedText as Text } from "./localization";
-import { getCallRecordingConsent, getCallRecordingReadiness, grantCallRecordingConsent, revokeCallRecordingConsent, type CallRecordingConsentStatus } from "./services/api";
+import { getCallRecordingConsent, grantCallRecordingConsent, revokeCallRecordingConsent, type CallRecordingConsentStatus } from "./services/api";
 import { colors, spacing } from "./theme";
 
 export function CallRecordingConsentControl({ session, context }: { session: AuthSession; context: "onboarding" | "settings" }) {
@@ -70,29 +70,6 @@ export function CallRecordingConsentControl({ session, context }: { session: Aut
   </View>;
 }
 
-export function CallRecordingStatusNotice({ session, callId }: { session: AuthSession; callId: string }) {
-  const [message, setMessage] = useState("No recording is taking place. Checking whether protected recording is available.");
-  useEffect(() => {
-    let active = true;
-    setMessage("No recording is taking place. Checking whether protected recording is available.");
-    void getCallRecordingReadiness(session, callId).then((decision) => {
-      if (!active) return;
-      if (decision.reason === "CONSENT_REQUIRED") setMessage("No recording is taking place. Both participants need current recording consent.");
-      else if (decision.reason === "INFRASTRUCTURE_NOT_READY") setMessage("No recording is taking place. Protected recording infrastructure is not verified.");
-      else if (decision.reason === "READY") setMessage("No recording is active. This build has no recording start integration.");
-      else setMessage("No recording is taking place. Recording readiness is not confirmed for this call.");
-    }).catch(() => {
-      if (active) setMessage("No recording is taking place. Readiness could not be confirmed, so recording stays off.");
-    });
-    return () => { active = false; };
-  }, [callId, session]);
-
-  return <View testID="call-recording-status-notice" accessibilityLiveRegion="polite" style={styles.notice}>
-    <View style={styles.noticeHeading}><View style={styles.offDot} /><Text style={styles.noticeTitle}>RECORDING OFF</Text></View>
-    <Text style={styles.noticeBody}>{message}</Text>
-  </View>;
-}
-
 const styles = StyleSheet.create({
   card: { borderRadius: 18, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white, padding: spacing.medium, gap: spacing.small },
   headingRow: { flexDirection: "row", alignItems: "center", gap: spacing.medium },
@@ -102,9 +79,4 @@ const styles = StyleSheet.create({
   status: { color: colors.textPrimary, fontSize: 12, fontWeight: "600" },
   error: { color: colors.error, fontSize: 12 },
   retry: { color: colors.primaryButton, fontSize: 13, fontWeight: "700", textDecorationLine: "underline" },
-  notice: { borderWidth: 1, borderColor: colors.border, borderRadius: 14, backgroundColor: colors.pinkSurface, padding: spacing.medium, gap: 7 },
-  noticeHeading: { flexDirection: "row", alignItems: "center", gap: 8 },
-  offDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: colors.textMuted },
-  noticeTitle: { color: colors.textPrimary, fontSize: 11, fontWeight: "800", letterSpacing: 0.7 },
-  noticeBody: { color: colors.textSecondary, fontSize: 12, lineHeight: 17 },
 });

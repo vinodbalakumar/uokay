@@ -52,12 +52,12 @@ export function SessionsScreen({ session, balance, balanceLoading, onWallet, onC
 
   useEffect(() => () => { mountedRef.current = false; }, []);
 
-  const loadHistory = useCallback(async (reset = false) => {
+  const loadHistory = useCallback(async (reset = false, silent = false) => {
     if (inFlightHistoryRef.current || (!reset && !historyHasMore)) return;
     inFlightHistoryRef.current = true;
     const nextPage = reset ? 1 : historyPage + 1;
-    setHistoryLoading(!reset && history.length === 0);
-    if (reset) setHistoryRefreshing(history.length > 0);
+    if (!silent) setHistoryLoading(history.length === 0);
+    if (reset && !silent) setHistoryRefreshing(history.length > 0);
     setHistoryError("");
     try {
       const result = await getCallHistoryPage(session, nextPage, 30);
@@ -81,17 +81,27 @@ export function SessionsScreen({ session, balance, balanceLoading, onWallet, onC
     await favouritesStore.load(session);
   }, [session]);
 
+  const loadFavouritesRef = useRef(loadFavourites);
+  loadFavouritesRef.current = loadFavourites;
+  const loadHistoryRef = useRef(loadHistory);
+  loadHistoryRef.current = loadHistory;
   useEffect(() => {
     if (!active) return;
-    if (tab === "recents" && historyPage === 0 && !historyLoading) void loadHistory(true);
-    if (tab === "favourites") void loadFavourites();
-  }, [active, tab, historyPage, historyLoading, loadHistory, loadFavourites]);
+    if (tab === "recents") void loadHistoryRef.current(true);
+    else void loadFavouritesRef.current();
+  }, [active, tab, session.user.id]);
+
+  useEffect(() => {
+    if (!active || tab !== "recents") return;
+    const timer = setInterval(() => { if (historyPage <= 1) void loadHistoryRef.current(true, true); }, 20_000);
+    return () => clearInterval(timer);
+  }, [active, tab, historyPage]);
 
   useEffect(() => {
     if (!active || tab !== "favourites") return;
-    const timer = setInterval(() => void loadFavourites(), 30_000);
+    const timer = setInterval(() => void loadFavouritesRef.current(), 20_000);
     return () => clearInterval(timer);
-  }, [active, tab, loadFavourites]);
+  }, [active, tab]);
 
   useEffect(() => {
     if (!menu) return;

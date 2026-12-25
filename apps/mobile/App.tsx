@@ -74,7 +74,6 @@ import { PublicPersonProfile } from "./src/PublicPersonProfile";
 import { HOME_FAVOURITES_MAX_AGE_MS } from "./src/home-favourites-model";
 import { UOkayLogo } from "./src/UOkayLogo";
 import { LiveMediaCall, type CallFooterMediaControls } from "./src/LiveMediaCall";
-import { CallRecordingStatusNotice } from "./src/CallRecordingConsentControl";
 import { callHangupAction, stopMediaBeforeCallSignal, withCallSignalDeadline } from "./src/call-hangup";
 import { DEFAULT_LANGUAGE_PREFERENCES, UI_LANGUAGE_OPTIONS, CONVERSATION_LANGUAGE_OPTIONS, getSettingsCopy, mergeConversationLanguage, type LanguagePreferences, type UiLanguage } from "./src/language-preferences";
 import { loadLanguagePreferences, saveLanguagePreferences } from "./src/language-preference-storage";
@@ -495,8 +494,10 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
     const request = ++callRecoveryRequestRef.current;
     const before = callRef.current;
     setCallRecoveryLoading(true);
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 8_000);
     try {
-      const current = await getCurrentCall(targetSession);
+      const current = await getCurrentCall(targetSession, controller.signal);
       if (!canApplyCallRecovery({
         request, latestRequest: callRecoveryRequestRef.current,
         requestedUserId: targetSession.user.id, activeUserId: sessionRef.current?.user.id,
@@ -515,11 +516,13 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
     } catch (e) {
       if (request === callRecoveryRequestRef.current) setCallRecoveryError(errorText(e));
       return null;
-    } finally { if (request === callRecoveryRequestRef.current) setCallRecoveryLoading(false); }
+    } finally { clearTimeout(timeout); if (request === callRecoveryRequestRef.current) setCallRecoveryLoading(false); }
   }, []);
 
   useEffect(() => {
     void setAudioModeAsync({ playsInSilentMode: true }).catch(() => undefined);
+  }, []);
+  useEffect(() => {
     const subscription = AppState.addEventListener("change", state => {
       const foreground = state === "active";
       if (appIsForegroundRef.current === foreground) return;
@@ -1178,7 +1181,7 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
         setSession(current => {
           if (!current || current.user.id !== profile.id) return current;
           const previous = current.user;
-          if (previous.presence === profile.presence
+          if (previous.presence === profile.presence && previous.online === profile.online
             && previous.offlineSinceAt === profile.offlineSinceAt
             && previous.presencePreference === profile.presencePreference
             && previous.presencePreferenceStartsAt === profile.presencePreferenceStartsAt
@@ -1186,6 +1189,7 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
           return { ...current, user: {
             ...previous,
             presence: profile.presence,
+            online: profile.online,
             offlineSinceAt: profile.offlineSinceAt,
             presencePreference: profile.presencePreference,
             presencePreferenceStartsAt: profile.presencePreferenceStartsAt,
@@ -1197,7 +1201,7 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
     void synchronizePresence();
     const timer = setInterval(() => void synchronizePresence(), 30_000);
     return () => { mounted = false; clearInterval(timer); };
-  }, [session, appIsForeground]);
+  }, [session, appIsForeground, screen, call?.status]);
   useEffect(() => {
     if (!session || (call && ["QUEUED", "RINGING", "ACTIVE"].includes(call.status))) return;
     let mounted = true;
@@ -1397,21 +1401,32 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
   };
 
   const callProfile = async (target: UserProfile, mode: CallMode) => {
-    if (!session || busy || callStartingRef.current) return;
+    if (!session || callStartingRef.current) return;
+    if (busy) { notify("Another action is still processing. Please try again.", true); return; }
     if (!callerAllowsCallMode(session.user, mode)) { notify(callerCallModeDisabledHint(mode), true); return; }
-    if (!await requestCallPermissions(mode)) return;
-    setBusy(true); setMessage(""); callStartingRef.current = true;
-    userEndedCallIdRef.current = null;
+    callStartingRef.current = true;
+    const controller = new AbortController();
+    let timeout: ReturnType<typeof setTimeout> | undefined;
     try {
-      const nextCall = await startDirectCall(session, target.id, mode);
+      if (!await requestCallPermissions(mode)) return;
+      setBusy(true); setMessage("");
+      userEndedCallIdRef.current = null;
+      timeout = setTimeout(() => controller.abort(), 15_000);
+      const nextCall = await startDirectCall(session, target.id, mode, controller.signal);
+      if (sessionRef.current?.user.id !== session.user.id) return;
       callRef.current = nextCall; setCallDirection("OUTGOING"); setCall(nextCall); setScreen("call");
     } catch (e) {
-      if (e instanceof ApiRequestError && e.code === "CALL_ALREADY_ENGAGED") {
+      if (controller.signal.aborted || (e instanceof ApiRequestError && e.code === "CALL_ALREADY_ENGAGED")) {
+        // The request may have reached the server before its response was lost.
+        // Reconcile before a retry rather than blindly creating a second call.
         const current = await reconcileCurrentCall(session, true);
-        if (!current) notify("Your previous call has ended. Try starting this call again.", true);
+        if (!current) notify("Call connection could not be confirmed. Please try again.", true);
       } else notify(errorText(e), true);
     }
-    finally { callStartingRef.current = false; setBusy(false); }
+    finally {
+      if (timeout) clearTimeout(timeout);
+      callStartingRef.current = false; setBusy(false);
+    }
   };
 
   const openCreatorRoom = async (roomId: string, mediaMode: CallMode) => {
@@ -2211,7 +2226,6 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
           {!unavailableLegacyCall && !activeVideoSurface && isCallEngaged ? <Text style={callStyles.statusCopy}>{incomingRinging ? "Accept to start your private conversation." : call.status === "QUEUED" ? "We’re finding someone available for a conversation." : call.status === "RINGING" ? `Waiting for ${call.participant?.nickname ?? "them"} to answer.` : "The other person accepted. Check the media status below before speaking."}</Text> : null}
         </View>
         {call.status === "ACTIVE" && call.provider === "LIVEKIT_LOCAL" && session && localMediaStoppedCallId !== call.id ? <View style={[callStyles.media, activeVideoSurface && callStyles.videoMedia]}><LiveMediaCall session={session} callId={call.id} mode={call.mode} registerLocalStop={registerCallMediaStop} registerControls={registerActiveMediaControls} /></View> : call.status === "ACTIVE" && localMediaStoppedCallId !== call.id ? <Notice text="Calls are unavailable right now. Please try again later." /> : null}
-        {call.status === "ACTIVE" && session ? <CallRecordingStatusNotice session={session} callId={call.id} /> : null}
         {call.status === "ACTIVE" ? <View style={callStyles.actions}><Button label="Report this person" icon="flag-outline" variant="outline" onPress={() => startReport(call.participant)} /></View> : null}
         <Text style={callStyles.footerNote}>You can leave the call at any time.</Text>
       </> : <Empty icon="call-outline" title="No active call" body="Start a call from Home or Connect." action="Go home" onPress={() => setScreen("home")} />}
@@ -2232,7 +2246,7 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
                 <View style={[callStyles.controlCircle, mediaFooter && !mediaFooter.microphoneEnabled && callStyles.controlCircleOff]}><Ionicons name={mediaFooter?.microphoneEnabled ? "mic-outline" : "mic-off-outline"} size={24} color={colors.textPrimary} /></View>
                 <Text style={callStyles.mediaActionText}>{mediaFooter ? mediaFooter.microphoneEnabled ? "Mute" : "Unmute" : "Mic"}</Text>
               </Pressable>
-              <Pressable testID="call-audio-output-control" accessibilityRole="button" accessibilityLabel="Choose audio output" accessibilityState={{ disabled: busy || !mediaFooter || mediaFooter.disabled }} disabled={busy || !mediaFooter || mediaFooter.disabled} onPress={() => mediaFooter?.chooseAudioOutput()} style={[callStyles.mediaAction, (busy || !mediaFooter || mediaFooter.disabled) && s.disabled]}><View style={callStyles.controlCircle}><Ionicons name="volume-high-outline" size={23} color={colors.textPrimary}/></View><Text style={callStyles.mediaActionText}>Speaker</Text></Pressable>
+              <Pressable testID="call-audio-output-control" accessibilityRole="button" accessibilityLabel={mediaFooter?.speakerEnabled ? "Turn speaker off" : "Turn speaker on"} accessibilityState={{ disabled: busy || !mediaFooter || mediaFooter.disabled, selected: Boolean(mediaFooter?.speakerEnabled) }} disabled={busy || !mediaFooter || mediaFooter.disabled} onPress={() => mediaFooter?.toggleSpeaker()} style={[callStyles.mediaAction, (busy || !mediaFooter || mediaFooter.disabled) && s.disabled]}><View style={[callStyles.controlCircle, mediaFooter?.speakerEnabled && callStyles.controlCircleOff]}><Ionicons name={mediaFooter?.speakerEnabled ? "volume-high-outline" : "volume-low-outline"} size={23} color={colors.textPrimary}/></View><Text style={callStyles.mediaActionText}>Speaker</Text></Pressable>
               {call.mode === "VIDEO" ? <Pressable testID="call-camera-control" accessibilityRole="button" accessibilityLabel={mediaFooter ? mediaFooter.cameraEnabled ? "Turn camera off" : "Turn camera on" : "Camera unavailable"} accessibilityState={{ disabled: busy || !mediaFooter || mediaFooter.disabled, selected: Boolean(mediaFooter && !mediaFooter.cameraEnabled) }} disabled={busy || !mediaFooter || mediaFooter.disabled} onPress={() => mediaFooter?.toggleCamera()} style={[callStyles.mediaAction, mediaFooter && !mediaFooter.cameraEnabled && callStyles.mediaActionOff, (busy || !mediaFooter || mediaFooter.disabled) && s.disabled]}>
                 <View style={[callStyles.controlCircle, mediaFooter && !mediaFooter.cameraEnabled && callStyles.controlCircleOff]}><Ionicons name={mediaFooter?.cameraEnabled ? "videocam-outline" : "videocam-off-outline"} size={24} color={colors.textPrimary} /></View>
                 <Text style={callStyles.mediaActionText}>{mediaFooter ? mediaFooter.cameraEnabled ? "Camera off" : "Camera on" : "Camera"}</Text>

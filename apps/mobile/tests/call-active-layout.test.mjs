@@ -18,12 +18,12 @@ test("actual media controls live in pinned footer and use authoritative SDK stat
  assert.match(app,/controlCircle: \{ width: 48, height: 48, borderRadius: 24/);
  assert.match(app,/endCircle: \{ width: 52, height: 52, borderRadius: 26/);
 });
-test("audio output chooser selects only actual SDK returned options after explicit action",()=>{
+test("one-tap speaker toggle selects an actual SDK route with no chooser",()=>{
  assert.match(native,/await sdk.native.AudioSession.getAudioOutputs\(\)/);
- assert.match(native,/audioOutputs\?\.includes\(output\)/);
- assert.match(native,/onPress=\{\(\) => void selectAudioOutput\(output\)\}/);
+ assert.match(native,/callAudioOutput\(Platform\.OS, outputs, !speakerEnabled\)/);
+ assert.match(app,/onPress=\{\(\) => mediaFooter\?\.toggleSpeaker\(\)\}/);
  assert.match(native,/await sdk.native.AudioSession.selectAudioOutput\(output\)/);
- assert.match(native,/defaultOutput: "speaker"/); // pre-existing initial route unchanged
+ assert.match(native,/defaultOutput: "earpiece"/);
 });
 test("remote camera primary surface, local published preview, compact accurate status",()=>{
  assert.match(native,/remoteCamera \? <VideoTrack[^\n]*objectFit="cover" zOrder=\{0\}/);
@@ -34,5 +34,5 @@ test("remote camera primary surface, local published preview, compact accurate s
  assert.match(app,/call.status === "ACTIVE" && call.provider === "LIVEKIT_LOCAL" && call.participant \? <View accessibilityLabel="Private call"/);
  assert.match(app,/<CallElapsed startedAt=\{call.startedAt\}/);
  assert.match(app,/CallStageHalos enabled=\{appIsForeground/);
- assert.match(app,/CallRecordingStatusNotice session=\{session\}/);
+ assert.doesNotMatch(app,/CallRecordingStatusNotice session=\{session\}/);
 });

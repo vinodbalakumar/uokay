@@ -87,3 +87,16 @@ test("the sessions screen owns one dismissible anchored menu and uses authentica
   assert.match(api, /getFavourites\(session: AuthSession\)[\s\S]*?"\/api\/v1\/favourites"/);
   assert.match(api, /updateFavouriteOnlinePreference[\s\S]*?"\/api\/v1\/favourites\/notification-preference"/);
 });
+
+test("Recents and Favourites reload current presence and route calls through the shared action", () => {
+  const screen = readFileSync(join(import.meta.dirname, "../src/SessionsScreen.tsx"), "utf8");
+  const app = readFileSync(join(import.meta.dirname, "../App.tsx"), "utf8");
+  assert.match(screen, /if \(tab === "recents"\) void loadHistoryRef.current\(true\)/);
+  assert.match(screen, /else void loadFavouritesRef.current\(\)/);
+  assert.match(screen, /onPress=\{\(\) => profile && onCall\(profile, "AUDIO"\)\}/);
+  assert.match(screen, /onPress=\{\(\) => onCall\(profile, "VIDEO"\)\}/);
+  assert.match(app, /<SessionsScreen[\s\S]*?onCall=\{\(profile, mode\) => void callProfile\(profile, mode\)\}/);
+  assert.match(app, /previous.online === profile.online/);
+  assert.match(app, /online: profile.online/);
+  assert.match(app, /startDirectCall\(session, target.id, mode, controller.signal\)/);
+});

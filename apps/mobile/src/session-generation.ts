@@ -37,3 +37,16 @@ export async function handleRefreshFailure(
   // account session.
   if (gate.isCurrent(generation) && error.statusCode === 401) await actions.onUnauthorized();
 }
+
+// Access tokens remain related only within the current local session.
+// A delayed response from an old account must never refresh into a new one.
+export function createAccessTokenFamily() {
+  const known = new Set<string>();
+  let current: string | null = null;
+  return {
+    remember(token: string) { known.add(token); current = token; },
+    has(token: string | undefined) { return Boolean(token && known.has(token)); },
+    latest(token: string | undefined) { return token && known.has(token) ? current ?? token : token; },
+    clear() { known.clear(); current = null; },
+  };
+}

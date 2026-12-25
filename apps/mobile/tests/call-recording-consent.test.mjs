@@ -21,13 +21,12 @@ test("Settings exposes the same immediate revocation control", () => {
   assert.match(api, /revokeCallRecordingConsent/);
 });
 
-test("active calls show a fail-closed recording-off readiness notice", () => {
+test("inactive recording has no static call-screen card while consent and readiness protections remain", () => {
   const app = source("../App.tsx");
   const control = source("../src/CallRecordingConsentControl.tsx");
   const api = source("../src/services/api.ts");
-  assert.match(app, /call\.status === "ACTIVE" && session \? <CallRecordingStatusNotice/);
-  assert.match(control, /RECORDING OFF/);
-  assert.match(control, /No recording is taking place/);
-  assert.match(control, /Readiness could not be confirmed, so recording stays off/);
+  assert.doesNotMatch(app, /CallRecordingStatusNotice/);
+  assert.doesNotMatch(control, /RECORDING OFF/);
+  assert.match(control, /No call is recorded from microphone permission alone/);
   assert.match(api, /recording-readiness/);
 });
