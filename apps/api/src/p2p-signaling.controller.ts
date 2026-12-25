@@ -8,7 +8,7 @@ import { configuration } from "./config.js";
 import { assertP2pSignalAccess, P2pSignalError, P2pSignalMailbox } from "./p2p-signaling.js";
 import { data } from "./http.js";
 
-import { P2P_RUNTIME_READY } from "./p2p-runtime-readiness.js";
+import { P2P_ROUTING_READY } from "./p2p-runtime-readiness.js";
 @Controller("calls")
 @UseGuards(UserAuthGuard)
 export class P2pSignalingController {
@@ -47,7 +47,7 @@ export class P2pSignalingController {
   }
 
   private async withAuthorizedCall<T>(userId: string, id: string, work: (call: import("./p2p-signaling.js").P2pCall) => T): Promise<T> {
-    if (!P2P_RUNTIME_READY || configuration.nodeEnv !== "development" || !configuration.livekitQaPairEnabled || configuration.livekitPublicMediaReady) {
+    if (!P2P_ROUTING_READY || configuration.nodeEnv !== "development" || !configuration.livekitQaPairEnabled || configuration.livekitPublicMediaReady) {
       throw new ServiceUnavailableException({ code: "P2P_NOT_READY", message: "Peer-to-peer calls are unavailable." });
     }
     try {

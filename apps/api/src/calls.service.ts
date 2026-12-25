@@ -4,8 +4,8 @@ import type { CallFeedback, CallFeedbackTag as ContractCallFeedbackTag, CallHist
 import { CallMode, CallStatus, Prisma } from "@prisma/client";
 import { AccessToken, RoomServiceClient, TrackSource, WebhookReceiver, type WebhookEvent } from "livekit-server-sdk";
 import { readCallRouting } from "./call-routing-store.js";
-import { P2P_RUNTIME_READY } from "./p2p-runtime-readiness.js";
-import { defaultCallProvider, usableCallProvider, newCallProvider } from "./call-routing-policy.js";
+import { P2P_ROUTING_READY } from "./p2p-runtime-readiness.js";
+import { defaultCallProvider, usableCallProvider, compatibleOneToOneProvider } from "./call-routing-policy.js";
 import { closeLiveKitCallRooms, liveKitCallMediaConfigured, terminateCallsAndCollectMedia, type CallMediaRoom } from "./call-media-rtc.js";
 import { applyProviderPresenceEvent, classifyCallMediaWebhook, summarizeCallMediaStatus, type ProviderPresenceState } from "./call-media-webhook.js";
 import { configuration } from "./config.js";
@@ -313,7 +313,7 @@ export class CallsService {
       });
       if (blocked) continue;
 
-      if (!usableCallProvider(currentQueued.provider, configuration.nodeEnv === "test", P2P_RUNTIME_READY) || currentQueued.provider !== selectedProvider) continue;
+      if (!usableCallProvider(currentQueued.provider, configuration.nodeEnv === "test", P2P_ROUTING_READY) || currentQueued.provider !== selectedProvider) continue;
       const changed = await tx.callSession.updateMany({
         where: { id: queued.id, status: CallStatus.QUEUED, receiverId: null },
         data: { receiverId: userId, status: CallStatus.RINGING },
@@ -794,20 +794,23 @@ export class CallsService {
 
 async function rtcProviderForDirectPair(tx: Prisma.TransactionClient, initiator: string, receiver: string, now: Date): Promise<string> {
   const preference = await routingPreference(tx);
-  if (preference === "P2P") return newCallProvider(preference, currentRoutingCapabilities());
-  if (configuration.livekitQaPairEnabled) return await qaRtcPairAllowed(tx, initiator, receiver, now) ? "LIVEKIT_LOCAL" : "LOCAL_SIMULATION";
-  return rtcProvider();
+  const legacyProvider = configuration.livekitQaPairEnabled
+    ? await qaRtcPairAllowed(tx, initiator, receiver, now) ? "LIVEKIT_LOCAL" : "LOCAL_SIMULATION"
+    : rtcProvider();
+  // No session-bound P2P advertisement is trusted yet. Both peers are unknown,
+  // so even a future mistaken media-only enable cannot issue unsupported P2P.
+  return compatibleOneToOneProvider(preference, currentRoutingCapabilities(), legacyProvider);
 }
 
 function requireUsableCallProvider(provider: string): string {
-  if (!usableCallProvider(provider, configuration.nodeEnv === "test", P2P_RUNTIME_READY)) {
+  if (!usableCallProvider(provider, configuration.nodeEnv === "test", P2P_ROUTING_READY)) {
     throw new ServiceUnavailableException({ code: "CALL_MEDIA_UNAVAILABLE", message: "Calls are unavailable right now. Please try again later." });
   }
   return provider;
 }
 
 function currentRoutingCapabilities() {
-  return { qaPairOnly: configuration.livekitQaPairEnabled, liveKitConfigured: liveKitCallMediaConfigured(), explicitRooms: configuration.livekitCallRoomsExplicitOnly, p2pReady: P2P_RUNTIME_READY };
+  return { qaPairOnly: configuration.livekitQaPairEnabled, liveKitConfigured: liveKitCallMediaConfigured(), explicitRooms: configuration.livekitCallRoomsExplicitOnly, p2pReady: P2P_ROUTING_READY };
 }
 async function routingPreference(tx: Pick<Prisma.TransactionClient, "$queryRaw">) {
   // Isolated legacy-unit test fixtures intentionally lack an actual policy DB.
@@ -815,11 +818,11 @@ async function routingPreference(tx: Pick<Prisma.TransactionClient, "$queryRaw">
   try { return await readCallRouting(tx); } catch { throw new ServiceUnavailableException({ code: "CALL_MEDIA_UNAVAILABLE", message: "Call routing is unavailable." }); }
 }
 async function rtcProviderForNewMatch(tx: Pick<Prisma.TransactionClient, "$queryRaw">) {
-  return newCallProvider(await routingPreference(tx), currentRoutingCapabilities());
+  return compatibleOneToOneProvider(await routingPreference(tx), currentRoutingCapabilities(), rtcProvider());
 }
 async function usablePinnedCallProvider(tx: Prisma.TransactionClient, provider: string, initiatorId: string, receiverId: string, now: Date) {
-  if (!usableCallProvider(provider, configuration.nodeEnv === "test", P2P_RUNTIME_READY)) return false;
-  if (provider === "P2P") return P2P_RUNTIME_READY;
+  if (!usableCallProvider(provider, configuration.nodeEnv === "test", P2P_ROUTING_READY)) return false;
+  if (provider === "P2P") return false; // require revalidated current-session capabilities before accepting P2P
   if (provider === "LIVEKIT_LOCAL") return configuration.livekitQaPairEnabled
     ? await qaRtcPairAllowed(tx, initiatorId, receiverId, now) : rtcProvider() === "LIVEKIT_LOCAL";
   return provider === rtcProvider(); // isolated test-only simulation

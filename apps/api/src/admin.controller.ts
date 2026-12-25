@@ -16,13 +16,13 @@ import { PublicSupportService } from "./public-support.service.js";
 import { ChangeAdminPasswordDto, CreateAdminAccountDto } from "./admin-password.dto.js";
 import { AdminPasswordService } from "./admin-password.service.js";
 import { readCallRouting, writeCallRouting } from "./call-routing-store.js";
-import { P2P_RUNTIME_READY } from "./p2p-runtime-readiness.js";
+import { P2P_ROUTING_READY } from "./p2p-runtime-readiness.js";
 import { callRoutingStatus, canManageCallRouting, routingSelectionDecision } from "./call-routing-policy.js";
 import { liveKitCallMediaConfigured } from "./call-media-rtc.js";
 import { configuration } from "./config.js";
 
 function currentRoutingConfiguration() {
-  return { qaPairOnly: configuration.livekitQaPairEnabled, liveKitConfigured: liveKitCallMediaConfigured(), explicitRooms: configuration.livekitCallRoomsExplicitOnly, p2pReady: P2P_RUNTIME_READY };
+  return { qaPairOnly: configuration.livekitQaPairEnabled, liveKitConfigured: liveKitCallMediaConfigured(), explicitRooms: configuration.livekitCallRoomsExplicitOnly, p2pReady: P2P_ROUTING_READY };
 }
 
 @Controller("admin")

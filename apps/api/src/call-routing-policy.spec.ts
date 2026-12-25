@@ -1,4 +1,4 @@
-import { callRoutingStatus, canManageCallRouting, defaultCallProvider, routingSelectionDecision, usableCallProvider, newCallProvider } from "./call-routing-policy.js";
+import { callRoutingStatus, canManageCallRouting, defaultCallProvider, routingSelectionDecision, usableCallProvider, newCallProvider, compatibleOneToOneProvider, P2P_PROTOCOL } from "./call-routing-policy.js";
 
 const configured = { qaPairOnly: false, liveKitConfigured: true, explicitRooms: true };
 
@@ -44,5 +44,21 @@ describe("persisted selection decisions", () => {
     expect(routingSelectionDecision("LIVEKIT", {...configured,liveKitConfigured:false}, "P2P")).toBe("CHANGE");
     expect(usableCallProvider("P2P",false,true)).toBe(true);
     expect(usableCallProvider("P2P",false,false)).toBe(false);
+  });
+});
+
+describe("mixed app releases remain compatible", () => {
+  const ready = {...configured,p2pReady:true};
+  it("routes an old/old or mixed pair over explicitly available LiveKit despite a selected P2P preference", () => {
+    const legacy = undefined;
+    for(const [a,b] of [[legacy,legacy],[P2P_PROTOCOL,legacy],[legacy,P2P_PROTOCOL],[P2P_PROTOCOL,"FUTURE_PROTOCOL"]]){
+      expect(compatibleOneToOneProvider("P2P",ready,"LIVEKIT_LOCAL",a,b)).toBe("LIVEKIT_LOCAL");
+    }
+  });
+  it("allows P2P only when both verified sessions advertise the exact supported protocol", () => {
+    expect(compatibleOneToOneProvider("P2P",ready,"LIVEKIT_LOCAL",P2P_PROTOCOL,P2P_PROTOCOL)).toBe("P2P");
+    expect(compatibleOneToOneProvider("LIVEKIT",ready,"LIVEKIT_LOCAL",P2P_PROTOCOL,P2P_PROTOCOL)).toBe("LIVEKIT_LOCAL");
+    expect(compatibleOneToOneProvider("P2P",ready,"LOCAL_SIMULATION",P2P_PROTOCOL,undefined)).toBe("P2P_UNAVAILABLE");
+    expect(compatibleOneToOneProvider("P2P",configured,"LIVEKIT_LOCAL",P2P_PROTOCOL,P2P_PROTOCOL)).toBe("P2P_UNAVAILABLE");
   });
 });

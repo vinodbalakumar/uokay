@@ -27,6 +27,17 @@ export function newCallProvider(selected: CallRoutingChoice, config: RoutingConf
   return defaultCallProvider(config);
 }
 
+/** The only supported P2P protocol after the authenticated session-bound
+ * handshake exists. Old clients omit it; unknown future versions do not count. */
+export const P2P_PROTOCOL = "UOKAY_P2P_V1";
+export function compatibleOneToOneProvider(selected: CallRoutingChoice, config: RoutingConfiguration, liveKitProvider: string, callerCapability?: unknown, receiverCapability?: unknown) {
+  if (selected === "LIVEKIT") return liveKitProvider;
+  if (!config.p2pReady) return "P2P_UNAVAILABLE";
+  if (callerCapability === P2P_PROTOCOL && receiverCapability === P2P_PROTOCOL) return "P2P";
+  // Deliberate compatible route, never local simulation or unsupported P2P.
+  return liveKitProvider === "LIVEKIT_LOCAL" ? liveKitProvider : "P2P_UNAVAILABLE";
+}
+
 export function callRoutingStatus(config: RoutingConfiguration, selected: CallRoutingChoice = "LIVEKIT") {
   const liveKitReady = defaultCallProvider(config) === "LIVEKIT_LOCAL";
   return {
@@ -35,7 +46,7 @@ export function callRoutingStatus(config: RoutingConfiguration, selected: CallRo
     liveKitScope: config.qaPairOnly && config.liveKitConfigured ? "QA_PAIR_ONLY" as const : liveKitReady ? "CONFIGURED" as const : "UNAVAILABLE" as const,
     p2pReady: config.p2pReady === true,
     canChangeRoute: config.p2pReady === true || selected === "P2P",
-    p2pUnavailableReason: "Peer-to-peer signaling, TURN credentials and native interoperability are not verified.",
+    p2pUnavailableReason: "Peer-to-peer media, TURN credentials and mixed-client capability negotiation are not verified.",
     groupRoute: "LIVEKIT" as const,
     appliesTo: "NEW_ONE_TO_ONE_CALLS" as const,
   };
