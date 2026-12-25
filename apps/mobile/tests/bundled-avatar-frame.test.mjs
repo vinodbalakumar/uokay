@@ -5,7 +5,7 @@ import test from "node:test";
 test("bundled raster avatars fill both circle and portrait frames instead of inheriting asset dimensions", async () => {
   const component = await readFile(new URL("../src/ProfileAvatar.tsx", import.meta.url), "utf8");
   assert.match(component, /width: frameWidth, height: frameHeight, borderRadius: frameRadius/);
-  assert.match(component, /resizeMode="cover"\s+source=\{localFallback\}\s+style=\{styles\.bundledImage\}/);
+  assert.match(component, /resizeMode="cover"\s+source=\{localFallback\}\s+style=\{\[styles\.bundledImage,/);
   const fill = component.match(/bundledImage: \{ \.\.\.StyleSheet\.absoluteFill, width: "(\d+)%", height: "(\d+)%" \}/);
   assert.ok(fill, "explicit dimensions must override React Native's bundled image source dimensions");
   for (const [width, height] of [[52, 52], [118, 136]]) {

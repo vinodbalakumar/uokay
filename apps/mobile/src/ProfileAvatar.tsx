@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Ionicons } from "@expo/vector-icons";
 import { Image, StyleSheet, View, type StyleProp, type ViewStyle } from "react-native";
 import { chooseAvatarImageSource, type ResolvedAvatarImage } from "./avatar-image";
@@ -31,35 +31,28 @@ export function ProfileAvatar({ imageUri, fallbackImageUri, displayName, size = 
   const frameRadius = borderRadius ?? (variant === "circle" ? Math.min(frameWidth, frameHeight) / 2 : 14);
   const [failedPrimaryUri, setFailedPrimaryUri] = useState<string | null>(null);
   const [failedFallbackUri, setFailedFallbackUri] = useState<string | null>(null);
-  const [failedBundledKey, setFailedBundledKey] = useState<string | null>(null);
   const resolvedImage = chooseAvatarImageSource(imageUri, fallbackImageUri, failedPrimaryUri, failedFallbackUri);
   useEffect(() => {
     setFailedPrimaryUri(null);
     setFailedFallbackUri(null);
-    setFailedBundledKey(null);
   }, [imageUri, fallbackImageUri, gender]);
 
   const label = displayName?.trim() || "UOkay member";
   const illustrationKey = parseAvatarIllustration(fallbackImageUri)?.assetKey ?? temporaryAvatarKey(gender);
   const localFallback = bundledAvatarSource(illustrationKey);
   const illustration = parseAvatarIllustration(illustrationKey);
+  const originalArt = illustration
+    ? <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.illustration]}><DefaultAvatarArt assetKey={illustrationKey} width={frameWidth} height={frameHeight} borderRadius={frameRadius} /></View>
+    : <Ionicons accessibilityLabel={`Avatar artwork unavailable for ${label}`} name="person-circle-outline" size={Math.min(frameWidth, frameHeight) * 0.7} color={colors.textMuted} />;
+  const fallback = localFallback
+    ? <BundledAvatarImage key={illustrationKey} localFallback={localFallback} label={label}>{originalArt}</BundledAvatarImage>
+    : originalArt;
   return (
     <View
       accessibilityLabel={`${label}${online ? ", online" : ""}`}
       accessibilityRole="image"
       style={[styles.avatar, { width: frameWidth, height: frameHeight, borderRadius: frameRadius }, variant === "portrait" && styles.portrait, style]}
     >
-      {/* Keep the assigned illustration visible beneath network images. A stalled
-          remote photo must never leave an empty avatar while Image is loading. */}
-      {illustration ? <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.illustration]}><DefaultAvatarArt assetKey={illustrationKey} width={frameWidth} height={frameHeight} borderRadius={frameRadius} /></View> : null}
-      {localFallback && failedBundledKey !== illustrationKey ? <Image
-        accessible={!resolvedImage}
-        accessibilityLabel={!resolvedImage ? `Profile avatar for ${label}` : undefined}
-        onError={() => setFailedBundledKey(illustrationKey)}
-        resizeMode="cover"
-        source={localFallback}
-        style={styles.bundledImage}
-      /> : null}
       {resolvedImage ? <RemoteAvatarImage
         key={`${resolvedImage.role}:${resolvedImage.uri}`}
         image={resolvedImage}
@@ -67,25 +60,47 @@ export function ProfileAvatar({ imageUri, fallbackImageUri, displayName, size = 
         onError={() => resolvedImage.role === "primary"
           ? setFailedPrimaryUri(resolvedImage.uri)
           : setFailedFallbackUri(resolvedImage.uri)}
-      /> : null}
-      {!resolvedImage && !localFallback && !illustration ? <Ionicons accessibilityLabel={`Avatar artwork unavailable for ${label}`} name="person-circle-outline" size={Math.min(frameWidth, frameHeight) * 0.7} color={colors.textMuted} /> : null}
+      >{fallback}</RemoteAvatarImage> : fallback}
       {online ? <View accessibilityElementsHidden style={[styles.onlineDot, { width: onlineDotSize ?? Math.max(10, size * 0.19), height: onlineDotSize ?? Math.max(10, size * 0.19), borderRadius: size / 2, borderWidth: Math.max(1, size * 0.035) }]} /> : null}
     </View>
   );
 }
 
-// Readiness belongs to the keyed image, not to other profile metadata.
-function RemoteAvatarImage({ image, label, onError }: { image: ResolvedAvatarImage; label: string; onError: () => void }) {
+// Readiness belongs to this keyed source. Loading layers are invisible, and
+// once loaded the fallback unmounts so alpha cannot reveal another portrait.
+function RemoteAvatarImage({ image, label, onError, children }: { image: ResolvedAvatarImage; label: string; onError: () => void; children: React.ReactNode }) {
   const [loaded, setLoaded] = useState(false);
-  return <Image
-    accessible={loaded}
-    accessibilityLabel={`Profile image for ${label}`}
-    onLoad={() => setLoaded(true)}
-    onError={onError}
-    resizeMode="cover"
-    source={{ uri: image.uri }}
-    style={[StyleSheet.absoluteFill, { opacity: loaded ? 1 : 0 }]}
-  />;
+  const mounted = useRef(false);
+  useLayoutEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  return <>
+    {!loaded ? children : null}
+    <Image
+      accessible={loaded}
+      accessibilityLabel={`Profile image for ${label}`}
+      onLoad={() => { if (mounted.current) setLoaded(true); }}
+      onError={() => { if (mounted.current) { setLoaded(false); onError(); } }}
+      resizeMode="cover"
+      source={{ uri: image.uri }}
+      style={[StyleSheet.absoluteFill, { opacity: loaded ? 1 : 0, backgroundColor: loaded ? colors.pinkSurface : "transparent" }]}
+    />
+  </>;
+}
+
+function BundledAvatarImage({ localFallback, label, children }: { localFallback: NonNullable<ReturnType<typeof bundledAvatarSource>>; label: string; children: React.ReactNode }) {
+  const [loaded, setLoaded] = useState(false);
+  const [failed, setFailed] = useState(false);
+  return <>
+    {!loaded || failed ? children : null}
+    {!failed ? <Image
+      accessible={loaded}
+      accessibilityLabel={loaded ? `Profile avatar for ${label}` : undefined}
+      onLoad={() => setLoaded(true)}
+      onError={() => { setLoaded(false); setFailed(true); }}
+      resizeMode="cover"
+      source={localFallback}
+      style={[styles.bundledImage, { opacity: loaded ? 1 : 0, backgroundColor: loaded ? colors.pinkSurface : "transparent" }]}
+    /> : null}
+  </>;
 }
 
 const styles = StyleSheet.create({

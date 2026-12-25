@@ -47,6 +47,21 @@ test("a decoded avatar remains mounted when only fallback metadata changes", asy
     chooseAvatarImageSource(unchangedUrl, "uokay-avatar:male-02")
   );
   assert.match(component, /<RemoteAvatarImage\s+key=\{\x60\$\{resolvedImage\.role\}:\$\{resolvedImage\.uri\}\x60\}/);
-  assert.match(component, /function RemoteAvatarImage[\s\S]*?onLoad=\{\(\) => setLoaded\(true\)\}[\s\S]*?opacity: loaded \? 1 : 0/);
+  assert.match(component, /function RemoteAvatarImage[\s\S]*?onLoad=\{\(\) => \{ if \(mounted.current\) setLoaded\(true\); \}\}[\s\S]*?opacity: loaded \? 1 : 0/);
   assert.doesNotMatch(component, /loadedRemoteUri|setLoadedRemoteUri/);
+});
+
+test("loaded remote and bundled photos remove the underlying artwork; stale remote events are scoped", async () => {
+  const source = await readFile(new URL("../src/ProfileAvatar.tsx", import.meta.url), "utf8");
+  const remote = source.slice(source.indexOf("function RemoteAvatarImage"), source.indexOf("function BundledAvatarImage"));
+  const bundled = source.slice(source.indexOf("function BundledAvatarImage"), source.indexOf("const styles"));
+  assert.match(remote, /\{!loaded \? children : null\}/);
+  assert.match(remote, /opacity: loaded \? 1 : 0/);
+  assert.match(remote, /mounted.current = false/);
+  assert.match(remote, /onError=\{\(\) => \{ if \(mounted.current\)/);
+  assert.match(bundled, /\{!loaded \|\| failed \? children : null\}/);
+  assert.match(bundled, /\{!failed \? <Image/);
+  assert.match(bundled, /opacity: loaded \? 1 : 0/);
+  assert.match(bundled, /setLoaded\(false\); setFailed\(true\)/);
+  assert.match(source, /<BundledAvatarImage key=\{illustrationKey\}/);
 });
