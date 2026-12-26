@@ -21,7 +21,7 @@ test("Connect Plus opens app-root persistent waiting controller rather than owni
 });
 test("confirmed lease alone creates the bubble, collapsing neither renews nor releases by itself",()=>{
   const sheet=read("../src/ConnectCallPreferencesSheet.tsx"),bubble=read("../src/WaitingRoomBubble.tsx");
-  assert.match(sheet,/active.current=\{session:target,lease:joined\};setLease\(joined\);onClose\(\)/);
+  assert.match(sheet,/active.current=\{session:target,lease:joined\};confirmRef.current\(joined\);setLease\(joined\);onClose\(\)/);
   assert.match(sheet,/\},\[session.user.id\]\)/);
   assert.match(sheet,/\},\[lease\?\.id,lease\?\.expiresAt\]\)/);
   assert.match(sheet,/if\(active.current\)\{onClose\(\);return;\}/);

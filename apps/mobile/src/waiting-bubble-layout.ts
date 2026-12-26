@@ -1,4 +1,4 @@
-export const WAITING_BUBBLE_SIZE = 58;
+export const WAITING_BUBBLE_SIZE = 66;
 const MARGIN = 12;
 const BOTTOM_CLEARANCE = 76;
 export type BubblePoint = {x:number;y:number};

@@ -23,7 +23,7 @@ test("one-tap speaker toggle selects an actual SDK route with no chooser",()=>{
  assert.match(native,/callAudioOutput\(Platform\.OS, outputs, !speakerEnabled\)/);
  assert.match(app,/onPress=\{\(\) => mediaFooter\?\.toggleSpeaker\(\)\}/);
  assert.match(native,/await sdk.native.AudioSession.selectAudioOutput\(output\)/);
- assert.match(native,/defaultOutput: "earpiece"/);
+ assert.match(native,/defaultOutput: initialMicrophoneMuted && mode === "AUDIO" \? "speaker" : "earpiece"/);
 });
 test("remote camera primary surface, local published preview, compact accurate status",()=>{
  assert.match(native,/remoteCamera && faceGate\.open \? <VideoTrack[^\n]*objectFit="cover" zOrder=\{0\}/);

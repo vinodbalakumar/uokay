@@ -48,6 +48,7 @@ import { formatPresenceSchedule, presenceColor, presenceLabel } from "./src/pres
 import { CelebrityConnectScreen } from "./src/CelebrityConnectScreen";
 import { CreatorSpotlightScreen } from "./src/CreatorSpotlightScreen";
 import { ConnectScreen } from "./src/ConnectScreen";
+import { waitingCallOrigin, type ConfirmedWaiting } from "./src/waiting-call-defaults";
 import { ConnectCallPreferencesSheet } from "./src/ConnectCallPreferencesSheet";
 import { NearbyFriendsScreen } from "./src/NearbyFriendsScreen";
 import type { NearbyDiscoveryResponse } from "./src/nearby-discovery";
@@ -359,8 +360,13 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
   const [presenceSaving, setPresenceSaving] = useState(false);
   const [presenceError, setPresenceError] = useState("");
   const [randomSheetOpen, setRandomSheetOpen] = useState(false);
+  const waitingConfirmationRef = useRef<ConfirmedWaiting|null>(null);
+  const waitingOriginCallRef = useRef<{userId:string;callId:string}|null>(null);
+  const rememberWaitingOrigin = useCallback((current: CallSession | null, userId:string) => {
+    if (current && waitingCallOrigin(current,userId,waitingConfirmationRef.current,Date.now())) waitingOriginCallRef.current={userId,callId:current.id};
+  },[]);
   const [waitingSheetOwner, setWaitingSheetOwner] = useState<string | null>(null);
-  useEffect(() => { setWaitingSheetOwner(null); }, [session?.user.id]);
+  useEffect(() => { setWaitingSheetOwner(null); waitingConfirmationRef.current=null; waitingOriginCallRef.current=null; }, [session?.user.id]);
   const [randomPricing, setRandomPricing] = useState<RandomConnectPricing | null>(null);
   const [randomPricingError, setRandomPricingError] = useState(false);
   const [message, setMessage] = useState("");
@@ -515,6 +521,7 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
         locallyEndingId: userEndedCallIdRef.current, terminalKeys: terminalCallKeysRef.current,
         previousEnded: before?.status === "ENDED",
       })) return null;
+      rememberWaitingOrigin(current,targetSession.user.id);
       callRef.current = current;
       setCall(current);
       setCallRecoveryError("");
@@ -1212,6 +1219,7 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
         const latest = await getCall(session, call.id);
         if (!mounted || userEndedCallIdRef.current === call.id || sessionRef.current?.user.id !== session.user.id || callRef.current?.id !== call.id || terminalCallKeysRef.current.has(callKey(session.user.id, call.id))) return;
         if (["ENDED", "CANCELLED", "DECLINED", "MISSED", "FAILED"].includes(latest.status)) terminalCallKeysRef.current.add(callKey(session.user.id, latest.id));
+        rememberWaitingOrigin(latest,session.user.id);
         callRef.current = latest;
         setCall(latest);
         const neverConnected = !latest.startedAt && ["ENDED", "CANCELLED", "DECLINED", "MISSED", "FAILED"].includes(latest.status);
@@ -1273,6 +1281,7 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
         const latestCall = callRef.current;
         if (latestCall && ["QUEUED", "RINGING", "ACTIVE"].includes(latestCall.status)) return;
         if (!current || !["QUEUED", "RINGING", "ACTIVE"].includes(current.status) || userEndedCallIdRef.current === current.id || terminalCallKeysRef.current.has(callKey(session.user.id, current.id))) return;
+        rememberWaitingOrigin(current,session.user.id);
         callRef.current = current;
         setCallDirection(current.direction ?? "OUTGOING");
         setCall(current);
@@ -1561,6 +1570,7 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
     try {
       const accepted = await acceptCall(session, call.id);
       if (sessionRef.current?.user.id !== session.user.id || callRef.current?.id !== requestedCallId || terminalCallKeysRef.current.has(callKey(session.user.id, requestedCallId))) return;
+      rememberWaitingOrigin(accepted,session.user.id);
       callRef.current = accepted; setCall(accepted); setScreen("call");
       if (accepted.status !== "ACTIVE" || accepted.provider !== "LIVEKIT_LOCAL" && accepted.provider !== "P2P") notify("Calls are unavailable right now. Please try again later.", true);
       else notify("Call accepted. Connecting your audio session.");
@@ -2292,6 +2302,7 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
     onBlock={() => { if (displayPerson) block(displayPerson); }}
   />;
 
+  const waitingOriginCall = Boolean(session && call && (waitingOriginCallRef.current?.userId === session.user.id && waitingOriginCallRef.current.callId === call.id || waitingCallOrigin(call,session.user.id,waitingConfirmationRef.current,Date.now())));
   const callHasMediaProvider = call?.provider === "LIVEKIT_LOCAL" || call?.provider === "P2P";
   const unavailableLegacyCall = Boolean(call && !callHasMediaProvider && ["QUEUED","RINGING","ACTIVE"].includes(call.status));
   const incomingRinging = Boolean(call && callDirection === "INCOMING" && call.status === "RINGING");
@@ -2341,7 +2352,7 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
           {!unavailableLegacyCall && call.status === "ACTIVE" && call.startedAt ? <CallElapsed startedAt={call.startedAt} /> : null}
           {!unavailableLegacyCall && !activeVideoSurface && isCallEngaged && call.status !== "ACTIVE" ? <Text style={callStyles.statusCopy}>{incomingRinging ? "Accept when you're ready." : call.status === "QUEUED" ? "Looking for someone available." : `Waiting for ${call.participant?.nickname ?? "them"} to answer.`}</Text> : null}
         </View>
-        {call.status === "ACTIVE" && call.provider === "LIVEKIT_LOCAL" && session && localMediaStoppedCallId !== call.id ? <View style={[callStyles.media, activeVideoSurface && callStyles.videoMedia]}><LiveMediaCall session={session} callId={call.id} mode={call.mode} registerLocalStop={registerCallMediaStop} registerControls={registerActiveMediaControls} /></View> : call.status === "ACTIVE" && call.provider === "P2P" && session && localMediaStoppedCallId !== call.id ? <View style={[callStyles.media, activeVideoSurface && callStyles.videoMedia]}><P2pMediaCall key={call.id} session={session} callId={call.id} mode={call.mode} registerLocalStop={registerCallMediaStop} registerControls={registerActiveMediaControls} /></View> : call.status === "ACTIVE" && localMediaStoppedCallId !== call.id ? <Notice text="Calls are unavailable right now. Please try again later." /> : null}
+        {call.status === "ACTIVE" && call.provider === "LIVEKIT_LOCAL" && session && localMediaStoppedCallId !== call.id ? <View style={[callStyles.media, activeVideoSurface && callStyles.videoMedia]}><LiveMediaCall session={session} callId={call.id} mode={call.mode} initialMicrophoneMuted={waitingOriginCall} registerLocalStop={registerCallMediaStop} registerControls={registerActiveMediaControls} /></View> : call.status === "ACTIVE" && call.provider === "P2P" && session && localMediaStoppedCallId !== call.id ? <View style={[callStyles.media, activeVideoSurface && callStyles.videoMedia]}><P2pMediaCall key={call.id} session={session} callId={call.id} mode={call.mode} initialMicrophoneMuted={waitingOriginCall} registerLocalStop={registerCallMediaStop} registerControls={registerActiveMediaControls} /></View> : call.status === "ACTIVE" && localMediaStoppedCallId !== call.id ? <Notice text="Calls are unavailable right now. Please try again later." /> : null}
         {call.status === "ACTIVE" ? <Pressable testID="call-report-person" accessibilityRole="button" accessibilityLabel="Report this person" onPress={() => startReport(call.participant)} style={callStyles.reportAction}><Ionicons name="flag-outline" size={16} color={colors.textSecondary} /><Text style={callStyles.reportText}>Report this person</Text></Pressable> : null}
         </View>
       </> : <Empty icon="call-outline" title="No active call" body="Start a call from Home or Connect." action="Go home" onPress={() => setScreen("home")} />}
@@ -2430,7 +2441,7 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
       else if (screen === "wallet") setScreen(walletReturnScreen);
       else closeProfileChild();
     }}
-  ><StatusBar style="dark" />{session && wide && tabBar ? <View style={s.wideShell}>{tabBar}<View style={s.wideContent}>{page}</View></View> : <View style={{ flex: 1 }}>{page}{!wide && tabBar}</View>}{session && !["welcome","auth","verify","onboarding"].includes(screen) ? <ConnectCallPreferencesSheet key={session.user.id} session={session} visible={waitingSheetOwner === session.user.id} engaged={Boolean(returnableCall)} onOpen={() => setWaitingSheetOwner(session.user.id)} onClose={() => setWaitingSheetOwner(null)} onEnded={text => notify(text,true)} /> : null}<LegalDocumentSheet visible={legalDocument !== null} document={legalDocument ?? "terms"} onClose={() => setLegalDocument(null)} /><RandomCallTypeSheet visible={randomSheetOpen} choices={randomCallModeChoices} pricing={randomPricing} pricingError={randomPricingError} onClose={() => setRandomSheetOpen(false)} onMatch={(mode) => { setRandomSheetOpen(false); void match(mode); }} onOpenCallSettings={() => { setRandomSheetOpen(false); openProfileRoute("callAvailability"); }} /></SafeAreaView>}<NativePushRegistration session={session} favouriteAlertsEnabled={favouritesState.notifyWhenOnline} onOpenFavourites={openFavouritesFromPush} onOpenIncomingCall={openIncomingCallFromPush} /></SafeAreaProvider></LanguageProvider>;
+  ><StatusBar style="dark" />{session && wide && tabBar ? <View style={s.wideShell}>{tabBar}<View style={s.wideContent}>{page}</View></View> : <View style={{ flex: 1 }}>{page}{!wide && tabBar}</View>}{session && !["welcome","auth","verify","onboarding"].includes(screen) ? <ConnectCallPreferencesSheet key={session.user.id} session={session} visible={waitingSheetOwner === session.user.id} engaged={Boolean(returnableCall)} onOpen={() => setWaitingSheetOwner(session.user.id)} onClose={() => setWaitingSheetOwner(null)} onEnded={text => notify(text,true)} onLeaseConfirmed={lease => { waitingConfirmationRef.current={userId:session.user.id,mode:lease.mode,confirmedAt:Date.now()}; }} onLeaseCleared={() => { if(waitingConfirmationRef.current?.userId===session.user.id) waitingConfirmationRef.current=null; }} /> : null}<LegalDocumentSheet visible={legalDocument !== null} document={legalDocument ?? "terms"} onClose={() => setLegalDocument(null)} /><RandomCallTypeSheet visible={randomSheetOpen} choices={randomCallModeChoices} pricing={randomPricing} pricingError={randomPricingError} onClose={() => setRandomSheetOpen(false)} onMatch={(mode) => { setRandomSheetOpen(false); void match(mode); }} onOpenCallSettings={() => { setRandomSheetOpen(false); openProfileRoute("callAvailability"); }} /></SafeAreaView>}<NativePushRegistration session={session} favouriteAlertsEnabled={favouritesState.notifyWhenOnline} onOpenFavourites={openFavouritesFromPush} onOpenIncomingCall={openIncomingCallFromPush} /></SafeAreaProvider></LanguageProvider>;
 }
 
 function Loading({ label }: { label: string }) { return <View style={s.loading}><ActivityIndicator color={colors.primaryButton} /><Text style={s.small}>{label}</Text></View>; }

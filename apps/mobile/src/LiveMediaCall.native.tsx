@@ -11,7 +11,7 @@ import { callMediaStatusLabel } from "./call-media-status";
 import { createLiveMediaCleanup } from "./live-media-cleanup";
 import { colors } from "./theme";
 import { currentCameraFacing, countCameraInputs, flipPublishedCamera, type CameraFacing } from "./call-camera-flip";
-import { callAudioOutput } from "./call-audio-route";
+import { callAudioOutput, initialCallAudioOutput } from "./call-audio-route";
 import { useVideoFaceRenderGate } from "./use-video-face-render-gate";
 import { startCallBackgroundAudio, stopCallBackgroundAudio, subscribeCallBackgroundAudioStopped } from "./call-background-audio";
 import { rtcQaStatsEnabled, summarizeRtpStats } from "./rtc-qa-stats";
@@ -32,7 +32,7 @@ export type CallFooterMediaControls = {
 };
 type RegisterCallControls = (callId: string, controls: CallFooterMediaControls) => () => void;
 
-export function LiveMediaCall({ session, callId, mode, registerLocalStop, registerControls }: { session: AuthSession; callId: string; mode: CallMode; registerLocalStop: RegisterLocalStop; registerControls: RegisterCallControls }) {
+export function LiveMediaCall({ session, callId, mode, initialMicrophoneMuted=false, registerLocalStop, registerControls }: { session: AuthSession; callId: string; mode: CallMode; initialMicrophoneMuted?: boolean; registerLocalStop: RegisterLocalStop; registerControls: RegisterCallControls }) {
   const [credentials, setCredentials] = useState<{ serverUrl: string; participantToken: string } | null>(null);
   const [sdk, setSdk] = useState<{ native: LiveKitNative; client: LiveKitClient } | null>(null);
   const [error, setError] = useState("");
@@ -67,14 +67,14 @@ export function LiveMediaCall({ session, callId, mode, registerLocalStop, regist
   if (isExpoGo) return <Text style={s.message}>Audio and video calls need the UOkay development build. Expo Go does not include the call module.</Text>;
   if (error) return <Text style={s.error}>{error}</Text>;
   if (!sdk || !credentials) return <ActivityIndicator color={colors.primary} />;
-  return <><NativeRoom {...credentials} callId={callId} mode={mode} sdk={sdk} registerLocalStop={registerLocalStop} registerControls={registerControls} onRetry={() => {
+  return <><NativeRoom {...credentials} callId={callId} mode={mode} initialMicrophoneMuted={initialMicrophoneMuted} sdk={sdk} registerLocalStop={registerLocalStop} registerControls={registerControls} onRetry={() => {
     setCredentials(null);
     setError("");
     setCredentialAttempt(value => value + 1);
   }} /><CallRecordingInlineStatus session={session} callId={callId} /></>;
 }
 
-function NativeRoom({ serverUrl, participantToken, callId, mode, sdk, onRetry, registerLocalStop, registerControls }: { serverUrl: string; participantToken: string; callId: string; mode: CallMode; sdk: { native: LiveKitNative; client: LiveKitClient }; onRetry: () => void; registerLocalStop: RegisterLocalStop; registerControls: RegisterCallControls }) {
+function NativeRoom({ serverUrl, participantToken, callId, mode, initialMicrophoneMuted, sdk, onRetry, registerLocalStop, registerControls }: { serverUrl: string; participantToken: string; callId: string; mode: CallMode; initialMicrophoneMuted:boolean; sdk: { native: LiveKitNative; client: LiveKitClient }; onRetry: () => void; registerLocalStop: RegisterLocalStop; registerControls: RegisterCallControls }) {
   // One-to-one mobile calls use a bounded single camera layer. This avoids
   // decoder churn (180p/360p/8px transitions) and multiple encoders on low-RAM QA
   // devices. Transport congestion control still adapts bandwidth/framerate.
@@ -129,7 +129,7 @@ function NativeRoom({ serverUrl, participantToken, callId, mode, sdk, onRetry, r
           ensureActive();
           await sdk.native.AudioSession.configureAudio({
             android: { audioTypeOptions: sdk.native.AndroidAudioTypePresets.communication, preferredOutputList: ["bluetooth", "headset", "earpiece", "speaker"] },
-            ios: { defaultOutput: "earpiece" },
+            ios: { defaultOutput: initialMicrophoneMuted && mode === "AUDIO" ? "speaker" : "earpiece" },
           });
           ensureActive();
           await sdk.native.AudioSession.setDefaultRemoteAudioTrackVolume(1);
@@ -148,7 +148,7 @@ function NativeRoom({ serverUrl, participantToken, callId, mode, sdk, onRetry, r
         return cleanup();
       },
     };
-  }, [room, sdk, callId]);
+  }, [room, sdk, callId, mode, initialMicrophoneMuted]);
 
   useEffect(() => registerLocalStop(mediaLifecycle.cleanup), [mediaLifecycle, registerLocalStop]);
 
@@ -198,11 +198,11 @@ function NativeRoom({ serverUrl, participantToken, callId, mode, sdk, onRetry, r
 
   const LiveKitRoom = sdk.native.LiveKitRoom;
   return <LiveKitRoom room={room} serverUrl={serverUrl} token={participantToken} connect={audioReady} audio={false} video={false} connectOptions={{ autoSubscribe: true }} onDisconnected={() => { if (audioReady && !mediaLifecycle.isDisposed()) failMedia("Call media disconnected."); }} onError={error => { if (!mediaLifecycle.isDisposed()) failMedia(error.message); }}>
-    <NativeRoomControls callId={callId} mode={mode} room={room} sdk={sdk} registerControls={registerControls} backgroundNotice={backgroundNotice} isMediaStopped={mediaLifecycle.isDisposed} onUnsafeCamera={failMedia} diagnostics={rtcQaStatsEnabled(process.env.EXPO_PUBLIC_RTC_QA_STATS, serverUrl)} />
+    <NativeRoomControls callId={callId} mode={mode} initialMicrophoneMuted={initialMicrophoneMuted} room={room} sdk={sdk} registerControls={registerControls} backgroundNotice={backgroundNotice} isMediaStopped={mediaLifecycle.isDisposed} onUnsafeCamera={failMedia} diagnostics={rtcQaStatsEnabled(process.env.EXPO_PUBLIC_RTC_QA_STATS, serverUrl)} />
   </LiveKitRoom>;
 }
 
-function NativeRoomControls({ callId, mode, room, sdk, diagnostics, registerControls, backgroundNotice, isMediaStopped, onUnsafeCamera }: { callId: string; mode: CallMode; room: InstanceType<LiveKitClient["Room"]>; sdk: { native: LiveKitNative; client: LiveKitClient }; diagnostics: boolean; registerControls: RegisterCallControls; backgroundNotice: string; isMediaStopped: () => boolean; onUnsafeCamera: (message: string) => void }) {
+function NativeRoomControls({ callId, mode, initialMicrophoneMuted, room, sdk, diagnostics, registerControls, backgroundNotice, isMediaStopped, onUnsafeCamera }: { callId: string; mode: CallMode; initialMicrophoneMuted:boolean; room: InstanceType<LiveKitClient["Room"]>; sdk: { native: LiveKitNative; client: LiveKitClient }; diagnostics: boolean; registerControls: RegisterCallControls; backgroundNotice: string; isMediaStopped: () => boolean; onUnsafeCamera: (message: string) => void }) {
   const connection = sdk.native.useConnectionState();
   const cameraTracks = sdk.native.useTracks(mode === "VIDEO" ? [sdk.client.Track.Source.Camera] : []);
   const tracks = sdk.native.useTracks(mode === "VIDEO" ? [sdk.client.Track.Source.Camera, sdk.client.Track.Source.Microphone] : [sdk.client.Track.Source.Microphone], { onlySubscribed: true });
@@ -314,9 +314,11 @@ function NativeRoomControls({ callId, mode, room, sdk, diagnostics, registerCont
     initialPublication.current = true;
     void (async () => {
       const errors: string[] = [];
-      try {
+      // Waiting-origin receivers start receive-only: the SDK room also uses audio={false}.
+      // No startup microphone capture or publication occurs before their explicit Unmute.
+      if (!initialMicrophoneMuted) try {
         if (!(await getRecordingPermissionsAsync()).granted) throw new Error("Microphone permission required.");
-        if (!mounted.current || room.state !== "connected" || AppState.currentState !== "active") return;
+        if (!mounted.current || isMediaStopped() || room.state !== "connected" || AppState.currentState !== "active") return;
         await room.localParticipant.setMicrophoneEnabled(true);
         if (!room.localParticipant.isMicrophoneEnabled) errors.push("Microphone did not publish. Retry using Unmute mic.");
       } catch { errors.push("Microphone could not start. Check permission or device and retry."); }
@@ -334,15 +336,15 @@ function NativeRoomControls({ callId, mode, room, sdk, diagnostics, registerCont
       }
       try {
         const outputs = await sdk.native.AudioSession.getAudioOutputs();
-        const output = callAudioOutput(Platform.OS, outputs, false) ?? callAudioOutput(Platform.OS, outputs, true);
+        const output = initialCallAudioOutput(Platform.OS,outputs,initialMicrophoneMuted && mode === "AUDIO");
         if (output && mounted.current && room.state === "connected") {
           await sdk.native.AudioSession.selectAudioOutput(output);
-          if (mounted.current) setSpeakerEnabled(output === "speaker" || output === "force_speaker");
+          if (mounted.current) setSpeakerEnabled(output === "speaker" || output === "force_speaker" || (Platform.OS === "ios" && output === "default" && initialMicrophoneMuted && mode === "AUDIO"));
         }
       } catch { /* Keep the native route when enumeration is unavailable. */ }
       if (mounted.current) { setCaptureError(errors.join(" ")); setCaptureReady(true); }
     })();
-  }, [connection, mode, room, reconcileCamera, sdk, isMediaStopped]);
+  }, [connection, mode, room, reconcileCamera, sdk, isMediaStopped, initialMicrophoneMuted]);
   useEffect(() => {
     if (connection === "connected" && mode === "VIDEO" && cameraForeground && cameraWanted.current) {
       void reconcileCamera().catch(() => { if (mounted.current) setCaptureError("Camera could not resume. Use the camera button to retry."); });
@@ -394,8 +396,11 @@ function NativeRoomControls({ callId, mode, room, sdk, diagnostics, registerCont
       if (kind === "audio") {
         const enabling = !room.localParticipant.isMicrophoneEnabled;
         if (enabling && !(await getRecordingPermissionsAsync()).granted) throw new Error("Microphone permission required.");
-        if (enabling && AppState.currentState !== "active") return;
+        if (enabling && (!mounted.current || isMediaStopped() || room.state !== "connected" || AppState.currentState !== "active")) return;
         await room.localParticipant.setMicrophoneEnabled(enabling);
+        if (enabling && (!mounted.current || isMediaStopped() || room.state !== "connected" || AppState.currentState !== "active")) {
+          await room.localParticipant.setMicrophoneEnabled(false); return;
+        }
       }
       else {
         if (!appForeground.current || AppState.currentState !== "active") return;
@@ -415,11 +420,15 @@ function NativeRoomControls({ callId, mode, room, sdk, diagnostics, registerCont
       const outputs = await sdk.native.AudioSession.getAudioOutputs();
       const output = callAudioOutput(Platform.OS, outputs, !speakerEnabled);
       if (!output || !mounted.current || room.state !== "connected") throw new Error("Audio route unavailable");
+      if (Platform.OS === "ios" && speakerEnabled && initialMicrophoneMuted && mode === "AUDIO") {
+        await sdk.native.AudioSession.configureAudio({ios:{defaultOutput:"earpiece"}});
+      }
+      if (!mounted.current || isMediaStopped() || room.state !== "connected") return;
       await sdk.native.AudioSession.selectAudioOutput(output);
       if (mounted.current) { setSpeakerEnabled(!speakerEnabled); setCaptureError(""); }
     } catch { if (mounted.current) setCaptureError("Could not change the audio output. Try again."); }
     finally { controlLock.current = false; if (mounted.current) setControlBusy(false); }
-  }, [captureReady, room, sdk, speakerEnabled, isMediaStopped]);
+  }, [captureReady, room, sdk, speakerEnabled, isMediaStopped, initialMicrophoneMuted, mode]);
   const remoteCamera = cameraTracks.filter(sdk.native.isTrackReference).find(track => !track.participant.isLocal && track.publication.isSubscribed && track.publication.track && !track.publication.isMuted);
   const localCamera = cameraTracks.filter(sdk.native.isTrackReference).find(track => track.participant.isLocal && track.publication.track && !track.publication.isMuted);
   // The room's authenticated remote participant and actually decoded camera
