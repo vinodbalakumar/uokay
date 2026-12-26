@@ -47,11 +47,20 @@ $privateSpinVideoFlag = Resolve-QaPrivateSpinVideoFlag -Enabled $EnablePrivateSp
 $priorSpinVideoFlag = [Environment]::GetEnvironmentVariable('EXPO_PUBLIC_SPIN_QA_ADS','Process')
 
 $buildId = "android-$($commit.Substring(0,12))-$(Get-Date -Format yyyyMMdd-HHmmss)-$PID"
-$stageRoot = 'C:\Build'
-$canonicalStage = Join-Path $stageRoot 'qa'
-New-Item -ItemType Directory -Force -Path $stageRoot | Out-Null
+$stageRoot = 'C:\UOKAY'
+$canonicalStage = Join-Path $stageRoot 'UOK temp'
+if ($Repository -cne (Join-Path $stageRoot 'source')) { throw 'Build repository must be C:\UOKAY\source.' }
 $rootItem = Get-Item -LiteralPath $stageRoot -Force
-if ($rootItem.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'C:\Build must not be a reparse point.' }
+if (-not $rootItem.PSIsContainer -or ($rootItem.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'C:\UOKAY must be a real directory.' }
+$sourceItem = Get-Item -LiteralPath $Repository -Force
+if (-not $sourceItem.PSIsContainer -or ($sourceItem.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'Canonical source must be a real directory.' }
+$outRoot = Join-Path $stageRoot 'Artifacts\RetainedAndroidArtifacts'
+foreach ($dir in @((Join-Path $stageRoot 'Artifacts'), $outRoot)) {
+  $artifactItem = Get-Item -LiteralPath $dir -Force -ErrorAction Stop
+  if (-not $artifactItem.PSIsContainer -or ($artifactItem.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw "Unsafe retained artifact directory: $dir" }
+}
+$out = Assert-QaPathWithinRoot -Path (Join-Path $outRoot $buildId) -Root $outRoot
+if (Test-Path -LiteralPath $out) { throw "Artifact directory already exists: $out" }
 $preparedStageReused = $false
 $preparedCommit = $null
 if ($PreparedStage) {
@@ -59,16 +68,20 @@ if ($PreparedStage) {
   if (-not (Test-Path -LiteralPath $stage -PathType Container)) { throw "Prepared stage does not exist: $stage" }
   $stageItem = Get-Item -LiteralPath $stage -Force
   $stageRootItem = Get-Item -LiteralPath $stageRoot -Force -ErrorAction Stop
-  if (($stageItem.Attributes -band [IO.FileAttributes]::ReparsePoint) -or ($stageRootItem.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'Prepared stage or C:\Build is a reparse point; refusing reuse.' }
+  if (($stageItem.Attributes -band [IO.FileAttributes]::ReparsePoint) -or ($stageRootItem.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'Prepared stage or C:\UOKAY is a reparse point; refusing reuse.' }
   $stageTop = (& git -C $stage rev-parse --show-toplevel | Out-String).Trim()
   if ($LASTEXITCODE -ne 0 -or [IO.Path]::GetFullPath($stageTop).TrimEnd('\') -cne $stage) { throw 'Prepared stage is not the canonical root of a Git worktree.' }
   $repositoryOrigin = (& git -C $Repository remote get-url origin | Out-String).Trim()
   $stageOrigin = (& git -C $stage remote get-url origin | Out-String).Trim()
   if ($LASTEXITCODE -ne 0 -or $repositoryOrigin -cne $stageOrigin) { throw 'Prepared stage origin differs from the selected repository.' }
+  $sourceCommon = (& git -C $Repository rev-parse --path-format=absolute --git-common-dir | Out-String).Trim()
+  if ($LASTEXITCODE -ne 0) { throw 'Could not resolve canonical source Git object store.' }
+  $stageCommon = (& git -C $stage rev-parse --path-format=absolute --git-common-dir | Out-String).Trim()
+  if ($LASTEXITCODE -ne 0 -or [IO.Path]::GetFullPath($stageCommon) -cne [IO.Path]::GetFullPath($sourceCommon)) { throw 'Prepared stage is not a worktree of the canonical source repository.' }
   $trackedStatus = @(& git -C $stage status --porcelain=v1 --untracked-files=no)
   if ($LASTEXITCODE -ne 0 -or $trackedStatus.Count -gt 0) { throw 'Prepared stage has tracked changes; refusing checkout or reuse.' }
   $allStatus = @(& git -C $stage status --porcelain=v1 --untracked-files=all)
-  $unexpectedStatus = @($allStatus | Where-Object { $_ -notmatch '^\?\? qa-output[\\/]' })
+  $unexpectedStatus = $allStatus
   if ($LASTEXITCODE -ne 0 -or $unexpectedStatus.Count -gt 0) { throw "Prepared stage has unexpected untracked files: $($unexpectedStatus -join '; ')" }
   $preparedCommit = (& git -C $stage rev-parse HEAD | Out-String).Trim()
   if ($LASTEXITCODE -ne 0) { throw 'Could not resolve prepared stage commit.' }
@@ -78,8 +91,6 @@ if ($PreparedStage) {
   $buildInputs = @('.gitignore','package.json','pnpm-workspace.yaml','pnpm-lock.yaml','.npmrc','apps/mobile','packages/contracts','scripts/qa/android-native')
   $inputChanges = @(& git -C $stage diff --name-only $preparedCommit $commit -- $buildInputs)
   if ($LASTEXITCODE -ne 0 -or $inputChanges.Count -gt 0) { throw "Prepared native inputs differ from the exact remote source: $($inputChanges -join ', ')" }
-  $targetQaFiles = @(& git -C $stage ls-tree -r --name-only $commit -- qa-output)
-  if ($LASTEXITCODE -ne 0 -or $targetQaFiles.Count -gt 0) { throw 'Target commit conflicts with preserved qa-output files.' }
   & git -C $stage checkout --detach $commit
   if ($LASTEXITCODE -ne 0) { throw 'Normal checkout of the exact remote commit failed; prepared files were not cleaned.' }
   $checkedOutCommit = (& git -C $stage rev-parse HEAD | Out-String).Trim()
@@ -89,14 +100,12 @@ if ($PreparedStage) {
   $preparedStageReused = $true
 } else {
   $stage = $canonicalStage
-  $stage = Assert-QaPathWithinRoot -Path $stage -Root $stageRoot
+  $stage = Assert-QaPreparedStagePath -Path $stage
   if (Test-Path -LiteralPath $stage) { throw "Reusable build slot already exists: $stage. Retain signed APKs/checksums/QA report and safely remove disposable stage before rebuilding." }
   & git -C $Repository worktree add --detach $stage $commit
   if ($LASTEXITCODE -ne 0) { throw 'Could not create clean detached worktree.' }
 }
-$outRoot = Join-Path $stage 'qa-output'
-$out = Assert-QaPathWithinRoot -Path (Join-Path $outRoot $buildId) -Root $stage
-New-Item -ItemType Directory -Force -Path $out | Out-Null
+New-Item -ItemType Directory -Path $out | Out-Null
 $log = Join-Path $out 'build.log'
 Start-Transcript -Path $log | Out-Null
 try {

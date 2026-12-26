@@ -6,10 +6,10 @@ $qaRoot = $PSScriptRoot
 Import-Module (Join-Path $qaRoot 'QaWorkflowCore.psm1') -Force
 $checks = [Collections.Generic.List[string]]::new()
 
-$validStage = Assert-QaPreparedStagePath -Path 'C:\Build\qa'
-if ($validStage -cne 'C:\Build\qa') { throw 'Canonical prepared stage path changed.' }
+$validStage = Assert-QaPreparedStagePath -Path 'C:\UOKAY\UOK temp'
+if ($validStage -cne 'C:\UOKAY\UOK temp') { throw 'Canonical prepared stage path changed.' }
 $checks.Add('canonical short prepared stage path is accepted')
-foreach ($badPath in @('C:\Users\HP\projects\uokay', 'C:\Build\qa\nested', 'C:\t\952406', 'C:\Build\other', 'C:\Build\..\qa')) {
+foreach ($badPath in @('C:\Users\HP\projects\uokay', 'C:\UOKAY\UOK temp\nested', 'C:\t\952406', 'C:\UOKAY\source', 'C:\Build\qa', 'C:\UOKAY\Artifacts', 'C:\UOKAY\..\UOK temp')) {
   $rejected = $false
   try { Assert-QaPreparedStagePath -Path $badPath | Out-Null } catch { $rejected = $true }
   if (-not $rejected) { throw "Unsafe prepared stage path was accepted: $badPath" }
@@ -92,13 +92,17 @@ $checks.Add('unblocked AD_ID and non-sample AdMob IDs are rejected')
 
 $workflowPath = Join-Path $qaRoot 'Invoke-AndroidQa.ps1'
 $workflow = Get-Content -LiteralPath $workflowPath -Raw
-foreach ($required in @('PreparedStage','Assert-QaPreparedStagePath','checkout --detach','diff --name-only','packages/contracts','pnpm-lock.yaml','17.6.1','prior Gradle/CMake output','qa-output','pnpm install --offline --frozen-lockfile','Get-QaStableMemorySamples','MinimumFreeMemoryMiB','STATUS: PAUSED','WipeOnlyUOkayAndroid10QA')) {
+foreach ($required in @('PreparedStage','Assert-QaPreparedStagePath','checkout --detach','diff --name-only','packages/contracts','pnpm-lock.yaml','17.6.1','prior Gradle/CMake output','Artifacts\RetainedAndroidArtifacts','pnpm install --offline --frozen-lockfile','Get-QaStableMemorySamples','MinimumFreeMemoryMiB','STATUS: PAUSED','WipeOnlyUOkayAndroid10QA')) {
   if (-not $workflow.Contains($required)) { throw "Workflow is missing required prepared-stage behavior: $required" }
 }
 if (@([regex]::Matches($workflow, 'Get-QaStableMemorySamples -MinimumFreeMemoryMiB \$MinimumFreeMemoryMiB')).Count -ne 2 -or $workflow -notmatch 'if \(-not \$codegenMemory\.Stable\)' -or $workflow -notmatch 'if \(-not \$abiMemory\.Stable\)') { throw 'Stable wait is not fail-closed before both codegen and each ABI.' }
 if ($workflow -match 'Expected x86_64 QA APK is missing') { throw 'Build-only flow still unconditionally requires x86_64.' }
 if ($workflow -notmatch '\$InstallAndSmoke.*x86_64') { throw 'Emulator smoke is not gated on x86_64 selection.' }
 if ($workflow -notmatch 'ls-remote origin refs/heads/develop' -or $workflow -match '(?im)git\s+clean\s+-') { throw 'Remote commit validation is missing or worktree cleanup was introduced.' }
+if ((Assert-QaPathWithinRoot -Path 'C:\UOKAY\UOK temp\apps\mobile' -Root 'C:\UOKAY\UOK temp') -cne 'C:\UOKAY\UOK temp\apps\mobile') { throw 'Space-containing stage path did not round-trip.' }
+if ((Assert-QaPathWithinRoot -Path 'C:\UOKAY\Artifacts\RetainedAndroidArtifacts\android-test' -Root 'C:\UOKAY\Artifacts\RetainedAndroidArtifacts') -cne 'C:\UOKAY\Artifacts\RetainedAndroidArtifacts\android-test') { throw 'Durable output path did not round-trip.' }
+if ($workflow.Contains('C:\Build') -or $workflow.Contains('qa-output') -or -not $workflow.Contains('Artifacts\RetainedAndroidArtifacts') -or -not $workflow.Contains('Unsafe retained artifact directory') -or -not $workflow.Contains('Prepared stage is not a worktree of the canonical source repository')) { throw 'Canonical source, single stage, or durable artifact guard missing.' }
+$checks.Add('space-containing build paths and separate durable artifacts are guarded; old stage is forbidden')
 $checks.Add('workflow has prepared-stage, per-ABI memory, pause, and selected-ABI guards')
 
 if ((Resolve-QaPrivateSpinVideoFlag -Enabled $false -BackendVerified $true -ClipVerified $true -ApiHealthy $true) -cne 'false') { throw 'Private QA build default must remain OFF.' }

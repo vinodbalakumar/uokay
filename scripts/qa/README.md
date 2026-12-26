@@ -2,7 +2,7 @@
 
 ## Windows Android 10
 
-**Required stage lifecycle:** one managed disposable short-path stage and one build at a time; audit existing stage before starting. Prefer compatible prepared stage. If rejected, export and verify artifacts, then safely retire the exact old stage before replacement, never bypass its native-input/RAM guards or accumulate stages. Copy signed APKs, checksum/signature evidence and QA report outside the disposable tree; verify again. Preserve canonical checkout, unmerged changes, active dependencies, databases/volumes, rollback and shared caches; detach junctions safely without traversing targets. Measure C: free-space change. The runner does not automate this retention/retirement policy. Partial runs retain independently verified artifacts and are labelled incomplete.
+**Required stage lifecycle:** one managed disposable short-path stage and one build at a time; audit existing stage before starting. Prefer compatible prepared stage. If rejected, export and verify artifacts, then safely retire the exact old stage before replacement, never bypass its native-input/RAM guards or accumulate stages. Copy signed APKs, checksum/signature evidence and QA report outside the disposable tree; verify again. Preserve canonical checkout, unmerged changes, active dependencies, databases/volumes, rollback and shared caches; detach junctions safely without traversing targets. Measure C: free-space change. The runner saves verified APKs and signature/release evidence directly in the existing durable artifact directory; post-build independent verification and exact stage retirement are still explicit. Partial runs retain independently verified artifacts and are labelled incomplete.
 
 Run from a clean checkout with Node/pnpm, Android SDK/build-tools, Java, and the project's existing locked dependencies available:
 
@@ -10,9 +10,9 @@ Run from a clean checkout with Node/pnpm, Android SDK/build-tools, Java, and the
 pwsh -File scripts/qa/Invoke-AndroidQa.ps1 -ExpectedDevelopCommit <40-character-origin-develop-sha> -Architectures x86_64
 ```
 
-The script checks `origin/develop` against the supplied SHA, installs from `pnpm-lock.yaml`, generates or safely reuses Android native files, runs React Native codegen and Gradle release packaging, then verifies each selected APK's signature, package/version, min/target SDK, ABI, and embedded approved HTTPS API URL. The single reusable disposable worktree and per-run logs are under `C:\Build\qa\qa-output\<build-id>`. It appends a generated app Gradle block with `CMAKE_OBJECT_PATH_MAX=225` so pnpm-generated native code fits Windows path limits; no tracked app source or dependency file changes.
+The script checks `origin/develop` against the supplied SHA, installs from `pnpm-lock.yaml`, generates or safely reuses Android native files, runs React Native codegen and Gradle release packaging, then verifies each selected APK's signature, package/version, min/target SDK, ABI, and embedded approved HTTPS API URL. The single reusable disposable worktree is under `C:\UOKAY\UOK temp; durable output is C:\UOKAY\Artifacts\RetainedAndroidArtifacts\<build-id>`. It appends a generated app Gradle block with `CMAKE_OBJECT_PATH_MAX=225` to mitigate Windows generated-code path limits; native validation is required for the new space-containing path; no tracked app source or dependency file changes.
 
-To reuse the prepared short stage, pass `-PreparedStage C:\Build\qa`. The path must be the canonical reusable `C:\Build\qa` slot; the worktree must have no tracked changes or unexpected untracked files, and no prior Gradle/CMake outputs. The workflow verifies `origin/develop`, checks that mobile, contracts, lockfile, workspace/package configuration, and native template inputs match the exact target commit, then uses a normal detached checkout. It reuses the generated native files only if the resolved Expo config and Android manifest still match the UOkay package, Google sample AdMob app ID, INTERNET permission, and removed AD_ID permission. Any mismatch fails closed without cleaning the stage. Existing `qa-output` files remain intact; each run gets a separate build-id folder.
+To reuse the prepared short stage, pass `-PreparedStage 'C:\UOKAY\UOK temp'`. The path must be the canonical reusable `C:\UOKAY\UOK temp` slot; the worktree must have no tracked changes or unexpected untracked files, and no prior Gradle/CMake outputs. The workflow verifies `origin/develop`, checks that mobile, contracts, lockfile, workspace/package configuration, and native template inputs match the exact target commit, then uses a normal detached checkout. It reuses the generated native files only if the resolved Expo config and Android manifest still match the UOkay package, Google sample AdMob app ID, INTERNET permission, and removed AD_ID permission. Any mismatch fails closed without cleaning the stage. Existing durable artifact files remain intact; each run gets a separate build-id folder under the existing retained artifact directory.
 
 Before Gradle codegen and before each ABI, the script samples free RAM every five seconds, waits at most 60 seconds, and requires two consecutive samples individually at or above the configured threshold. A low reading resets the consecutive window; the full sample sequence is logged, and timeout still fails closed. This lets JVM teardown finish without lowering the guard. The default minimum is 4000 MiB (`-MinimumFreeMemoryMiB` can be set to a stricter value but not below 3500 MiB). If memory is too low before ARM64, no Gradle task starts. If ARM64 has passed APK verification but memory is too low before x86_64, the workflow records `STATUS: PAUSED`, stops, and preserves the phone APK and its hash/signature note. Build-only runs may select ARM64 alone; install/smoke or wipe operations require x86_64.
 
@@ -23,20 +23,20 @@ Prepared-stage phone-first invocation (run only after free RAM is stably above t
 ```powershell
 $freeMiB = [math]::Floor((Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1024)
 if ($freeMiB -lt 4000) { throw "Need at least 4000 MiB free; found $freeMiB MiB." }
-$env:JAVA_HOME = 'C:\Program Files\Java\jdk-21.0.12'
+$env:JAVA_HOME = 'C:\Program Files\Java\jdk-17'
 $env:Path = "$env:JAVA_HOME\bin;$env:Path"
 $env:COREPACK_ENABLE_NETWORK = '0'
 $env:npm_config_offline = 'true'
 function pnpm { corepack pnpm @args }
-& git -C 'C:\Build\qa' fetch origin develop
+& git -C 'C:\UOKAY\source' fetch origin develop
 if ($LASTEXITCODE -ne 0) { throw 'Could not fetch the origin/develop commit object into the prepared stage.' }
-$remoteLine = (& git -C 'C:\Build\qa' ls-remote origin refs/heads/develop | Out-String).Trim()
+$remoteLine = (& git -C 'C:\UOKAY\source' ls-remote origin refs/heads/develop | Out-String).Trim()
 if ($LASTEXITCODE -ne 0 -or $remoteLine -notmatch '^([0-9a-f]{40})\s+refs/heads/develop$') { throw 'Could not resolve exact origin/develop SHA.' }
 $expectedDevelop = $Matches[1]
 
 pwsh -File scripts/qa/Invoke-AndroidQa.ps1 `
-  -Repository 'C:\Build\qa' `
-  -PreparedStage 'C:\Build\qa' `
+  -Repository 'C:\UOKAY\source' `
+  -PreparedStage 'C:\UOKAY\UOK temp' `
   -ExpectedDevelopCommit $expectedDevelop `
   -ApiUrl 'https://vinodbalakumar.com' `
   -Architectures @('arm64-v8a','x86_64')
@@ -88,6 +88,6 @@ Use `xcrun simctl list devices available` to choose a simulator and confirm its 
 
 This workflow builds and tests private QA artifacts only. Production deployment, database changes, and account testing require separate authorization. It never pushes, deploys, or invokes paid CI.
 
-After a successful signed build, copy and rehash required APKs, SHA-256 checksums and QA report into the dedicated retained artifact directory outside C:\Build. Confirm the exact C:\Build\qa worktree path, unchanged source and no active build process, then safely remove only that disposable slot. Never remove shared caches, repository, database or backups. Leave the C:\Build root in place; do not accumulate another build folder.
+After a successful signed build, copy and rehash required APKs, SHA-256 checksums and QA report into the dedicated retained artifact directory outside the disposable stage. Confirm the exact C:\UOKAY\UOK temp worktree path, unchanged source and no active build process, then safely remove only that disposable slot. Never remove shared caches, repository, database or backups. Leave C:\UOKAY, canonical source and Artifacts in place; do not accumulate another build folder.
 
 Private owner-approved Spin video builds only: the ordinary build explicitly sets EXPO_PUBLIC_SPIN_QA_ADS=false, even if the caller environment is already true. Use `-EnablePrivateSpinVideo -PrivateSpinVideoBackendVerified` only after read-only verification of backend flag, enrolled/consented intended QA accounts and exact owner-approved clip. The script verifies the local approved clip's exact bytes/SHA and same-origin PostgreSQL health before staging, records the selected flag in release notes, and restores the prior process environment after the run. This does not enable server flags, expand eligibility, guarantee playback, or authorize any reward/recording. No clip is copied into the APK.

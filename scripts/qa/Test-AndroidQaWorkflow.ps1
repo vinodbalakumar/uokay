@@ -44,7 +44,7 @@ $checks.Add('APK report rejects an ABI mismatch')
 $workflow = Get-Content (Join-Path $PSScriptRoot 'Invoke-AndroidQa.ps1') -Raw
 if ($workflow -notmatch 'CMAKE_SUPPRESS_REGENERATION:\(BOOL\|UNINITIALIZED\)=ON' -or $workflow -notmatch 'RERUN_CMAKE' -or $workflow -notmatch "architecture -in @\('arm64-v8a','x86_64'\)" -or $workflow -notmatch 'WipeOnlyUOkayAndroid10QA') { throw 'Both-ABI CMake recovery or explicit wipe guard is missing.' }
 $checks.Add('both-ABI CMake recovery and explicit wipe gate are present')
-if (-not $workflow.Contains('$stageRoot = ''C:\Build''') -or -not $workflow.Contains('Join-Path $stageRoot ''qa''')) { throw 'Short generated-code staging path is missing.' }
+if (-not $workflow.Contains('$stageRoot = ''C:\UOKAY''') -or -not $workflow.Contains('Join-Path $stageRoot ''UOK temp''')) { throw 'Short generated-code staging path is missing.' }
 $checks.Add('Android generated-code staging uses one short reusable slot')
 if (-not $workflow.Contains("arguments '-DCMAKE_OBJECT_PATH_MAX=225'")) { throw 'CMake object path cap is missing for Windows generated code.' }
 $checks.Add('generated CMake object paths are capped below Windows MAX_PATH')

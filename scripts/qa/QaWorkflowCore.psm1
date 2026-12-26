@@ -14,8 +14,8 @@ function Assert-QaPreparedStagePath {
   param([Parameter(Mandatory)][string]$Path)
   if ([string]::IsNullOrWhiteSpace($Path)) { throw 'Prepared stage path is empty.' }
   $fullPath = [IO.Path]::GetFullPath($Path.Trim()).TrimEnd('\')
-  if ($fullPath -cne 'C:\Build\qa') {
-    throw "Prepared stage must be the canonical reusable C:\Build\qa slot: $fullPath"
+  if ($fullPath -cne 'C:\UOKAY\UOK temp') {
+    throw "Prepared stage must be the canonical reusable C:\UOKAY\UOK temp slot: $fullPath"
   }
   return $fullPath
 }
