@@ -103,7 +103,7 @@ export function CreatorSpotlightScreen({ session, onBack, onRequestIntro, onRepo
     </View>
     <View style={styles.hero}>
       <View style={styles.heroCopy}>
-        <View style={styles.heroLabel}><Ionicons name="sparkles-outline" size={15} color="#F5D391" /><Text style={styles.heroLabelText}>CREATOR INTRODUCTIONS</Text></View>
+        <View style={styles.heroLabel}><Ionicons name="sparkles-outline" size={15} color={colors.roomFeature.goldHighlight} /><Text style={styles.heroLabelText}>CREATOR INTRODUCTIONS</Text></View>
         <Text accessibilityRole="header" style={styles.heroTitle}>Spotlight</Text>
         <Text style={styles.heroSubtitle}>Discover creators. Request a personal introduction.</Text>
       </View>
@@ -134,9 +134,9 @@ const styles = StyleSheet.create({
   hero: { flexDirection: "row", alignItems: "center", minHeight: 130, padding: 16, gap: 12, overflow: "hidden", borderRadius: radius.card, backgroundColor: colors.textPrimary, marginBottom: 12 },
   heroCopy: { flex: 1, minWidth: 0, gap: 6 },
   heroLabel: { flexDirection: "row", alignItems: "center", gap: 4 },
-  heroLabelText: { ...typography.sectionLabel, fontSize: 10, lineHeight: 16, color: "#F5D391" },
+  heroLabelText: { ...typography.sectionLabel, fontSize: 10, lineHeight: 16, color: colors.roomFeature.goldHighlight },
   heroTitle: { color: colors.white, fontSize: 26, lineHeight: 32, fontWeight: "800" },
-  heroSubtitle: { color: "#E6F0FF", fontSize: 13, lineHeight: 19 },
+  heroSubtitle: { color: colors.blueSurface, fontSize: 13, lineHeight: 19 },
   heroArtwork: { width: 102, height: 106, borderRadius: 15, overflow: "hidden" },
   disclosure: { flexDirection: "row", alignItems: "flex-start", gap: 10, padding: 13, borderRadius: 14, backgroundColor: colors.blueSurface, borderWidth: 1, borderColor: colors.blueBorder, marginBottom: 13 },
   disclosureCopy: { flex: 1, minWidth: 0, gap: 4 },

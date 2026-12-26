@@ -48,7 +48,7 @@ export function FlirtRoomsScreen({ accountAge, rooms, loading, error, actionBusy
       </View>
       <View style={styles.hero}>
         <View style={styles.heroCopy}>
-          <View style={styles.heroLabel}><Ionicons name="heart-outline" size={14} color="#F5D391" /><Text style={styles.heroLabelText}>ADULTS ONLY</Text></View>
+          <View style={styles.heroLabel}><Ionicons name="heart-outline" size={14} color={colors.roomFeature.goldHighlight} /><Text style={styles.heroLabelText}>ADULTS ONLY</Text></View>
           <Text accessibilityRole="header" style={styles.heroTitle}>Flirt Room</Text>
           <Text style={styles.heroSubtitle}>Meet, talk and connect at your own pace.</Text>
         </View>
@@ -119,12 +119,12 @@ const styles = StyleSheet.create({
   header: { flexDirection: "row", alignItems: "center", minHeight: 52 },
   logo: { flex: 1, minWidth: 0, alignItems: "center" },
   iconButton: { width: sizes.touchTarget, height: sizes.touchTarget, alignItems: "center", justifyContent: "center", borderRadius: 14, backgroundColor: colors.white, borderWidth: 1, borderColor: colors.border },
-  hero: { flexDirection: "row", alignItems: "center", minHeight: 132, padding: 16, gap: 12, overflow: "hidden", borderRadius: radius.card, backgroundColor: "#28182D" },
+  hero: { flexDirection: "row", alignItems: "center", minHeight: 132, padding: 16, gap: 12, overflow: "hidden", borderRadius: radius.card, backgroundColor: colors.roomFeature.flirtHero },
   heroCopy: { flex: 1, minWidth: 0, gap: 6 },
   heroLabel: { flexDirection: "row", alignItems: "center", gap: 5 },
-  heroLabelText: { ...typography.sectionLabel, fontSize: 10, color: "#F5D391" },
+  heroLabelText: { ...typography.sectionLabel, fontSize: 10, color: colors.roomFeature.goldHighlight },
   heroTitle: { color: colors.white, fontSize: 26, lineHeight: 32, fontWeight: "800" },
-  heroSubtitle: { color: "#F6DCEB", fontSize: 13, lineHeight: 19 },
+  heroSubtitle: { color: colors.roomFeature.flirtHeroSubtitle, fontSize: 13, lineHeight: 19 },
   heroArtwork: { width: 102, height: 106, borderRadius: 15, overflow: "hidden" },
   safetyPanel: { flexDirection: "row", alignItems: "flex-start", gap: 11, padding: 14, borderRadius: 16, borderWidth: 1, borderColor: colors.pinkBorder, backgroundColor: colors.pinkSurfaceSoft },
   safetyIcon: { width: 42, height: 42, alignItems: "center", justifyContent: "center", backgroundColor: colors.pinkSurface, borderRadius: 12 },
