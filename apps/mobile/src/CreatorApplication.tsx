@@ -3,10 +3,11 @@ import type { AuthSession, CreatorApplicationView, CreatorLiveStartResult, CallM
 import React, { useCallback, useEffect, useState } from "react";
 import { ActivityIndicator, Alert, StyleSheet, View } from "react-native";
 import { LocalizedPressable as Pressable, LocalizedText as Text, LocalizedTextInput as TextInput } from "./localization";
-import { ApiRequestError, createLiveRoom, getCreatorApplication, startCreatorLive, submitCreatorApplication, withdrawCreatorApplication } from "./services/api";
+import { ApiRequestError, getLanguageCatalogue,getInterestCatalogue,type LanguageCatalogueEntry,type InterestCatalogueEntry,getCreatorApplication, startCreatorLive, submitCreatorApplication, withdrawCreatorApplication } from "./services/api";
+import { eligibleRoomLanguages,searchRoomLanguages,selectedRoomLanguage,searchRadioInterests,toggleRadioInterest,radioInterestNames,MAX_RADIO_INTERESTS } from "./radio-room-create";
 import { colors, sizes } from "./theme";
 
-export function CreatorApplicationPanel({ session, onLiveStarted }: { session: AuthSession; onLiveStarted: (live: CreatorLiveStartResult) => void }) {
+export function CreatorApplicationPanel({ session, onLiveStarted,onOpenGroup }: { session: AuthSession; onLiveStarted: (live: CreatorLiveStartResult) => void;onOpenGroup:()=>void }) {
   const [application, setApplication] = useState<CreatorApplicationView | null>(null);
   const [displayName, setDisplayName] = useState("");
   const [introduction, setIntroduction] = useState("");
@@ -14,25 +15,47 @@ export function CreatorApplicationPanel({ session, onLiveStarted }: { session: A
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [plannedTitle,setPlannedTitle]=useState("");
+  const [plannedPurpose,setPlannedPurpose]=useState("");
+  const [languages,setLanguages]=useState<LanguageCatalogueEntry[]|null>(null);
+  const [topics,setTopics]=useState<InterestCatalogueEntry[]|null>(null);
+  const [languageId,setLanguageId]=useState("");
+  const [interestIds,setInterestIds]=useState<string[]>([]);
+  const [dropdown,setDropdown]=useState<"language"|"interests"|null>(null);
+  const [query,setQuery]=useState("");
+  const [catalogError,setCatalogError]=useState(false);
+  const [catalogAttempt,setCatalogAttempt]=useState(0);
+  const [statusKnown,setStatusKnown]=useState(false);
+  const lock=React.useRef(false);
   const [liveTitle, setLiveTitle] = useState("");
   const [liveLanguage, setLiveLanguage] = useState("");
 
   const refresh = useCallback(async () => {
-    setLoading(true);
-    try { setApplication(await getCreatorApplication(session)); setError(""); }
+    setLoading(true);setStatusKnown(false);
+    try { setApplication(await getCreatorApplication(session)); setError("");setStatusKnown(true); }
     catch (cause) { setError(cause instanceof ApiRequestError ? cause.message : "Could not load your creator application."); }
     finally { setLoading(false); }
   }, [session]);
 
   useEffect(() => { void refresh(); }, [refresh]);
+  useEffect(()=>{
+    let active=true;setCatalogError(false);
+    void getLanguageCatalogue(session).then(entries=>{if(active)setLanguages(eligibleRoomLanguages(entries));}).catch(()=>{if(active)setCatalogError(true);});
+    void getInterestCatalogue(session).then(categories=>{if(active)setTopics(categories.flatMap(category=>category.interests));}).catch(()=>{if(active)setCatalogError(true);});
+    return()=>{active=false;};
+  },[session.user.id,catalogAttempt]);
+  const plannedLanguage=languages?selectedRoomLanguage(languages,languageId):null;
+  const planReady=Boolean(statusKnown&&plannedLanguage&&topics&&interestIds.every(id=>topics.some(x=>x.id===id))&&Array.from(plannedTitle.trim()).length>=3&&Array.from(plannedPurpose.trim()).length>=10);
+
 
   async function submit() {
-    setBusy(true); setError(""); setNotice("");
+    if(lock.current||!planReady||!plannedLanguage)return;
+    lock.current=true;setBusy(true); setError(""); setNotice("");
     try {
-      const next = await submitCreatorApplication(session, { displayName: displayName.trim(), introduction: introduction.trim() });
+      const next = await submitCreatorApplication(session, { displayName: displayName.trim(), introduction: introduction.trim(),plannedRoomTitle:plannedTitle.trim(),plannedRoomPurpose:plannedPurpose.trim(),plannedRoomLanguage:plannedLanguage,plannedRoomInterestIds:interestIds });
       setApplication(next); setNotice("Your local creator application was submitted.");
     } catch (cause) { setError(cause instanceof ApiRequestError ? cause.message : "Could not submit your application."); }
-    finally { setBusy(false); }
+    finally { lock.current=false;setBusy(false); }
   }
 
   function confirmWithdraw() {
@@ -58,27 +81,18 @@ export function CreatorApplicationPanel({ session, onLiveStarted }: { session: A
     finally { setBusy(false); }
   }
 
-  async function startRadioRoom() {
-    setBusy(true); setError(""); setNotice("");
-    try {
-      const room = await createLiveRoom(session, { title: liveTitle.trim(), language: liveLanguage.trim(), category: "RADIO" });
-      onLiveStarted({ room, mediaMode: "AUDIO" });
-    } catch (cause) { setError(cause instanceof ApiRequestError ? cause.message : "Public Live Audio is unavailable until media readiness is verified."); }
-    finally { setBusy(false); }
-  }
-
   const canApply = !application || application.status === "REJECTED" || application.status === "WITHDRAWN";
   return <View style={styles.card}>
     <View style={styles.heading}><View style={styles.icon}><Ionicons name="mic-outline" size={20} color={colors.accent} /></View><View style={{ flex: 1 }}><Text style={styles.title}>Creator & host</Text><Text style={styles.caption}>{application?.qaTemporary ? "TEMPORARY HOST ACCESS" : "HOST APPLICATION"}</Text></View>{loading ? <ActivityIndicator size="small" color={colors.primaryButton} /> : application ? <Text style={[styles.status, application.status === "APPROVED" && styles.approved]}>{application.qaTemporary ? "TEMPORARY ACCESS" : application.status}</Text> : null}</View>
     <Text style={styles.note}>Share why you’d like to host conversations. Identity verification is unavailable. Do not submit identity or banking documents.</Text>
     {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
     {notice ? <Text style={styles.notice}>{notice}</Text> : null}
-    {application && !canApply ? <View style={styles.application}><Text style={styles.name}>{application.displayName}</Text><Text style={styles.introduction}>{application.introduction}</Text><Text style={styles.updated}>Status updated {new Date(application.updatedAt).toLocaleDateString()}</Text>{application.status === "PENDING" ? <Action label="Withdraw application" icon="close-circle-outline" disabled={busy} onPress={confirmWithdraw} /> : application.status === "APPROVED" ? <>
+    {application && !canApply ? <View style={styles.application}><Text style={styles.name}>{application.displayName}</Text><Text style={styles.introduction}>{application.introduction}</Text>{application.plannedRoomTitle?<Text style={styles.name}>{application.plannedRoomTitle}</Text>:null}{application.plannedRoomLanguage?<Text>{application.plannedRoomLanguage}</Text>:null}{application.plannedRoomPurpose?<Text>{application.plannedRoomPurpose}</Text>:null}<Text style={styles.updated}>Status updated {new Date(application.updatedAt).toLocaleDateString()}</Text>{application.status === "PENDING" ? <Action label="Withdraw application" icon="close-circle-outline" disabled={busy} onPress={confirmWithdraw} /> : application.status === "APPROVED" ? <>
       <Text style={styles.note}>{application.qaTemporary ? `Temporary creator access expires ${application.qaAccessExpiresAt ? new Date(application.qaAccessExpiresAt).toLocaleString() : "automatically"}. It is not an identity badge. ` : "Creator approval is not identity verification. "}Broadcasts are available when live media is ready. Recording, payments, paid gifts and payouts are unavailable.</Text>
       <Input label="Live title" value={liveTitle} onChangeText={setLiveTitle} placeholder="Name this live session" maxLength={100} />
       <Input label="Language" value={liveLanguage} onChangeText={setLiveLanguage} placeholder="English" maxLength={32} />
       <View style={styles.liveActions}>
-        <Action label="Start free RJ audio" icon="radio-outline" disabled={busy || loading || liveTitle.trim().length < 3 || liveLanguage.trim().length < 2} onPress={() => void startRadioRoom()} />
+        <Action label="Open Group Live Room" icon="radio-outline" disabled={busy || loading || !statusKnown} onPress={onOpenGroup} />
         <Action label="Start audio live" icon="mic-outline" disabled={busy || loading || liveTitle.trim().length < 3 || liveLanguage.trim().length < 2} onPress={() => void startLive("AUDIO")} />
         <Action label="Start video live" icon="videocam-outline" variant="video" disabled={busy || loading || liveTitle.trim().length < 3 || liveLanguage.trim().length < 2} onPress={() => void startLive("VIDEO")} />
       </View>
@@ -87,7 +101,16 @@ export function CreatorApplicationPanel({ session, onLiveStarted }: { session: A
       {application?.status === "REJECTED" ? <Text style={styles.note}>You can update your introduction and submit again.</Text> : null}
       <Input label="Host name" value={displayName} onChangeText={setDisplayName} placeholder="How listeners will know you" maxLength={80} />
       <Input label="Introduction (20–500 characters)" value={introduction} onChangeText={setIntroduction} placeholder="What kind of conversations would you host?" multiline maxLength={500} />
-      <Action label={busy ? "Submitting…" : "Apply to host"} icon="paper-plane-outline" disabled={loading || busy || displayName.trim().length < 2 || introduction.trim().length < 20} onPress={() => void submit()} />
+      <Input label="Planned live room title" value={plannedTitle} onChangeText={setPlannedTitle} placeholder="Your proposed room title" maxLength={100} />
+      <Input label="Room subject / purpose" value={plannedPurpose} onChangeText={setPlannedPurpose} placeholder="Describe what you plan to host" multiline maxLength={500}/>
+      <Text style={styles.label}>Language</Text>
+      <Pressable accessibilityRole="button" accessibilityState={{expanded:dropdown==="language",disabled:!languages||busy}} disabled={!languages||busy} onPress={()=>{setDropdown(dropdown==="language"?null:"language");setQuery("");}} style={styles.input}><Text style={styles.name}>{plannedLanguage??"Choose language"}</Text></Pressable>
+      {dropdown==="language"&&languages?<View style={styles.field}><Input label="Search languages" value={query} onChangeText={setQuery} placeholder="Search languages" maxLength={80}/>{searchRoomLanguages(languages,query).slice(0,12).map(entry=><Pressable key={entry.id} accessibilityRole="radio" accessibilityState={{checked:entry.id===languageId}} onPress={()=>{setLanguageId(entry.id);setDropdown(null);}} style={styles.input}><Text>{entry.englishName} {entry.nativeName!==entry.englishName?entry.nativeName:""}</Text></Pressable>)}</View>:null}
+      <Text style={styles.label}>Interests (optional) ({interestIds.length}/{MAX_RADIO_INTERESTS})</Text>
+      <Pressable accessibilityRole="button" accessibilityState={{expanded:dropdown==="interests",disabled:!topics||busy}} disabled={!topics||busy} onPress={()=>{setDropdown(dropdown==="interests"?null:"interests");setQuery("");}} style={styles.input}><Text style={styles.name}>{topics&&interestIds.length?radioInterestNames(interestIds,topics).join(", "):"Choose interests"}</Text></Pressable>
+      {dropdown==="interests"&&topics?<View style={styles.field}><Input label="Search interests" value={query} onChangeText={setQuery} placeholder="Search interests" maxLength={80}/>{searchRadioInterests(topics,query,interestIds).slice(0,12).map(item=><Pressable key={item.id} accessibilityRole="checkbox" accessibilityState={{checked:interestIds.includes(item.id),disabled:!interestIds.includes(item.id)&&interestIds.length>=MAX_RADIO_INTERESTS}} disabled={!interestIds.includes(item.id)&&interestIds.length>=MAX_RADIO_INTERESTS} onPress={()=>setInterestIds(current=>toggleRadioInterest(current,item.id,topics))} style={styles.input}><Text>{interestIds.includes(item.id)?"✓ ":""}{item.displayName}</Text></Pressable>)}<Action label="Done" icon="checkmark" disabled={false} onPress={()=>setDropdown(null)} /></View>:null}
+      {catalogError?<Action label="Retry catalogue" icon="refresh" disabled={busy} onPress={()=>setCatalogAttempt(value=>value+1)}/>:null}
+      <Action label={busy ? "Submitting…" : "Apply to host"} icon="paper-plane-outline" disabled={loading || busy || !planReady || displayName.trim().length < 2 || introduction.trim().length < 20} onPress={() => void submit()} />
     </> : null}
   </View>;
 }

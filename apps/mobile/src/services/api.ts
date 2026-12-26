@@ -555,7 +555,7 @@ export function getCreatorApplication(session: AuthSession) {
   return request<CreatorApplicationView | null>(API_ROUTES.creatorApplication, {}, accessToken(session));
 }
 
-export function submitCreatorApplication(session: AuthSession, payload: { displayName: string; introduction: string }) {
+export function submitCreatorApplication(session: AuthSession, payload: { displayName: string; introduction: string } & import("@uokay/contracts").CreatorHostPlan) {
   return request<CreatorApplicationView>(API_ROUTES.creatorApplication, { method: "POST", body: JSON.stringify(payload) }, accessToken(session));
 }
 

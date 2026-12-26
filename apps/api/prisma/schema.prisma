@@ -904,6 +904,11 @@ model CreatorApplication {
   id           String                   @id @default(uuid()) @db.Uuid
   userId       String                   @unique @db.Uuid
   displayName  String                   @db.VarChar(80)
+  hostNameKey String?                    @unique
+  plannedRoomTitle String?              @db.VarChar(100)
+  plannedRoomLanguage String?           @db.VarChar(32)
+  plannedRoomPurpose String?            @db.VarChar(500)
+  plannedRoomInterestIds String[]       @default([])
   introduction String                   @db.VarChar(500)
   status       CreatorApplicationStatus @default(PENDING)
   createdAt    DateTime                 @default(now())

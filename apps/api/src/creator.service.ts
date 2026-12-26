@@ -1,11 +1,12 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, Optional } from "@nestjs/common";
-import type { CreatorApplicationView, CreatorDiscoveryProfile, CreatorFollowResult, StartCreatorLiveRoom } from "@uokay/contracts";
+import type { CreatorApplicationView, CreatorHostPlan, CreatorDiscoveryProfile, CreatorFollowResult, StartCreatorLiveRoom } from "@uokay/contracts";
 import { PrismaService } from "./prisma.service.js";
 import { RoomsService, type CreatorLiveMediaSnapshot } from "./rooms.service.js";
 import { toUserProfile } from "./users.js";
 import { configuration } from "./config.js";
 import { isActiveTemporaryQaCreatorAccess } from "./qa-temporary-creator-access.js";
 import { isQaOtpAccountAllowlisted } from "./qa-otp-credentials.js";
+import { hostNameKey } from "./host-name-policy.js";
 import { getQaFeaturedCelebrity } from "./qa-featured-celebrity.js";
 
 const ENGAGED_CALL_STATUSES = ["QUEUED", "RINGING", "ACTIVE"] as const;
@@ -175,35 +176,52 @@ export class CreatorService {
     return { creatorId, isFollowing: false };
   }
 
-  async submitApplication(userId: string, displayName: string, introduction: string): Promise<CreatorApplicationView> {
+  async submitApplication(userId: string, displayName: string, introduction: string, plan:CreatorHostPlan={}): Promise<CreatorApplicationView> {
     const cleanName = displayName.trim();
     const cleanIntroduction = introduction.trim();
+    const key=hostNameKey(cleanName);
     if (await this.temporaryQaAccount(userId)) throw new ConflictException({ code: "CREATOR_QA_ACCESS_TEMPORARY", message: "Temporary QA creator access cannot be converted into a persisted creator application." });
-    if (cleanName.length < 2 || cleanIntroduction.length < 20) {
-      throw new BadRequestException({ code: "CREATOR_APPLICATION_INCOMPLETE", message: "Add a display name and an introduction of at least 20 characters." });
-    }
-    const existing = await this.prisma.creatorApplication.findUnique({ where: { userId } });
-    if (existing?.status === "PENDING" || existing?.status === "APPROVED") {
-      throw new ConflictException({ code: "CREATOR_APPLICATION_EXISTS", message: "An application is already pending or approved." });
-    }
-    let application;
+    if (!key || Array.from(cleanName).length<2 || Array.from(cleanName).length>80 || Array.from(cleanIntroduction).length<20 || Array.from(cleanIntroduction).length>500) throw new BadRequestException({code:"CREATOR_APPLICATION_INCOMPLETE",message:"Enter a host name and an introduction of 20–500 characters."});
+    const hasPlan=plan.plannedRoomTitle!==undefined||plan.plannedRoomLanguage!==undefined||plan.plannedRoomPurpose!==undefined||plan.plannedRoomInterestIds!==undefined;
+    const title=plan.plannedRoomTitle?.trim(),language=plan.plannedRoomLanguage?.trim(),purpose=plan.plannedRoomPurpose?.trim(),ids=[...new Set(plan.plannedRoomInterestIds??[])];
+    if(hasPlan&&(!title||Array.from(title).length<3||Array.from(title).length>100||!language||Array.from(language).length>32||!purpose||Array.from(purpose).length<10||Array.from(purpose).length>500||ids.length>5))throw new BadRequestException({code:"CREATOR_HOST_PLAN_INVALID",message:"Add a room title, purpose, supported language and up to five interests."});
     try {
-      application = existing
-        ? await this.prisma.creatorApplication.update({ where: { userId }, data: { displayName: cleanName, introduction: cleanIntroduction, status: "PENDING" } })
-        : await this.prisma.creatorApplication.create({ data: { userId, displayName: cleanName, introduction: cleanIntroduction } });
-    } catch (error) {
-      if (isUniqueConstraintError(error)) throw new ConflictException({ code: "CREATOR_APPLICATION_EXISTS", message: "An application was submitted at the same time. Refresh to see its status." });
+      const application=await this.prisma.$transaction(async tx=>{
+        // All new submissions use a unique reservation; legacy reserved rows are checked too.
+        const existing=await tx.creatorApplication.findUnique({where:{userId}});
+        if(existing?.status==="PENDING"||existing?.status==="APPROVED")throw new ConflictException({code:"CREATOR_APPLICATION_EXISTS",message:"An application is already pending or approved."});
+        const reserved=await tx.creatorApplication.findMany({where:{userId:{not:userId},status:{in:["PENDING","APPROVED"]},OR:[{hostNameKey:key},{hostNameKey:null}]},select:{displayName:true,hostNameKey:true}});
+        if(reserved.some(row=>row.hostNameKey===key||hostNameKey(row.displayName)===key))throw new ConflictException({code:"HOST_NAME_TAKEN",message:"This host name is already reserved. Choose another."});
+        if(hasPlan){
+          const valid=await tx.languageMaster.findFirst({where:{englishName:language!,isActive:true},select:{id:true}});
+          const interests=ids.length?await tx.interestMaster.findMany({where:{id:{in:ids},isActive:true,category:{isActive:true}},select:{id:true}}):[];
+          if(!valid||interests.length!==ids.length)throw new BadRequestException({code:"CREATOR_HOST_PLAN_INVALID",message:"Choose a supported language and interests."});
+        }
+        const data={displayName:cleanName,introduction:cleanIntroduction,hostNameKey:key,status:"PENDING" as const,...(hasPlan?{plannedRoomTitle:title!,plannedRoomLanguage:language!,plannedRoomPurpose:purpose!,plannedRoomInterestIds:ids}:{})};
+        if(existing){
+          const changed=await tx.creatorApplication.updateMany({where:{userId,status:{in:["REJECTED","WITHDRAWN"]}},data});
+          if(!changed.count)throw new ConflictException({code:"CREATOR_APPLICATION_EXISTS",message:"Application changed. Refresh and retry."});
+          return tx.creatorApplication.findUniqueOrThrow({where:{userId}});
+        }
+        return tx.creatorApplication.create({data:{...data,userId}});
+      },{isolationLevel:"Serializable"});
+      return toApplicationView(application);
+    }catch(error){
+      if(isUniqueConstraintError(error)){
+        const target=JSON.stringify((error as {meta?:unknown}).meta??{});
+        if(target.includes("hostNameKey"))throw new ConflictException({code:"HOST_NAME_TAKEN",message:"This host name is already reserved. Choose another."});
+        throw new ConflictException({code:"CREATOR_APPLICATION_EXISTS",message:"Application changed. Refresh and retry."});
+      }
+      if(typeof error==="object"&&error!==null&&"code" in error&&error.code==="P2034")throw new ConflictException({code:"CREATOR_APPLICATION_CHANGED",message:"Application changed. Refresh and retry."});
       throw error;
     }
-    return toApplicationView(application);
   }
 
   async withdrawApplication(userId: string): Promise<CreatorApplicationView> {
-    const application = await this.prisma.creatorApplication.findUnique({ where: { userId } });
-    if (!application) throw new NotFoundException({ code: "CREATOR_APPLICATION_NOT_FOUND", message: "There is no creator application to withdraw." });
-    if (application.status !== "PENDING") throw new ConflictException({ code: "CREATOR_APPLICATION_NOT_PENDING", message: "Only a pending application can be withdrawn." });
-    const updated = await this.prisma.creatorApplication.update({ where: { userId }, data: { status: "WITHDRAWN" } });
-    return toApplicationView(updated);
+    const changed=await this.prisma.creatorApplication.updateMany({where:{userId,status:"PENDING"},data:{status:"WITHDRAWN",hostNameKey:null}});
+    if(!changed.count)throw new ConflictException({code:"CREATOR_APPLICATION_NOT_PENDING",message:"Only a pending application can be withdrawn."});
+    const row=await this.prisma.creatorApplication.findUniqueOrThrow({where:{userId}});
+    return toApplicationView(row);
   }
 
   private async temporaryQaAccount(userId: string) {
@@ -229,6 +247,6 @@ function isUniqueConstraintError(error: unknown): boolean {
   return typeof error === "object" && error !== null && "code" in error && error.code === "P2002";
 }
 
-function toApplicationView(application: { id: string; displayName: string; introduction: string; status: "PENDING" | "APPROVED" | "REJECTED" | "WITHDRAWN"; createdAt: Date; updatedAt: Date }): CreatorApplicationView {
-  return { id: application.id, displayName: application.displayName, introduction: application.introduction, status: application.status, createdAt: application.createdAt.toISOString(), updatedAt: application.updatedAt.toISOString() };
+function toApplicationView(application: { id: string; displayName: string; introduction: string; status: "PENDING" | "APPROVED" | "REJECTED" | "WITHDRAWN"; createdAt: Date; updatedAt: Date;plannedRoomTitle?:string|null;plannedRoomLanguage?:string|null;plannedRoomPurpose?:string|null;plannedRoomInterestIds?:string[] }): CreatorApplicationView {
+  return { id: application.id, displayName: application.displayName, introduction: application.introduction, ...(application.plannedRoomTitle?{plannedRoomTitle:application.plannedRoomTitle,...(application.plannedRoomLanguage?{plannedRoomLanguage:application.plannedRoomLanguage}:{}),...(application.plannedRoomPurpose?{plannedRoomPurpose:application.plannedRoomPurpose}:{}),plannedRoomInterestIds:application.plannedRoomInterestIds??[]}:{}), status: application.status, createdAt: application.createdAt.toISOString(), updatedAt: application.updatedAt.toISOString() };
 }

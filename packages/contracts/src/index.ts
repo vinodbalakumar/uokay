@@ -236,7 +236,13 @@ export interface UserDataExport {
 
 export type CreatorApplicationStatus = "PENDING" | "APPROVED" | "REJECTED" | "WITHDRAWN";
 
-export interface CreatorApplicationView {
+export interface CreatorHostPlan {
+  plannedRoomTitle?: string;
+  plannedRoomLanguage?: string;
+  plannedRoomPurpose?: string;
+  plannedRoomInterestIds?: string[];
+}
+export interface CreatorApplicationView extends CreatorHostPlan {
   id: string;
   displayName: string;
   introduction: string;

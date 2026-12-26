@@ -293,10 +293,13 @@ export class AdminController {
       }),
       this.prisma.creatorApplication.count(),
     ]);
+    const ids=[...new Set(items.flatMap(item=>item.plannedRoomInterestIds??[]))];
+    const interests=ids.length?await this.prisma.interestMaster.findMany({where:{id:{in:ids}},select:{id:true,displayName:true}}):[];
+    const names=new Map(interests.map(item=>[item.id,item.displayName]));
     return data({
       items: items.map((item) => ({
-        id: item.id, userId: item.userId, nickname: item.user.nickname, displayName: item.displayName,
-        introduction: item.introduction, status: item.status, isDevelopmentSeed: item.user.isDevelopmentSeed,
+        id: item.id, userId: item.userId, nickname: item.user.nickname, displayName: item.displayName,plannedRoomInterests:(item.plannedRoomInterestIds??[]).map(id=>names.get(id)??id),
+        introduction: item.introduction, plannedRoomTitle:item.plannedRoomTitle,plannedRoomLanguage:item.plannedRoomLanguage,plannedRoomPurpose:item.plannedRoomPurpose,plannedRoomInterestIds:item.plannedRoomInterestIds, status: item.status, isDevelopmentSeed: item.user.isDevelopmentSeed,
         createdAt: item.createdAt.toISOString(),
       })),
       page, pageSize: limit, total,
@@ -314,7 +317,7 @@ export class AdminController {
         const application = await tx.creatorApplication.findUnique({ where: { id }, select: { id: true, status: true } });
         if (!application) throw new NotFoundException({ code: "CREATOR_APPLICATION_NOT_FOUND", message: "Creator application was not found." });
         if (application.status !== "PENDING") throw new ConflictException({ code: "CREATOR_APPLICATION_NOT_PENDING", message: "Only a pending creator application can be reviewed." });
-        const transition = await tx.creatorApplication.updateMany({ where: { id, status: "PENDING" }, data: { status: body.status } });
+        const transition = await tx.creatorApplication.updateMany({ where: { id, status: "PENDING" }, data: { status: body.status,...(body.status==="REJECTED"?{hostNameKey:null}:{}) } });
         if (transition.count !== 1) throw new ConflictException({ code: "CREATOR_APPLICATION_ALREADY_REVIEWED", message: "This application was already reviewed. Refresh the queue." });
         const updated = await tx.creatorApplication.findUniqueOrThrow({ where: { id }, select: { id: true, status: true, updatedAt: true } });
         await tx.adminAuditLog.create({ data: { adminId: admin.sub, action: `CREATOR_APPLICATION_${body.status}`, targetType: "CreatorApplication", targetId: id, metadata: { previousStatus: application.status, status: body.status } } });

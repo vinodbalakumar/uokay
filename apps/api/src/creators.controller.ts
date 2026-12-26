@@ -44,7 +44,7 @@ export class CreatorsController {
 
   @Post("application")
   async submitApplication(@CurrentUser() user: UserClaims, @Body() body: CreatorApplicationDto): Promise<{ data: CreatorApplicationView }> {
-    return data(await this.creators.submitApplication(user.sub, body.displayName, body.introduction));
+    return data(await this.creators.submitApplication(user.sub, body.displayName, body.introduction,body));
   }
 
   @Delete("application")

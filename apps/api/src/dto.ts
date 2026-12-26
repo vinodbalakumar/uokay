@@ -286,6 +286,15 @@ export class CreatorApplicationDto {
 
   @IsString() @Length(20, 500)
   introduction!: string;
+
+  @IsOptional() @IsString() @Length(3,100)
+  plannedRoomTitle?:string;
+  @IsOptional() @IsString() @Length(2,32)
+  plannedRoomLanguage?:string;
+  @IsOptional() @IsString() @Length(10,500)
+  plannedRoomPurpose?:string;
+  @IsOptional() @IsArray() @ArrayMaxSize(5) @IsString({each:true}) @Length(1,100,{each:true})
+  plannedRoomInterestIds?:string[];
 }
 
 export class ReviewCreatorDto {
