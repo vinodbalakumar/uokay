@@ -53,7 +53,7 @@ export function RoomChat({ session, roomId, isMember, roomLive, onReport }: { se
   };
 
   return <View style={styles.card}>
-    <View style={styles.header}><View style={styles.icon}><Ionicons name="chatbubbles-outline" size={20} color={colors.primaryButton} /></View><View style={{ flex: 1 }}><Text style={styles.title}>Room chat</Text><Text style={styles.subtitle}>Messages are visible to current room members.</Text></View><Text style={styles.local}>LOCAL</Text></View>
+    <View style={styles.header}><View style={styles.icon}><Ionicons name="chatbubbles-outline" size={18} color={colors.primaryButton} /></View><View style={{ flex: 1 }}><Text style={styles.title}>Room chat</Text><Text style={styles.subtitle}>Messages are visible to current room members.</Text></View></View>
     {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
     {!roomLive ? <Text style={styles.empty}>This room has ended. Chat is unavailable.</Text> : !isMember ? <Text style={styles.empty}>Join the room to read or send messages.</Text> : loading ? <View style={styles.loading}><ActivityIndicator color={colors.primaryButton} /><Text style={styles.empty}>Loading chat…</Text></View> : <ScrollView style={styles.list} contentContainerStyle={styles.listContent}>
       {messages.length === 0 ? <Text style={styles.empty}>No messages yet. Say hello to the room.</Text> : messages.map((message) => {
@@ -70,13 +70,12 @@ export function RoomChat({ session, roomId, isMember, roomLive, onReport }: { se
 }
 
 const styles = StyleSheet.create({
-  card: { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: 18, padding: 14, gap: 11 },
+  card: { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: 18, padding: 12, gap: 9 },
   header: { flexDirection: "row", alignItems: "center", gap: 10 },
   icon: { width: 36, height: 36, borderRadius: 12, backgroundColor: colors.pinkSurface, alignItems: "center", justifyContent: "center" },
   title: { color: colors.textPrimary, fontSize: 16, fontWeight: "800" },
   subtitle: { color: colors.textMuted, fontSize: 10, marginTop: 2 },
-  local: { color: colors.primaryButton, backgroundColor: colors.pinkSurface, borderRadius: 30, overflow: "hidden", paddingHorizontal: 8, paddingVertical: 5, fontSize: 9, fontWeight: "900" },
-  list: { height: 250, borderTopWidth: 1, borderBottomWidth: 1, borderColor: colors.border },
+  list: { height: 210, borderTopWidth: 1, borderBottomWidth: 1, borderColor: colors.border },
   listContent: { paddingVertical: 10, gap: 9 },
   message: { alignSelf: "flex-start", maxWidth: "90%", backgroundColor: colors.background, borderRadius: 12, padding: 9, gap: 4 },
   mine: { alignSelf: "flex-end", backgroundColor: colors.pinkSurface },
