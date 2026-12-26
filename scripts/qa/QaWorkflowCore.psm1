@@ -153,4 +153,48 @@ function Get-QaApkReport {
   }
 }
 
-Export-ModuleMember -Function Resolve-QaPrivateSpinVideoFlag, Assert-QaPathWithinRoot, Assert-QaPreparedStagePath, Test-QaMemorySamples, Get-QaStableMemorySamples, Resolve-QaArchitectures, Assert-QaGeneratedAndroidConfig, Assert-QaDeviceScope, Get-QaApkReport
+# The pinned MainApplication template must not erase actual CNG native package
+# registrations. Accept only the recognized registrations whose generated class
+# exists, and reject drift rather than silently packaging an unavailable bridge.
+function Merge-QaMainApplicationRegistrations {
+  param(
+    [Parameter(Mandatory)][string]$Template,
+    [Parameter(Mandatory)][string]$Generated,
+    [Parameter(Mandatory)][hashtable]$GeneratedClassExists
+  )
+  $registrations = [ordered]@{
+    CallBackgroundAudioPackage = 'add(CallBackgroundAudioPackage())'
+    UOkayFacePresencePackage = 'add(io.livekit.reactnative.webrtc.UOkayFacePresencePackage())'
+    WaitingOverlayPackage = 'add(WaitingOverlayPackage())'
+  }
+  $knownLines = @($registrations.Values)
+  foreach ($text in @($Template,$Generated)) {
+    $actualAdds = [regex]::Matches($text, '(?m)^\s*(add\([^\r\n]+\))\s*$')
+    foreach ($match in $actualAdds) {
+      if ($knownLines -cnotcontains $match.Groups[1].Value) {
+        throw "Unexpected native MainApplication registration: $($match.Groups[1].Value)"
+      }
+    }
+  }
+  $anchor = 'PackageList\(this\)\.packages\.apply\s*\{'
+  if ([regex]::Matches($Template,$anchor).Count -ne 1 -or [regex]::Matches($Generated,$anchor).Count -ne 1) {
+    throw 'Native MainApplication package registration anchor missing or duplicated.'
+  }
+  $merged = $Template
+  foreach ($key in $registrations.Keys) {
+    $line = $registrations[$key]
+    $pattern = '(?m)^\s*' + [regex]::Escape($line) + '\s*$'
+    $generatedCount = [regex]::Matches($Generated,$pattern).Count
+    $templateCount = [regex]::Matches($merged,$pattern).Count
+    $classExists = $GeneratedClassExists[$key] -eq $true
+    if ($generatedCount -gt 1 -or $templateCount -gt 1) { throw "Duplicate native package registration: $key" }
+    if ($classExists -ne ($generatedCount -eq 1)) { throw "Generated class and native registration disagree: $key" }
+    if (-not $classExists -and $templateCount -gt 0) { throw "Template references missing generated native class: $key" }
+    if ($classExists -and $templateCount -eq 0) {
+      $merged = ([regex]::new($anchor)).Replace($merged, { param($match) $match.Value + "`n          " + $line },1)
+    }
+    if ([regex]::Matches($merged,$pattern).Count -ne $generatedCount) { throw "Native package registration reconciliation failed: $key" }
+  }
+  return $merged
+}
+Export-ModuleMember -Function Resolve-QaPrivateSpinVideoFlag, Assert-QaPathWithinRoot, Assert-QaPreparedStagePath, Test-QaMemorySamples, Get-QaStableMemorySamples, Resolve-QaArchitectures, Assert-QaGeneratedAndroidConfig, Merge-QaMainApplicationRegistrations, Assert-QaDeviceScope, Get-QaApkReport

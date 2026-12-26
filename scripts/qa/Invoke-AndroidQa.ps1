@@ -145,7 +145,20 @@ try {
     $nativeTemplate = Join-Path $PSScriptRoot 'android-native'
     $nativeApp = 'android\app\src\main'
     New-Item -ItemType Directory -Force -Path "$nativeApp\java\com\uokay\app", "$nativeApp\res\values" | Out-Null
-    Copy-Item "$nativeTemplate\java\com\uokay\app\MainActivity.kt", "$nativeTemplate\java\com\uokay\app\MainApplication.kt" "$nativeApp\java\com\uokay\app" -Force
+    $mainApplicationPath = "$nativeApp\java\com\uokay\app\MainApplication.kt"
+    if (-not (Test-Path -LiteralPath $mainApplicationPath -PathType Leaf)) {
+      throw 'Generated MainApplication is missing; cannot verify native plugin registrations.'
+    }
+    $generatedMainApplication = Get-Content -LiteralPath $mainApplicationPath -Raw
+    $templateMainApplication = Get-Content -LiteralPath "$nativeTemplate\java\com\uokay\app\MainApplication.kt" -Raw
+    $generatedClasses = @{
+      CallBackgroundAudioPackage = Test-Path -LiteralPath "$nativeApp\java\com\uokay\app\CallBackgroundAudioPackage.kt" -PathType Leaf
+      UOkayFacePresencePackage = Test-Path -LiteralPath "$nativeApp\java\io\livekit\reactnative\webrtc\UOkayFacePresencePackage.java" -PathType Leaf
+      WaitingOverlayPackage = Test-Path -LiteralPath "$nativeApp\java\com\uokay\app\WaitingOverlayPackage.kt" -PathType Leaf
+    }
+    $mergedMainApplication = Merge-QaMainApplicationRegistrations -Template $templateMainApplication -Generated $generatedMainApplication -GeneratedClassExists $generatedClasses
+    Copy-Item "$nativeTemplate\java\com\uokay\app\MainActivity.kt" "$nativeApp\java\com\uokay\app" -Force
+    [IO.File]::WriteAllText((Resolve-Path -LiteralPath $mainApplicationPath).Path, $mergedMainApplication)
     Copy-Item "$nativeTemplate\res\values\colors.xml", "$nativeTemplate\res\values\strings.xml", "$nativeTemplate\res\values\styles.xml" "$nativeApp\res\values" -Force
     if (-not (Test-Path 'android\app\src\main\java\com\uokay\app\MainActivity.kt')) { throw 'Generated MainActivity is missing at the app namespace path.' }
     $styles = Get-Content 'android\app\src\main\res\values\styles.xml' -Raw
