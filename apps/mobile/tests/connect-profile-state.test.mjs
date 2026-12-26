@@ -122,6 +122,8 @@ describe("Public location display", () => {
 
 it("card location keeps full accessibility disclosure and no second glyph",()=>{
  assert.deepEqual(cardLocationPresentation(true,"Approx. Phoenix, Arizona, United States"),{text:"Phoenix",approximate:true,accessibilityLabel:"Approximate location: Phoenix, Arizona, United States"});
+ assert.deepEqual(cardLocationPresentation(true,"Approx. San Francisco, California, United States"),{text:"San Francisco",approximate:true,accessibilityLabel:"Approximate location: San Francisco, California, United States"});
+ assert.deepEqual(cardLocationPresentation(true,"Approx. హైదరాబాద్, Telangana, India"),{text:"హైదరాబాద్",approximate:true,accessibilityLabel:"Approximate location: హైదరాబాద్, Telangana, India"});
  assert.equal(cardLocationPresentation(false,"Phoenix"),null);
  assert.equal(cardLocationPresentation(true,"undefined"),null);
 });

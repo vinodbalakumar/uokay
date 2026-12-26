@@ -6,6 +6,7 @@ import {LocalizedPressable as Pressable,LocalizedText as Text} from "./localizat
 import {ProfileAvatar} from "./ProfileAvatar";
 import {getFollowList} from "./services/api";
 import {colors,sizes} from "./theme";
+import {formatFollowCount} from "./localization-catalog";
 export function FollowListScreen({session,direction,onBack,onOpen}:{session:AuthSession;direction:FollowDirection;onBack:()=>void;onOpen:(profile:UserProfile)=>void}){
  const [rows,setRows]=useState<UserProfile[]>([]);
  const [page,setPage]=useState(0),[total,setTotal]=useState<number|null>(null),[pageSize,setPageSize]=useState(25);
@@ -30,7 +31,7 @@ export function FollowListScreen({session,direction,onBack,onOpen}:{session:Auth
   finally{if(mounted.current){lock.current=false;setBusy(false);}}
  }
  return <View style={styles.page} testID={`profile-${direction}-list`}>
-  <View style={styles.heading}><Pressable testID="follow-list-back" accessibilityRole="button" accessibilityLabel="Back to Profile" onPress={onBack} style={styles.back}><Ionicons name="chevron-back" color={colors.primaryButton} size={24}/></Pressable><View style={styles.headingCopy}><Text accessibilityRole="header" style={styles.title}>{title}</Text>{total!==null?<Text style={styles.note}>{total.toLocaleString()} people</Text>:null}</View><View style={styles.back}/></View>
+  <View style={styles.heading}><Pressable testID="follow-list-back" accessibilityRole="button" accessibilityLabel="Back to Profile" onPress={onBack} style={styles.back}><Ionicons name="chevron-back" color={colors.primaryButton} size={24}/></Pressable><View style={styles.headingCopy}><Text accessibilityRole="header" style={styles.title}>{title}</Text>{total!==null?<Text style={styles.note}>{formatFollowCount(total)}</Text>:null}</View><View style={styles.back}/></View>
   {busy&&page===0?<ActivityIndicator color={colors.primaryButton}/>:null}
   {error?<View style={styles.state}><Text accessibilityRole="alert" style={styles.note}>Could not load this list.</Text><Pressable accessibilityRole="button" style={styles.action} onPress={()=>setAttempt(value=>value+1)}><Text style={styles.actionText}>Retry</Text></Pressable></View>:null}
   {!busy&&!error&&total===0?<View style={styles.state}><Text style={styles.note}>{direction==="following"?"You haven't followed anyone yet.":"No followers yet."}</Text></View>:null}

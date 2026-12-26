@@ -486,6 +486,11 @@ const catalog: Record<UiLanguage, ReadonlyMap<string, string>> = {
   te: new Map(messages.map(([english, , telugu]) => [english, telugu])),
 };
 
+/** Use the number's locale formatting, but pick the singular before translation. */
+export function formatFollowCount(total: number, locale?: string): string {
+  return `${total.toLocaleString(locale)} ${total === 1 ? "person" : "people"}`;
+}
+
 export function translateMessage(source: string, language: UiLanguage): string {
   if (language === "en") return source;
   const leading = source.match(/^\s*/)?.[0] ?? "";
@@ -498,6 +503,11 @@ export function translateMessage(source: string, language: UiLanguage): string {
   const team = /^Team (\d+)$/.exec(source);
   if (team) return language === "hi" ? `टीम ${team[1]}` : `జట్టు ${team[1]}`;
 
+  const followCount = /^([\p{Nd}][\p{Nd},.\u00a0\u202f]*) (person|people)$/u.exec(source);
+  if (followCount) {
+    const unit = followCount[2] === "person" ? (language === "hi" ? "व्यक्ति" : "వ్యక్తి") : (language === "hi" ? "लोग" : "మంది");
+    return `${followCount[1]} ${unit}`;
+  }
   const count = /^(\d+) (listener|listeners|viewer|viewers|gift|gifts|call|calls|minute|minutes|second|seconds)$/.exec(source);
   if (count) {
     const units: Record<string, [string, string]> = {
