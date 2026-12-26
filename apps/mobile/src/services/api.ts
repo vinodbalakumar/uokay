@@ -1032,6 +1032,15 @@ export function getLiveRooms(session: AuthSession, language?: string, category?:
   return request<LiveRoomSummary[]>(`${API_ROUTES.rooms}${buildRoomFilterQuery(language, category)}`, {}, accessToken(session));
 }
 
+export type CurrentHostedRoom = Pick<LiveRoomSummary,"id"|"title"|"language"|"category"|"status"|"interestIds">;
+export function getCurrentHostedRoom(session: AuthSession) {
+  return request<CurrentHostedRoom|null>(`${API_ROUTES.rooms}/current-hosted`, {}, accessToken(session));
+}
+
+export function updateHostedRoom(session:AuthSession,id:string,payload:{title:string;language:string;interestIds:string[]}) {
+  return request<CurrentHostedRoom>(API_ROUTES.room(id),{method:"PATCH",body:JSON.stringify(payload)},accessToken(session));
+}
+
 export function getLiveRoom(session: AuthSession, roomId: string) {
   return request<LiveRoomDetail>(API_ROUTES.room(roomId), {}, accessToken(session));
 }

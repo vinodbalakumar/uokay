@@ -4,12 +4,12 @@ import { Ionicons } from "@expo/vector-icons";
 import type { AuthSession, LiveRoomSummary } from "@uokay/contracts";
 import { LocalizedPressable as Pressable, LocalizedText as Text } from "./localization";
 import { ProfileAvatar } from "./ProfileAvatar";
-import { getLiveRooms } from "./services/api";
+import { getLiveRooms,type CurrentHostedRoom } from "./services/api";
 import { colors, sizes } from "./theme";
 import { GROUP_LIVE_ROOM_CATEGORY, liveRadioColumnCount, liveRadioLanguages, liveRadioRooms } from "./group-live-room";
 
 /** Browsing the radio directory never joins a room or opens a microphone. */
-export function GroupLiveRoom({ session, onOpen }: { session: AuthSession; onOpen: (room: LiveRoomSummary) => void }) {
+export function GroupLiveRoom({ session, onOpen, ownedRoom, onEdit }: { session: AuthSession; onOpen: (room: LiveRoomSummary) => void; ownedRoom:CurrentHostedRoom|null;onEdit:()=>void }) {
   const sessionRef = useRef(session);
   sessionRef.current = session;
   const { width, fontScale } = useWindowDimensions();
@@ -32,7 +32,9 @@ export function GroupLiveRoom({ session, onOpen }: { session: AuthSession; onOpe
   }, [key, language]);
   const ready = result?.key === key;
   const failed = ready && result.failed;
-  const rooms = ready ? result.rooms : [];
+  const allRooms = ready ? result.rooms : [];
+  const own = ownedRoom??allRooms.find(room=>room.host.id===session.user.id)??null;
+  const rooms=allRooms.filter(room=>room.host.id!==session.user.id);
   const options = liveRadioLanguages([], [...languages, ...session.user.languages], language);
 
   return <View style={styles.discovery} onLayout={event => setContentWidth(event.nativeEvent.layout.width)}>
@@ -45,6 +47,7 @@ export function GroupLiveRoom({ session, onOpen }: { session: AuthSession; onOpe
       </View>
       <Image accessible={false} accessibilityIgnoresInvertColors source={require("../assets/rooms/live-radio.jpg")} style={[styles.artwork, compact && styles.artworkCompact]} />
     </View>
+    {own?<View testID="group-your-room" style={styles.roomCard}><Text accessibilityRole="header" style={styles.emptyTitle}>Your Room</Text><Text translateContent={false} style={styles.roomTitle}>{own.title}</Text><Text style={styles.subtitle}>{own.language}</Text><Pressable accessibilityRole="button" onPress={onEdit} style={styles.secondaryAction}><Ionicons name="create-outline" size={17} color={colors.primaryButton}/><Text style={styles.secondaryText}>{own.category==="RADIO"?"Edit room":"Manage active room"}</Text></Pressable></View>:null}
     <View style={styles.filterBlock}>
       <View style={styles.filterHeading}>
         <Text style={styles.filterLabel}>Language</Text>
@@ -114,7 +117,7 @@ function LiveRoomCard({ room, compact, onOpen }: { room: LiveRoomSummary; compac
 
 const styles = StyleSheet.create({
   discovery: { gap: 12 },
-  hero: { minHeight: 112, flexDirection: "row", alignItems: "center", gap: 12, padding: 12, paddingLeft: 16, overflow: "hidden", borderRadius: 18, backgroundColor: colors.pinkSurfaceSoft, borderColor: colors.pinkBorderSoft, borderWidth: 1 },
+  hero: { minHeight: 92, flexDirection: "row", alignItems: "center", gap: 12, padding: 12, paddingLeft: 16, overflow: "hidden", borderRadius: 18, backgroundColor: colors.pinkSurfaceSoft, borderColor: colors.pinkBorderSoft, borderWidth: 1 },
   heroCompact: { padding: 10, paddingLeft: 12, gap: 8 },
   heroRim: { position: "absolute", width: 152, height: 152, borderRadius: 76, right: -20, top: -24, backgroundColor: colors.lavenderSurface },
   heroCopy: { flex: 1, minWidth: 0, gap: 4 },

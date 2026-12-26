@@ -63,16 +63,14 @@ test("Radio-only room detail uses server roles, explicit mutations and audio-onl
 test("Radio plus opens an explicit title/language form and uses only the authenticated create-room flow", () => {
   const group = source.slice(source.indexOf("const roomsPage ="), source.indexOf("const flirtRoomsPage ="));
   assert.match(group, /testID="group-radio-create"[^>]*onPress=\{\(\) => \{ setSelectedRoomCategory\("RADIO"\); setRoomCreateOpen\(!radioCreateOpen\); setRoomsError\(""\); \}\}/);
-  assert.match(group, /session && radioCreateOpen \? <Card/);
-  assert.match(group, /Only an approved live host can start an RJ audio room\./);
-  assert.match(group, /<Field label="Room title"[^>]*onChangeText=\{setRoomTitle\}/);
-  assert.match(group, /<Field label="Language"[^>]*onChangeText=\{setRoomLanguage\}/);
-  assert.match(group, /<Button label="Create room"[^>]*onPress=\{\(\) => void createRoom\(\)\}/);
+  assert.match(group, /session && radioCreateOpen \? <Modal/);
+  assert.match(group, /<RadioRoomCreateForm/);
+  assert.match(group, /onCreate=\{\(title,language,interestIds\)=>createRoom\(false,\{title,language,interestIds\}\)\}/);
   assert.match(source, /const radioCreateOpen = roomCreateOpen && selectedRoomCategory === "RADIO"/);
-  assert.match(source, /createLiveRoom\(session, \{ title, language, category: selectedRoomCategory/);
+  assert.match(source, /createLiveRoom\(session, \{ title, language, category: radio \? "RADIO" : selectedRoomCategory/);
 });
 test("Compact radio directory has a light stage, single free notice and an all-language empty refresh", () => {
-  assert.match(ui, /hero: \{ minHeight: 112[^\n]*backgroundColor: colors.pinkSurfaceSoft/);
+  assert.match(ui, /hero: \{ minHeight: 92[^\n]*backgroundColor: colors.pinkSurfaceSoft/);
   assert.equal((ui.match(/Free audio · no gifts/g) || []).length, 1);
   assert.match(ui, /action=\{language !== "all" \? "All languages" : "Refresh"\}/);
   assert.match(ui, /speakers.length > 0 \?/);

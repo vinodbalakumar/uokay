@@ -28,6 +28,33 @@ describe("RoomsService", () => {
   const originalRtc = { rtcProvider: configuration.rtcProvider, livekitUrl: configuration.livekitUrl, livekitApiKey: configuration.livekitApiKey, livekitApiSecret: configuration.livekitApiSecret, livekitPublicMediaReady: configuration.livekitPublicMediaReady, qaTemporaryCreatorUserId: configuration.qaTemporaryCreatorUserId, qaTemporaryCreatorStartsAt: configuration.qaTemporaryCreatorStartsAt, qaTemporaryCreatorExpiresAt: configuration.qaTemporaryCreatorExpiresAt, qaOtpCredentialsFile: configuration.qaOtpCredentialsFile };
   afterEach(() => { Object.assign(configuration, originalRtc); jest.restoreAllMocks(); });
 
+  it("returns only authenticated host's active metadata independently of directory visibility", async () => {
+    const metadata = { id: roomId, title: "తెలుగు 🎙️ — Friends! #1", language: "Telugu", category: "RADIO", status: "LIVE", interestIds:[] };
+    const findFirst = jest.fn(async () => metadata);
+    const prisma = { user: { findFirst: async () => ({ id: hostId }) }, liveRoom: { findFirst } };
+    const service = new RoomsService(prisma as unknown as PrismaService);
+    await expect(service.currentHosted(hostId)).resolves.toEqual(metadata);
+    expect(findFirst).toHaveBeenCalledWith({ where: { hostUserId: hostId, status: "LIVE" }, select: { id: true, title: true, language: true, category: true, status: true, interestIds:true } });
+  });
+
+  it("edits only the caller's active radio metadata and validates language and interest catalogue",async()=>{
+    const title="తెలుగు 🎙️ — Friends! #1";
+    const updateMany=jest.fn(async()=>({count:1}));
+    const findFirst=jest.fn(async()=>({id:roomId,category:"RADIO"}));
+    const findUniqueOrThrow=jest.fn(async()=>({id:roomId,title,language:"Telugu",interestIds:["music"],category:"RADIO",status:"LIVE"}));
+    const tx={$queryRaw:async()=>[{id:hostId}],liveRoom:{findFirst,updateMany,findUniqueOrThrow},languageMaster:{findFirst:async()=>({id:"te"})},interestMaster:{findMany:async()=>[{id:"music"}]}};
+    const prisma={user:{findFirst:async()=>({id:hostId})},$transaction:async(callback:(t:typeof tx)=>unknown)=>callback(tx)};
+    const service=new RoomsService(prisma as unknown as PrismaService);
+    await expect(service.updateHostedRoom(hostId,roomId,{title,language:"Telugu",interestIds:["music"]})).resolves.toMatchObject({title,interestIds:["music"]});
+    expect(findFirst).toHaveBeenCalledWith({where:{id:roomId,hostUserId:hostId,status:"LIVE"},select:{id:true,category:true}});
+    expect(updateMany).toHaveBeenCalledWith({where:{id:roomId,hostUserId:hostId,status:"LIVE",category:"RADIO"},data:{title,language:"Telugu",interestIds:["music"]}});
+    findFirst.mockResolvedValueOnce(null as never);
+    await expect(service.updateHostedRoom(listenerId,roomId,{title,language:"Telugu",interestIds:["music"]})).rejects.toMatchObject({response:{code:"ROOM_HOST_REQUIRED"}});
+    expect(updateMany).toHaveBeenCalledTimes(1);
+    await expect(service.updateHostedRoom(hostId,roomId,{title,language:"Telugu",interestIds:["music","invalid"]})).rejects.toMatchObject({response:{code:"ROOM_INTEREST_INVALID"}});
+    expect(updateMany).toHaveBeenCalledTimes(1);
+  });
+
   it("filters live rooms by persisted language without changing block visibility rules", async () => {
     const found = { ...room(), category: "CONNECT_ROOMS" };
     const prisma = {

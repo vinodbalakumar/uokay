@@ -3,6 +3,7 @@ import { ActivityIndicator, StyleSheet, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import type { AuthSession, LiveRoomDetail, UserProfile } from "@uokay/contracts";
 import { LiveMediaRoom } from "./LiveMediaRoom.native";
+import { getMemberFollow,setMemberFollow } from "./services/api";
 import { LocalizedPressable as Pressable, LocalizedText as Text } from "./localization";
 import { ProfileAvatar } from "./ProfileAvatar";
 import { RoomChat } from "./RoomChat";
@@ -28,6 +29,23 @@ export function RadioRoomDetail({ session, room, actionBusy, refreshing, onJoin,
   const roomLive = room.status === "LIVE";
   const mediaAvailable = room.provider === "LIVEKIT_LOCAL";
   const isHost = room.host.id === session.user.id;
+  const [follow,setFollow]=React.useState<boolean|null>(null);
+  const [followBusy,setFollowBusy]=React.useState(false);
+  const [followError,setFollowError]=React.useState("");
+  const followIdentity=session.user.id+":"+room.host.id;
+  const followRef=React.useRef(followIdentity);followRef.current=followIdentity;
+  React.useEffect(()=>{
+    let current=true;setFollow(null);setFollowBusy(false);setFollowError("");
+    if(!isHost)void getMemberFollow(session,room.host.id).then(result=>{if(current)setFollow(result.isFollowing);}).catch(()=>{if(current)setFollowError("Follow status unavailable");});
+    return()=>{current=false;};
+  },[followIdentity,isHost]);
+  const toggleFollow=async()=>{
+    if(isHost||follow===null||followBusy)return;
+    const expected=followIdentity;setFollowBusy(true);
+    try{const result=await setMemberFollow(session,room.host.id,!follow);if(followRef.current===expected)setFollow(result.isFollowing);}
+    catch{if(followRef.current===expected)setFollowError("Could not update follow. Try again.");}
+    finally{if(followRef.current===expected)setFollowBusy(false);}
+  };
   const canPromote = isHost && roomLive && room.speakers.length < 6;
   const role = isHost ? "Host" : me?.role === "SPEAKER" ? "Speaker" : me?.role === "LISTENER" ? "Listener" : "Not in this room";
   const statusLabel = roomLive ? mediaAvailable ? "LIVE" : "Audio unavailable" : "ENDED";
@@ -36,10 +54,10 @@ export function RadioRoomDetail({ session, room, actionBusy, refreshing, onJoin,
     <View style={styles.hero}>
       <View style={styles.heroTop}><View style={styles.eyebrow}><Ionicons name="radio-outline" color={colors.primaryPressed} size={17} /><Text style={styles.kicker}>UOkay Radio</Text></View><View style={[styles.status, roomLive && mediaAvailable && styles.liveStatus]}><Text style={[styles.statusText, roomLive && mediaAvailable && styles.liveStatusText]}>{statusLabel}</Text></View></View>
       <View style={styles.heroIdentity}>
-        <View style={styles.hostAvatar}><ProfileAvatar imageUri={room.host.avatarUrl} fallbackImageUri={room.host.defaultAvatar?.assetKey} displayName={room.host.nickname} gender={room.host.gender} size={64} /></View>
+        <View style={styles.hostAvatar}><ProfileAvatar imageUri={room.host.avatarUrl} fallbackImageUri={room.host.defaultAvatar?.assetKey} displayName={room.host.nickname} gender={room.host.gender} size={48} /></View>
         <View style={styles.identityText}>
           <Text accessibilityRole="header" translateContent={false} style={styles.heading}>{room.title}</Text>
-          <Text style={styles.heroCopy}>Hosted by <Text translateContent={false} style={styles.hostName}>{room.host.nickname}</Text></Text>
+          <Text style={styles.heroCopy}>Hosted by <Text translateContent={false} style={styles.hostName}>{room.host.nickname}</Text></Text>{!isHost?<Pressable testID="radio-host-follow" accessibilityRole="button" accessibilityLabel={follow?"Unfollow host":"Follow host"} accessibilityState={{disabled:followBusy||follow===null}} disabled={followBusy||follow===null} onPress={()=>void toggleFollow()} style={{minHeight:48,flexDirection:"row",alignItems:"center",gap:6}}><Ionicons name={follow?"checkmark-circle":"person-add-outline"} size={18} color={colors.primaryButton}/><Text style={styles.heroCopy}>{follow===null?"Checking follow…":follow?"Following":"Follow"}</Text></Pressable>:null}{followError?<Text accessibilityRole="alert" style={styles.heroCopy}>{followError}</Text>:null}
           <View style={styles.language}><Ionicons name="globe-outline" size={14} color={colors.textSecondary} /><Text translateContent={false} style={styles.heroCopy}>{room.language}</Text></View>
         </View>
       </View>
@@ -88,8 +106,8 @@ function RadioAction({ label, icon, variant = "primary", busy, onPress }: { labe
 }
 
 const styles = StyleSheet.create({
-  page: { gap: 16 },
-  hero: { borderRadius: 18, padding: 14, backgroundColor: colors.pinkSurfaceSoft, borderColor: colors.pinkBorderSoft, borderWidth: 1, gap: 12 },
+  page: { gap: 10 },
+  hero: { borderRadius: 16, padding: 10, backgroundColor: colors.pinkSurfaceSoft, borderColor: colors.pinkBorderSoft, borderWidth: 1, gap: 8 },
   heroTop: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 10 },
   eyebrow: { flexDirection: "row", alignItems: "center", gap: 7 },
   kicker: { color: colors.primaryPressed, fontSize: 13, fontWeight: "700", letterSpacing: 0.4 },

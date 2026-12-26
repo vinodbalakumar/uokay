@@ -441,6 +441,7 @@ export interface RoomParticipant {
 
 export interface LiveRoomSummary {
   id: string;
+  interestIds?: string[];
   title: string;
   language: string;
   category: RoomCategory;
@@ -617,6 +618,7 @@ export interface RoomGift {
 
 export interface CreateLiveRoom {
   title: string;
+  interestIds?: string[];
   language: string;
   category?: RoomCategory;
   /** Explicit age-gate acknowledgement for FLIRT_LOUNGE_18_PLUS room creation. */

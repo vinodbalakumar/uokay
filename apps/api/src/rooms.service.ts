@@ -135,7 +135,15 @@ export class RoomsService {
     return visible;
   }
 
-  async create(userId: string, input: { title: string; language: string; category?: RoomCategory; mediaMode?: CallMode; adultFlirtConsent?: boolean }): Promise<LiveRoomDetail> {
+  async currentHosted(userId: string) {
+    await this.assertActiveUser(userId);
+    return this.prisma.liveRoom.findFirst({
+      where: { hostUserId: userId, status: "LIVE" },
+      select: { id: true, title: true, language: true, category: true, status: true, interestIds: true },
+    });
+  }
+
+  async create(userId: string, input: { title: string; language: string; category?: RoomCategory; mediaMode?: CallMode; adultFlirtConsent?: boolean; interestIds?:string[] }): Promise<LiveRoomDetail> {
     await this.assertActiveUser(userId);
     const category = input.category ?? "CONNECT_ROOMS";
     if (category === "FLIRT_LOUNGE_18_PLUS") await this.assertFlirtConsent(userId, input.adultFlirtConsent);
@@ -153,10 +161,12 @@ export class RoomsService {
       if (!locked.length) throw new ForbiddenException({ code: "ACCOUNT_UNAVAILABLE", message: "An active account is required for this room action." });
       const existing = await tx.liveRoom.findFirst({ where: { hostUserId: userId, status: "LIVE" }, select: { id: true } });
       if (existing) throw new ConflictException({ code: "ROOM_ALREADY_LIVE", message: "End your active room before starting another.", roomId: existing.id });
+      if (category === "RADIO") await this.validateRoomCatalogue(tx,input.language,input.interestIds??[],input.title);
       const created = await tx.liveRoom.create({ data: {
         hostUserId: userId,
         title: input.title.trim(),
         language: input.language.trim(),
+        ...(category === "RADIO" ? {interestIds:[...new Set(input.interestIds??[])]}:{}),
         category,
         ...(category === "CELEBRITY_LIVE" ? { mediaMode: input.mediaMode ?? "AUDIO" } : {}),
       } });
@@ -173,6 +183,31 @@ export class RoomsService {
       }
     }
     return this.toDetail(room);
+  }
+
+  private async validateRoomCatalogue(tx: Prisma.TransactionClient,language:string,interestIds:string[],title:string) {
+    if(Array.from(title.trim()).length<3||Array.from(title.trim()).length>100)throw new BadRequestException({code:"ROOM_TITLE_INVALID",message:"Room title must be 3–100 characters."});
+    const validLanguage=await tx.languageMaster.findFirst({where:{englishName:language.trim(),isActive:true},select:{id:true}});
+    if(!validLanguage)throw new BadRequestException({code:"ROOM_LANGUAGE_INVALID",message:"Choose a supported language."});
+    const ids=[...new Set(interestIds)];
+    if(ids.length>5)throw new BadRequestException({code:"ROOM_INTEREST_INVALID",message:"Choose up to five interests."});
+    const entries=ids.length?await tx.interestMaster.findMany({where:{id:{in:ids},isActive:true,category:{isActive:true}},select:{id:true}}):[];
+    if(entries.length!==ids.length)throw new BadRequestException({code:"ROOM_INTEREST_INVALID",message:"Choose supported interests."});
+  }
+
+  async updateHostedRoom(userId:string,roomId:string,input:{title:string;language:string;interestIds:string[]}) {
+    await this.assertActiveUser(userId);
+    return this.prisma.$transaction(async tx=>{
+      const locked=await tx.$queryRaw<Array<{id:string}>>`SELECT "id" FROM "users" WHERE "id" = ${userId}::uuid AND "status" = 'ACTIVE' FOR UPDATE`;
+      if(!locked.length)throw new ForbiddenException({code:"ACCOUNT_UNAVAILABLE",message:"An active account is required."});
+      const current=await tx.liveRoom.findFirst({where:{id:roomId,hostUserId:userId,status:"LIVE"},select:{id:true,category:true}});
+      if(!current)throw new NotFoundException({code:"ROOM_HOST_REQUIRED",message:"Your active room was not found."});
+      if(current.category!=="RADIO")throw new BadRequestException({code:"RADIO_ROOM_REQUIRED",message:"Only your live radio room can be edited here."});
+      await this.validateRoomCatalogue(tx,input.language,input.interestIds,input.title);
+      const updated=await tx.liveRoom.updateMany({where:{id:roomId,hostUserId:userId,status:"LIVE",category:"RADIO"},data:{title:input.title.trim(),language:input.language.trim(),interestIds:[...new Set(input.interestIds)]}});
+      if(!updated.count)throw new ConflictException({code:"ROOM_ENDED",message:"This room has ended."});
+      return tx.liveRoom.findUniqueOrThrow({where:{id:roomId},select:{id:true,title:true,language:true,category:true,status:true,interestIds:true}});
+    },{isolationLevel:"ReadCommitted"});
   }
 
   async get(viewerId: string, roomId: string): Promise<LiveRoomDetail> {
@@ -491,7 +526,7 @@ export class RoomsService {
     const participants = room.participants.filter((p) => p.user.status === "ACTIVE");
     const speakers = participants.filter((p) => p.role === "HOST" || p.role === "SPEAKER").map((p) => this.toParticipant(p));
     const listeners = participants.filter((p) => p.role === "LISTENER").length;
-    return { id: room.id, title: room.title, language: room.language, category: room.category, status: room.status, provider: configuration.livekitPublicMediaReady && configuration.rtcProvider === "livekit-local" ? "LIVEKIT_LOCAL" : "LOCAL_SIMULATION", host: toUserProfile(room.host), speakers, listenerCount: listeners, createdAt: room.createdAt.toISOString() };
+    return { id: room.id, title: room.title, language: room.language, interestIds:room.interestIds??[], category: room.category, status: room.status, provider: configuration.livekitPublicMediaReady && configuration.rtcProvider === "livekit-local" ? "LIVEKIT_LOCAL" : "LOCAL_SIMULATION", host: toUserProfile(room.host), speakers, listenerCount: listeners, createdAt: room.createdAt.toISOString() };
   }
 
   private toDetail(room: RoomRecord): LiveRoomDetail {

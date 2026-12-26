@@ -928,6 +928,7 @@ model LiveRoom {
   hostUserId      String               @db.Uuid
   title           String               @db.VarChar(100)
   language        String               @db.VarChar(32)
+  interestIds     String[]             @default([])
   category        RoomCategory         @default(CONNECT_ROOMS)
   mediaMode       CallMode?
   status          RoomStatus           @default(LIVE)

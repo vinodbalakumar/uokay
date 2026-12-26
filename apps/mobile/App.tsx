@@ -17,7 +17,7 @@ import * as ImagePicker from "expo-image-picker";
 import * as Notifications from "expo-notifications";
 import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AccessibilityInfo, ActivityIndicator, Alert, Animated, AppState, BackHandler, FlatList, Image, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, ToastAndroid, Vibration, View, useWindowDimensions } from "react-native";
+import { AccessibilityInfo, ActivityIndicator, Alert, Animated, AppState, BackHandler, FlatList, Image, KeyboardAvoidingView, Modal, Platform, ScrollView, StyleSheet, ToastAndroid, Vibration, View, useWindowDimensions } from "react-native";
 import { getRecordingPermissionsAsync, requestRecordingPermissionsAsync, setAudioModeAsync, useAudioPlayer } from "expo-audio";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { getDeviceRegionCode } from "./src/CountryCodePicker";
@@ -59,6 +59,8 @@ import { favouritesStore, useFavouritesStore } from "./src/favourites-store";
 import { withCanonicalPeerPresence, peerPresenceAt, PEER_PRESENCE_MAX_AGE_MS } from "./src/favourites-store-core";
 import { formatCallDuration } from "./src/call-feedback";
 import { ActiveCallBubble } from "./src/ActiveCallBubble";
+import { RadioRoomCreateForm } from "./src/RadioRoomCreateForm";
+import { validRadioRoomTitle } from "./src/radio-room-create";
 import { CallGiftTray } from "./src/CallGiftTray";
 import { CallFeedbackScreen } from "./src/CallFeedbackScreen";
 import { canApplyCallRecovery } from "./src/call-recovery-guard";
@@ -88,7 +90,7 @@ import { prepareActiveCallOverlay, stopWaitingOverlay } from "./src/waiting-over
 import { callHangupAction, stopMediaBeforeCallSignal, withCallSignalDeadline } from "./src/call-hangup";
 import { DEFAULT_LANGUAGE_PREFERENCES, UI_LANGUAGE_OPTIONS, CONVERSATION_LANGUAGE_OPTIONS, getSettingsCopy, mergeConversationLanguage, type LanguagePreferences, type UiLanguage } from "./src/language-preferences";
 import { loadLanguagePreferences, saveLanguagePreferences } from "./src/language-preference-storage";
-import { acceptCall, ApiRequestError, blockUser, cancelCall, claimSpinReward, clearSession, confirmSessionSwitch, consumeSessionReplacedNotice, createConversation, createLiveRoom, disconnectPresence, endCall, endLiveRoom, getBlockedAccounts, getCall, getCurrentCall, getConversationMessages, getConversations, getCreatorApplication, getCreatorDiscovery, getDemoWallet, getFriends, getLiveRoom, getLiveRooms, getNotifications, getOnboardingStatus, getRandomConnectPricing, getRecommended, getSpinHistory, getSpinStatus, joinLiveRoom, joinLiveRoomWithConsent, leaveLiveRoom, markAllNotificationsRead as markAllNotificationsReadApi, markNotificationRead, promoteLiveRoomSpeaker, revokeLiveRoomSpeaker, refreshPresence, revalidateSession, requestOtp, restoreSession, sendConversationMessage, startDirectCall, startMatch, submitReport, subscribeSessionInvalidated, unblockUser, updateProfile, verifyOtp } from "./src/services/api";
+import { acceptCall, ApiRequestError, blockUser, cancelCall, claimSpinReward, clearSession, confirmSessionSwitch, consumeSessionReplacedNotice, createConversation, createLiveRoom, disconnectPresence, endCall, endLiveRoom, getBlockedAccounts, getCall, getCurrentCall, getConversationMessages, getConversations, getCreatorApplication, getCreatorDiscovery, getDemoWallet, getFriends, getCurrentHostedRoom, getLiveRoom, getLiveRooms, getNotifications, getOnboardingStatus, getRandomConnectPricing, getRecommended, getSpinHistory, getSpinStatus, joinLiveRoom, joinLiveRoomWithConsent, leaveLiveRoom, markAllNotificationsRead as markAllNotificationsReadApi, markNotificationRead, promoteLiveRoomSpeaker, revokeLiveRoomSpeaker, refreshPresence, revalidateSession, requestOtp, restoreSession, sendConversationMessage, startDirectCall, startMatch, submitReport, subscribeSessionInvalidated, unblockUser, updateProfile, verifyOtp } from "./src/services/api";
 import { colors, radius, roomCategorySurfaces, sizes } from "./src/theme";
 import { needsProfileOnboarding } from "./src/onboarding";
 import { scheduleSplashCompletion } from "./src/splash-layout";
@@ -520,9 +522,13 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
   const [roomsLoading, setRoomsLoading] = useState(false);
   const [roomsError, setRoomsError] = useState("");
   const [roomActionBusy, setRoomActionBusy] = useState(false);
+  const creatingRoomRef = useRef(false);
   const [roomCreateOpen, setRoomCreateOpen] = useState(false);
   const [roomTitle, setRoomTitle] = useState("");
   const [roomLanguage, setRoomLanguage] = useState("English");
+  const [radioRefresh,setRadioRefresh]=useState(0);
+  const [ownedRoomSnapshot,setOwnedRoomSnapshot]=useState<{userId:string;room:import("./src/services/api").CurrentHostedRoom|null}|null>(null);
+  const ownedRadioRoom=ownedRoomSnapshot?.userId===session?.user.id?ownedRoomSnapshot?.room??null:null;
   const [reportCategory, setReportCategory] = useState<SafetyReport["category"]>("HARASSMENT");
   const [reportDetails, setReportDetails] = useState("");
   const [reportReturn, setReportReturn] = useState<Screen>("discover");
@@ -1647,25 +1653,26 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
     finally { setChatSending(false); }
   };
 
-  const createRoom = async (adultFlirtConsent = false) => {
-    if (!session) return;
-    if (callRef.current && ["ACTIVE","QUEUED","RINGING"].includes(callRef.current.status)) { notify("End the current call before entering a live room.",true); return; }
-    const title = roomTitle.trim(); const language = roomLanguage.trim();
-    if (title.length < 3 || title.length > 60) { setRoomsError("Room title must be 3–60 characters."); return; }
-    if (!language || language.length > 40) { setRoomsError("Enter a language (up to 40 characters)."); return; }
+  const createRoom = async (adultFlirtConsent = false, radio?: {title:string;language:string;interestIds:string[]}): Promise<"created"|"conflict"|"failed"> => {
+    if (!session || creatingRoomRef.current || roomActionBusy) return "failed";
+    if (callRef.current && ["ACTIVE","QUEUED","RINGING"].includes(callRef.current.status)) { notify("End the current call before entering a live room.",true); return "failed"; }
+    const title = (radio?.title ?? roomTitle).trim(); const language = (radio?.language ?? roomLanguage).trim();
+    if (radio ? !validRadioRoomTitle(title) : title.length < 3 || title.length > 60) { setRoomsError("Room title must be 3–60 characters."); return "failed"; }
+    if (!language || (radio ? Array.from(language).length < 2 || Array.from(language).length > 32 : language.length > 40)) { setRoomsError("Enter a language (up to 40 characters)."); return "failed"; }
     if (selectedRoomCategory === "FLIRT_LOUNGE_18_PLUS" && !adultFlirtConsent) {
       Alert.alert("Flirt Room · 18+", "Joining this room requires an account date of birth showing you are 18 or older. It is audio-first and must stay respectful.", [
         { text: "Cancel", style: "cancel" },
         { text: "I am 18+ · Continue", onPress: () => void createRoom(true) },
       ]);
-      return;
+      return "failed";
     }
-    setRoomActionBusy(true); setRoomsError("");
+    creatingRoomRef.current = true; setRoomActionBusy(true); setRoomsError("");
     try {
-      const created = await createLiveRoom(session, { title, language, category: selectedRoomCategory, ...(selectedRoomCategory === "FLIRT_LOUNGE_18_PLUS" ? { adultFlirtConsent: true } : {}) });
-      setActiveRoom(created); setRoomTitle(""); if (selectedRoomCategory === "RADIO") setRoomCreateOpen(false); setScreen("room"); void refreshRooms();
-    } catch (e) { setRoomsError(errorText(e)); }
-    finally { setRoomActionBusy(false); }
+      const created = await createLiveRoom(session, { title, language, category: radio ? "RADIO" : selectedRoomCategory,...(radio?{interestIds:radio.interestIds}:{}), ...(selectedRoomCategory === "FLIRT_LOUNGE_18_PLUS" ? { adultFlirtConsent: true } : {}) });
+      if (sessionRef.current?.user.id !== session.user.id) return "failed";
+      setActiveRoom(created); setRoomTitle(""); if(radio)setRadioRefresh(value=>value+1); if (selectedRoomCategory === "RADIO") setRoomCreateOpen(false); setScreen("room"); void refreshRooms(); return "created";
+    } catch (e) { if (sessionRef.current?.user.id === session.user.id) setRoomsError(errorText(e)); return e instanceof ApiRequestError && e.code === "ROOM_ALREADY_LIVE" ? "conflict" : "failed"; }
+    finally { creatingRoomRef.current = false; setRoomActionBusy(false); }
   };
   const joinRoom = async (adultFlirtConsent = false) => {
     if (callRef.current && ["ACTIVE","QUEUED","RINGING"].includes(callRef.current.status)) { notify("End the current call before entering a live room.",true); return; }
@@ -2076,22 +2083,24 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
     : selectedRoomCategory === "FLIRT_LOUNGE_18_PLUS"
       ? "Adults only · respectful · audio-first. Video is not available until mutual-consent video is supported."
       : "Join a live group conversation or host a Connect Room.";
+  useEffect(()=>{
+    if(!session||screen!=="rooms")return;
+    let active=true;const target=session;
+    setOwnedRoomSnapshot(null);
+    void getCurrentHostedRoom(target).catch(()=>getLiveRooms(target).then(rooms=>rooms.find(room=>room.host.id===target.user.id&&room.status==="LIVE")??null)).then(room=>{if(active)setOwnedRoomSnapshot({userId:target.user.id,room});}).catch(()=>undefined);
+    return()=>{active=false;};
+  },[session?.user.id,screen,radioRefresh]);
   const radioCreateOpen = roomCreateOpen && selectedRoomCategory === "RADIO";
   const roomsPage = <ScrollView testID="group-live-room-screen" contentContainerStyle={[referenceScreenStyles.groupPage, centered]} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
     <View style={referenceScreenStyles.connectTopbar}>
       <Pressable accessibilityRole="button" accessibilityLabel="Back to Home" disabled={roomActionBusy} onPress={() => { if (radioCreateOpen) { setRoomCreateOpen(false); setRoomsError(""); } else setScreen("home"); }} style={referenceScreenStyles.connectTopAction}><Ionicons name="chevron-back" size={23} color={colors.primaryButton} /></Pressable>
       <View style={referenceScreenStyles.connectTopLogo}><UOkayLogo width={compactHomeHeader ? 58 : 94} height={42} /></View>
-      <Pressable testID="group-radio-create" accessibilityRole="button" accessibilityLabel={radioCreateOpen ? "Close create room" : "Create a live room"} accessibilityState={{ disabled: !session || roomActionBusy, expanded: radioCreateOpen }} disabled={!session || roomActionBusy} onPress={() => { setSelectedRoomCategory("RADIO"); setRoomCreateOpen(!radioCreateOpen); setRoomsError(""); }} style={referenceScreenStyles.groupAddButton}><Ionicons name={radioCreateOpen ? "close" : "add"} size={23} color={colors.white} /></Pressable>
+      <Pressable testID="group-radio-create" accessibilityRole="button" accessibilityLabel={ownedRadioRoom ? "Edit your room" : "Create a live room"} accessibilityState={{ disabled: !session || roomActionBusy, expanded: radioCreateOpen }} disabled={!session || roomActionBusy} onPress={() => { setSelectedRoomCategory("RADIO"); setRoomCreateOpen(!radioCreateOpen); setRoomsError(""); }} style={referenceScreenStyles.groupAddButton}><Ionicons name={ownedRadioRoom ? "create-outline" : "add"} size={18} color={colors.white} /></Pressable>
     </View>
-    {session && radioCreateOpen ? <Card style={referenceScreenStyles.groupCreateCard}>
-      <Text accessibilityRole="header" style={s.sectionTitle}>Create a live room</Text>
-      <Text style={s.small}>Only an approved live host can start an RJ audio room.</Text>
-      <Field label="Room title" value={roomTitle} onChangeText={setRoomTitle} placeholder="What would you like to talk about?" autoCapitalize="sentences" />
-      <Field label="Language" value={roomLanguage} onChangeText={setRoomLanguage} placeholder="English" autoCapitalize="words" />
-      {roomsError ? <Notice text={roomsError} error /> : null}
-      <Button label="Create room" icon="add-circle-outline" loading={roomActionBusy} onPress={() => void createRoom()} />
-    </Card> : null}
-    {session ? <GroupLiveRoom key={session.user.id} session={session} onOpen={room => { if (roomActionBusy) return; setSelectedRoomCategory("RADIO"); setRoomCreateOpen(false); void openRoom(room); }} /> : null}
+    {session && radioCreateOpen ? <Modal transparent animationType="fade" visible onRequestClose={()=>{if(!roomActionBusy)setRoomCreateOpen(false);}}><SafeAreaView style={{flex:1,justifyContent:"center",padding:16,backgroundColor:colors.scrim}}><KeyboardAvoidingView behavior={Platform.OS==="ios"?"padding":undefined} style={{maxHeight:"94%",width:"100%",maxWidth:520,alignSelf:"center"}}><ScrollView keyboardShouldPersistTaps="handled" style={{borderRadius:20,backgroundColor:colors.surface}} contentContainerStyle={{padding:18,gap:12}}><View style={s.rowBetween}><Text accessibilityRole="header" style={s.sectionTitle}>{ownedRadioRoom?"Edit your room":"Create a live room"}</Text><Pressable accessibilityRole="button" accessibilityLabel="Close room editor" disabled={roomActionBusy} onPress={()=>{setRoomCreateOpen(false);setRadioRefresh(value=>value+1);}} style={{minWidth:48,minHeight:48,justifyContent:"center",alignItems:"center"}}><Ionicons name="close" size={22} color={colors.textPrimary}/></Pressable></View>
+      <RadioRoomCreateForm key={session.user.id} session={session} busy={roomActionBusy} error={roomsError} onCreate={(title,language,interestIds)=>createRoom(false,{title,language,interestIds})} onSaved={()=>{setRoomCreateOpen(false);setRadioRefresh(value=>value+1);}} onReopen={room=>{setSelectedRoomCategory(room.category);setRoomCreateOpen(false);void openRoom(room);}}/>
+    </ScrollView></KeyboardAvoidingView></SafeAreaView></Modal> : null}
+    {session ? <GroupLiveRoom key={session.user.id+":"+radioRefresh} ownedRoom={ownedRadioRoom} onEdit={()=>{setSelectedRoomCategory("RADIO");setRoomCreateOpen(true);}} session={session} onOpen={room => { if (roomActionBusy) return; setSelectedRoomCategory("RADIO"); setRoomCreateOpen(false); void openRoom(room); }} /> : null}
   </ScrollView>;
   const flirtRoomsPage = <ScrollView contentContainerStyle={[referenceScreenStyles.groupPage, centered]} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
     <View style={referenceScreenStyles.connectTopbar}><Pressable accessibilityRole="button" accessibilityLabel="Back to Home" onPress={() => setScreen("home")} style={referenceScreenStyles.connectTopAction}><Ionicons name="chevron-back" size={23} color={colors.primaryButton} /></Pressable><View style={referenceScreenStyles.connectTopLogo}><UOkayLogo width={compactHomeHeader ? 58 : 94} height={42} /></View><UCoinHeaderBadge testID="flirt-open-wallet" balance={demoBalance} balanceLoading={balanceLoading} balanceError={balanceError} compact={compactHomeHeader} onOpenWallet={openWallet} onRetryBalance={() => void loadDemoBalance()} />{selectedRoomCategory === "RADIO" ? <View style={referenceScreenStyles.groupAddButtonDisabled}><Ionicons name="mic-outline" size={19} color={colors.textMuted} /></View> : <Pressable accessibilityRole="button" accessibilityLabel={selectedRoomCategory === "FLIRT_LOUNGE_18_PLUS" ? "Create an 18 plus Flirt Room" : "Create a live room"} onPress={() => setRoomCreateOpen(value => !value)} style={referenceScreenStyles.groupAddButton}><Ionicons name={roomCreateOpen ? "close" : "add"} size={22} color={colors.white} /></Pressable>}</View>
