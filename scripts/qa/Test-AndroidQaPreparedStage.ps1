@@ -108,6 +108,24 @@ $tooLong = $false
 try { Assert-QaCoreNativePathLength -PackageDirectory $oldPackage | Out-Null } catch { $tooLong = $_.Exception.Message -match '263 characters' }
 if (-not $tooLong -or (Assert-QaCoreNativePathLength -PackageDirectory $shortPackage) -ne 243) { throw 'Native path guard failed old 263 vs shortened 243 check.' }
 if (-not $workflow.Contains("Find-QaPnpmPackageDirectory -Stage " ) -or $workflow.Contains("expo-modules-core@*") -or -not $workflow.Contains('Assert-QaCoreNativePathLength -PackageDirectory')) { throw 'Physical virtual-store metadata lookup or early native path guard is missing.' }
+$generatedHermes = @"
+react {
+    hermesCommand = new File(["node", "--print", "require.resolve('hermes-compiler/package.json', { paths: [require.resolve('react-native/package.json')] })"].execute(null, rootDir).text.trim()).getParentFile().getAbsolutePath() + "/hermesc/%OS-BIN%/hermesc"
+}
+"@
+$relativeHermes = '../../node_modules/.pnpm/hermes-compiler@260318099.0.5/node_modules/hermes-compiler/hermesc/win64-bin/hermesc.exe'
+$updatedHermes = Set-QaGeneratedHermesCommandText -GradleText $generatedHermes -RelativeCompiler $relativeHermes
+if (-not $updatedHermes.Contains("hermesCommand = '$relativeHermes'") -or (Set-QaGeneratedHermesCommandText -GradleText $updatedHermes -RelativeCompiler $relativeHermes) -cne $updatedHermes) { throw 'Hermes relative replacement failed or was not idempotent.' }
+foreach ($bad in @('C:/UOKAY/UOK temp/hermesc.exe','../../node_modules/.pnpm/a&b/node_modules/hermes-compiler/hermesc/win64-bin/hermesc.exe')) {
+  $rejected = $false; try { Set-QaGeneratedHermesCommandText -GradleText $generatedHermes -RelativeCompiler $bad | Out-Null } catch { $rejected = $true }
+  if (-not $rejected) { throw 'Unsafe Hermes command accepted.' }
+}
+foreach ($badText in @('react {}', ($generatedHermes + "`n" + $generatedHermes), "react {`n hermesCommand = 'unexpected.exe'`n}")) {
+  $rejected = $false; try { Set-QaGeneratedHermesCommandText -GradleText $badText -RelativeCompiler $relativeHermes | Out-Null } catch { $rejected = $true }
+  if (-not $rejected) { throw 'Missing, duplicate, or unexpected Hermes assignment accepted.' }
+}
+if (-not $workflow.Contains('Set-QaGeneratedHermesCommand -Stage $stage')) { throw 'Runner Hermes generated config helper missing.' }
+$checks.Add('Hermes generated override is bounded, idempotent, and rejects unsafe paths or unexpected commands')
 $checks.Add('hashed pnpm package paths use metadata lookup and legacy directory length guard before native compilation')
 $checks.Add('space-containing build paths and separate durable artifacts are guarded; old stage is forbidden')
 $checks.Add('workflow has prepared-stage, per-ABI memory, pause, and selected-ABI guards')

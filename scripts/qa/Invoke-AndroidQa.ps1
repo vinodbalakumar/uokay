@@ -129,6 +129,8 @@ try {
       & pnpm exec expo prebuild --platform android --clean
       if ($LASTEXITCODE -ne 0) { throw 'Clean Expo Android prebuild failed.' }
     }
+    $hermesEvidence = Set-QaGeneratedHermesCommand -Stage $stage
+    Add-Content -LiteralPath (Join-Path $out 'release-note.txt') -Value "Hermes HBC$($hermesEvidence.BytecodeVersion) relative executable verified: $($hermesEvidence.RelativeCompiler); generated Gradle SHA256 before $($hermesEvidence.BeforeSha256), after $($hermesEvidence.AfterSha256)."
     $resolvedConfigJson = & pnpm exec expo config --json | Out-String
     if ($LASTEXITCODE -ne 0) { throw 'Could not resolve Expo Android configuration.' }
     try { $resolvedConfig = $resolvedConfigJson | ConvertFrom-Json -ErrorAction Stop } catch { throw 'Resolved Expo configuration was not valid JSON.' }
