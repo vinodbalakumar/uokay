@@ -79,6 +79,7 @@
       "./plugins/with-work-database-keep",
       "./plugins/with-call-background-audio",
       "./plugins/with-call-face-presence",
+      "./plugins/with-waiting-overlay",
       [
         "react-native-google-mobile-ads",
         {
