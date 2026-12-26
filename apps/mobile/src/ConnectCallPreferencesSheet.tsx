@@ -1,5 +1,5 @@
 import React,{useEffect,useRef,useState} from "react";
-import { ActivityIndicator,AppState,Modal,Pressable,ScrollView,StyleSheet,View } from "react-native";
+import { ActivityIndicator,Alert,AppState,Modal,Pressable,ScrollView,StyleSheet,View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { SafeAreaProvider,SafeAreaView } from "react-native-safe-area-context";
 import type { AuthSession,CallMode,CallWaitingLease } from "@uokay/contracts";
@@ -81,13 +81,13 @@ export function ConnectCallPreferencesSheet({visible,session,engaged,onOpen,onCl
     },40000);
     return()=>{clearInterval(timer);clearTimeout(expiry);};
   },[lease?.id,lease?.expiresAt]);
-  async function join(mode:CallMode){
+  async function createLease(mode:CallMode,directAudioJoin=false){
     if(lock.current||active.current||!foreground.current||engagedRef.current||!visibleRef.current)return;
     const target=sessionRef.current;
     const token=++generation.current;
     lock.current=true;setWorking(true);setError("");
     try{
-      const joined=await joinCallWaitingRoom(target,mode);
+      const joined=await joinCallWaitingRoom(target,mode,directAudioJoin);
       if(generation.current!==token||!visibleRef.current||!foreground.current||engagedRef.current||sessionRef.current.user.id!==target.user.id){
         await leaveCallWaitingRoom(target,joined.id).catch(()=>undefined);return;
       }
@@ -97,6 +97,13 @@ export function ConnectCallPreferencesSheet({visible,session,engaged,onOpen,onCl
     }finally{
       lock.current=false;if(generation.current===token)setWorking(false);
     }
+  }
+  function join(mode:CallMode){
+    if(mode!=="AUDIO"){void createLease(mode,false);return;}
+    Alert.alert("Audio Waiting Room", "Your microphone stays off while you wait. Choose whether eligible callers may connect directly without another accept prompt.", [
+      {text:"Keep incoming-call acceptance",style:"cancel",onPress:()=>void createLease(mode,false)},
+      {text:"Allow direct audio joins",onPress:()=>void createLease(mode,true)},
+    ]);
   }
   async function leave(){
     clearRef.current();
@@ -129,7 +136,7 @@ export function ConnectCallPreferencesSheet({visible,session,engaged,onOpen,onCl
         {lease?<ScrollView testID="connect-waiting-active" style={styles.fullScroll} contentContainerStyle={[styles.waiting,styles.fullWaiting]}>
           <View style={[styles.waitingCircle,lease.mode==="VIDEO"&&styles.videoCircle]}><Ionicons name={lease.mode==="AUDIO"?"call-outline":"videocam-outline"} color={lease.mode==="AUDIO"?colors.primaryButton:colors.secondary} size={38}/></View>
           <Text accessibilityLiveRegion="polite" style={styles.waitingTitle}>Waiting for an incoming {lease.mode.toLowerCase()} call</Text>
-          <Text style={styles.description}>Keep using UOkay while you wait. Incoming calls still need your acceptance.</Text>
+          <Text style={styles.description}>{lease.directAudioJoin?"Keep using UOkay while you wait. An eligible caller can connect directly; your microphone stays off until the call is active.":"Keep using UOkay while you wait. Incoming calls still need your acceptance."}</Text>
           <View style={styles.mutedBadge}><Ionicons name="mic-off-outline" size={20} color={colors.primaryButton}/><Text style={styles.mutedLabel}>Mic muted · unmute after the call connects</Text></View>
           <Pressable testID="connect-wait-leave" accessibilityRole="button" disabled={working} accessibilityState={{disabled:working}} onPress={()=>void leave()} style={[styles.action,styles.leaveAction,working&&styles.disabled]}><Text style={styles.actionText}>Leave Waiting Room</Text></Pressable>
         </ScrollView>:<>

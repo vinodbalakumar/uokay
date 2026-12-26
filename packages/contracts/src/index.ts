@@ -298,6 +298,13 @@ export interface CallWaitingLease {
   id: string;
   mode: CallMode;
   expiresAt: string;
+  /** The waiting owner explicitly consented to direct audio joins for this lease. */
+  directAudioJoin?: boolean;
+}
+
+export interface DirectAudioWaitingCapability {
+  protocol: typeof DIRECT_AUDIO_WAITING_PROTOCOL;
+  available: boolean;
 }
 
 export interface CallSession {
@@ -314,7 +321,12 @@ export interface CallSession {
   provider: "LOCAL_SIMULATION" | "LIVEKIT_LOCAL" | "AGORA" | "P2P";
 }
 
-export interface StartCallRequest extends MatchPreferences {}
+export const DIRECT_AUDIO_WAITING_PROTOCOL = "UOKAY_DIRECT_AUDIO_WAITING_V1" as const;
+
+export interface StartCallRequest extends MatchPreferences {
+  /** Present only after the user explicitly chooses Join Audio Waiting Room. */
+  directAudioWaitingProtocol?: typeof DIRECT_AUDIO_WAITING_PROTOCOL;
+}
 
 export interface CallHistoryItem extends CallSession {
   createdAt: string;
@@ -825,6 +837,7 @@ export const API_ROUTES = {
   calls: `${API_BASE_PATH}/calls`,
   currentCall: `${API_BASE_PATH}/calls/current`,
   waitingCall: `${API_BASE_PATH}/calls/waiting-room`,
+  directAudioWaitingCapability: `${API_BASE_PATH}/calls/waiting-room/direct-audio-capability`,
   waitingCallLease: (id: string) => `${API_BASE_PATH}/calls/waiting-room/${encodeURIComponent(id)}`,
   callMediaStatus: (id: string) => `${API_BASE_PATH}/calls/${encodeURIComponent(id)}/media-status`,
   call: (id: string) => `${API_BASE_PATH}/calls/${encodeURIComponent(id)}`,

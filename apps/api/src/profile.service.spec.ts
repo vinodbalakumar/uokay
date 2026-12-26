@@ -32,6 +32,7 @@ function harness({ gender = null, avatarUrl = null, defaultAvatarId = null, avat
     waitingCallLeaseId: null as string | null,
     waitingCallMode: null as "AUDIO" | "VIDEO" | null,
     waitingCallExpiresAt: null as Date | null,
+    waitingCallDirectAudioJoin: false,
     presencePreference: "ONLINE" as const,
     presencePreferenceStartsAt: null as Date | null,
     presencePreferenceExpiresAt: null as Date | null,

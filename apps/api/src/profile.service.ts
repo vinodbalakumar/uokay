@@ -176,7 +176,7 @@ export class ProfileService {
       if ((patch.presencePreference !== undefined && patch.presencePreference !== "ONLINE") ||
           (data.audioCallsEnabled === false && current.waitingCallMode === "AUDIO") ||
           (data.videoCallsEnabled === false && current.waitingCallMode === "VIDEO")) {
-        data.waitingCallLeaseId = null; data.waitingCallMode = null; data.waitingCallExpiresAt = null;
+        data.waitingCallLeaseId = null; data.waitingCallMode = null; data.waitingCallExpiresAt = null; data.waitingCallDirectAudioJoin = false;
       }
       await tx.user.update({ where: { id: userId }, data, select: { id: true } });
       if (patch.presencePreference !== undefined) {

@@ -27,7 +27,7 @@ function fixture(opts: { blocked?: boolean; busy?: boolean; revoked?: boolean; w
   const person = { id: receiver, nickname: "Receiver", gender: "FEMALE", discoveryPreference: "MEN", dateOfBirth: new Date("1990-01-01"),
     status: "ACTIVE", presencePreference: "ONLINE", acceptedPrivacyAt: new Date(), offlineSinceAt: null,
     lastSeenAt: now, audioCallsEnabled: true, videoCallsEnabled: true, languages: ["Telugu"], interests: ["Music"],
-    waitingCallLeaseId: waitingId, waitingCallMode: "AUDIO", waitingCallExpiresAt: new Date(now.getTime()+30_000) };
+    waitingCallLeaseId: waitingId, waitingCallMode: "AUDIO", waitingCallExpiresAt: new Date(now.getTime()+30_000), waitingCallDirectAudioJoin:false };
   const registration = { id: registrationId, userId: receiver, sessionId, installationId, tokenHash: opts.wrongToken ? "rotated" : "hash",
     updatedAt: new Date(now.getTime()+(opts.reauthorized ? 0 : -2000)), authorizedEvents: ["INCOMING_CALL"], provider: "FCM", environment: "DEVELOPMENT", user: person,
     session: { userId: receiver, revokedAt: null, expiresAt: new Date(now.getTime()+60_000) } };
@@ -103,5 +103,10 @@ describe("background waiting contract with mocked verified delivery capability",
       const f=fixture(opts);
       await expect(readBackgroundWaiting(f.tx,registrationId,"AUDIO",ready,f.now)).resolves.toBeNull();
     }
+  });
+  it("does not treat a foreground-only direct-audio consent as background join consent",async()=>{
+    const f=fixture();
+    f.registration.user.waitingCallDirectAudioJoin=true;
+    await expect(readBackgroundWaiting(f.tx,registrationId,"AUDIO",ready,f.now)).resolves.toBeNull();
   });
 });

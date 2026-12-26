@@ -9,7 +9,7 @@ import { HomeFavouritesRail } from "./src/HomeFavouritesRail";
 import { GroupLiveRoom } from "./src/GroupLiveRoom";
 import { RadioRoomDetail } from "./src/RadioRoomDetail";
 import { Ionicons } from "@expo/vector-icons";
-import type { AuthSession, AuthenticatedUserProfile, BlockedAccountView, CallHistoryItem, CallMode, CallSession, ChatMessage, ConversationSummary, CreatorApplicationView, CreatorDiscoveryProfile, CreatorLiveStartResult, FriendsOverview, LiveRoomDetail, LiveRoomSummary, NotificationView, ProfileUpdate, RandomConnectPricing, RoomCategory, SafetyReport, SpinClaimHistoryItem, SpinClaimReceipt, SpinClaimSource, SpinStatus, UserProfile } from "@uokay/contracts";
+import { DIRECT_AUDIO_WAITING_PROTOCOL, type AuthSession, type AuthenticatedUserProfile, type BlockedAccountView, type CallHistoryItem, type CallMode, type CallSession, type ChatMessage, type ConversationSummary, type CreatorApplicationView, type CreatorDiscoveryProfile, type CreatorLiveStartResult, type FriendsOverview, type LiveRoomDetail, type LiveRoomSummary, type NotificationView, type ProfileUpdate, type RandomConnectPricing, type RoomCategory, type SafetyReport, type SpinClaimHistoryItem, type SpinClaimReceipt, type SpinClaimSource, type SpinStatus, type UserProfile } from "@uokay/contracts";
 import { StatusBar } from "expo-status-bar";
 import * as SplashScreen from "expo-splash-screen";
 import * as SecureStore from "expo-secure-store";
@@ -95,7 +95,7 @@ import { prepareActiveCallOverlay, stopWaitingOverlay } from "./src/waiting-over
 import { callHangupAction, stopMediaBeforeCallSignal, withCallSignalDeadline } from "./src/call-hangup";
 import { DEFAULT_LANGUAGE_PREFERENCES, UI_LANGUAGE_OPTIONS, CONVERSATION_LANGUAGE_OPTIONS, getSettingsCopy, mergeConversationLanguage, type LanguagePreferences, type UiLanguage } from "./src/language-preferences";
 import { loadLanguagePreferences, saveLanguagePreferences } from "./src/language-preference-storage";
-import { acceptCall, ApiRequestError, blockUser, cancelCall, claimSpinReward, clearSession, confirmSessionSwitch, consumeSessionReplacedNotice, createConversation, createLiveRoom, disconnectPresence, endCall, endLiveRoom, getBlockedAccounts, getCall, getCurrentCall, getConversationMessages, getConversations, getCreatorApplication, getCreatorDiscovery, getDemoWallet, getFollowSummary, getFriends, getCurrentHostedRoom, getLiveRoom, getLiveRooms, getNotifications, getOnboardingStatus, getRandomConnectPricing, getRecommended, getSpinHistory, getSpinStatus, joinLiveRoom, joinLiveRoomWithConsent, leaveLiveRoom, markAllNotificationsRead as markAllNotificationsReadApi, markNotificationRead, promoteLiveRoomSpeaker, revokeLiveRoomSpeaker, refreshPresence, revalidateSession, requestOtp, restoreSession, sendConversationMessage, startDirectCall, startMatch, submitReport, subscribeSessionInvalidated, unblockUser, updateProfile, verifyOtp } from "./src/services/api";
+import { acceptCall, ApiRequestError, blockUser, cancelCall, claimSpinReward, clearSession, confirmSessionSwitch, consumeSessionReplacedNotice, createConversation, createLiveRoom, disconnectPresence, endCall, endLiveRoom, getBlockedAccounts, getCall, getCurrentCall, getConversationMessages, getConversations, getCreatorApplication, getCreatorDiscovery, getDemoWallet, getDirectAudioWaitingCapability, getFollowSummary, getFriends, getCurrentHostedRoom, getLiveRoom, getLiveRooms, getNotifications, getOnboardingStatus, getRandomConnectPricing, getRecommended, getSpinHistory, getSpinStatus, joinLiveRoom, joinLiveRoomWithConsent, leaveLiveRoom, markAllNotificationsRead as markAllNotificationsReadApi, markNotificationRead, promoteLiveRoomSpeaker, revokeLiveRoomSpeaker, refreshPresence, revalidateSession, requestOtp, restoreSession, sendConversationMessage, startDirectCall, startMatch, submitReport, subscribeSessionInvalidated, unblockUser, updateProfile, verifyOtp } from "./src/services/api";
 import { colors, radius, roomCategorySurfaces, sizes } from "./src/theme";
 import { needsProfileOnboarding } from "./src/onboarding";
 import { scheduleSplashCompletion } from "./src/splash-layout";
@@ -377,6 +377,7 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
   const [presenceSaving, setPresenceSaving] = useState(false);
   const [presenceError, setPresenceError] = useState("");
   const [randomSheetOpen, setRandomSheetOpen] = useState(false);
+  const [directAudioWaitingAvailable, setDirectAudioWaitingAvailable] = useState(false);
   const waitingConfirmationRef = useRef<ConfirmedWaiting|null>(null);
   const waitingOriginCallRef = useRef<{userId:string;callId:string}|null>(null);
   const rememberWaitingOrigin = useCallback((current: CallSession | null, userId:string) => {
@@ -1502,7 +1503,7 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
       return false;
     } finally { callPermissionCheckRef.current = false; }
   };
-  const match = async (mode: CallMode) => {
+  const match = async (mode: CallMode, directAudioWaitingJoin = false) => {
     if (!session || busy || callStartingRef.current || !randomCallModes.includes(mode)) return;
     if (callRef.current && ["ACTIVE","QUEUED","RINGING"].includes(callRef.current.status)) { setScreen("call"); return; }
     if (!await requestCallPermissions(mode)) return;
@@ -1511,7 +1512,7 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
     let timeoutId: ReturnType<typeof setTimeout> | undefined;
     userEndedCallIdRef.current = null;
     try {
-      const request = startMatch(session, { mode, languages: session.user.languages, interests: session.user.interests });
+      const request = startMatch(session, { mode, languages: session.user.languages, interests: session.user.interests }, directAudioWaitingJoin);
       const cancelCallWhenAvailable = async (pendingCall: CallSession) => {
         if (cancelledMatchCallIdsRef.current.has(pendingCall.id)) return;
         cancelledMatchCallIdsRef.current.add(pendingCall.id);
@@ -1557,7 +1558,14 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
   const selectRandomCallType = () => {
     if (busy || callStartingRef.current) return;
     setRandomPricing(null); setRandomPricingError(false);
-    if (session) void getRandomConnectPricing(session).then(setRandomPricing).catch(() => setRandomPricingError(true));
+    setDirectAudioWaitingAvailable(false);
+    if (session) {
+      const userId=session.user.id;
+      void getRandomConnectPricing(session).then(setRandomPricing).catch(() => setRandomPricingError(true));
+      void getDirectAudioWaitingCapability(session).then(capability=>{
+        if(sessionRef.current?.user.id===userId) setDirectAudioWaitingAvailable(capability.protocol===DIRECT_AUDIO_WAITING_PROTOCOL&&capability.available);
+      }).catch(()=>{ if(sessionRef.current?.user.id===userId)setDirectAudioWaitingAvailable(false); });
+    }
     setRandomSheetOpen(true);
   };
 
@@ -2411,10 +2419,13 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
           <Ionicons name={call.mode === "AUDIO" ? "call-outline" : "videocam-outline"} size={15} color={call.mode === "VIDEO" ? colors.secondaryPressed : colors.primaryButton} />
           <Text style={[callStyles.stageBadgeText, call.mode === "VIDEO" && callStyles.stageBadgeTextVideo]}>{unavailableLegacyCall ? "Unavailable" : incomingRinging ? "Incoming" : call.status === "QUEUED" ? "Finding a match" : "Outgoing"}</Text>
         </View> : null}
-        {waitingOriginCall && call.status === "ACTIVE" && call.mode === "AUDIO" && session ? <View testID="waiting-audio-participants" style={callStyles.waitingAudioParticipants}>
-          <View style={callStyles.waitingAudioPerson}><Avatar profile={session.user} size={68}/><Text style={callStyles.waitingAudioRole}>Waiting owner</Text><Text numberOfLines={2} style={callStyles.waitingAudioName}>{session.user.nickname}</Text></View>
-          <Ionicons name="arrow-forward" size={21} color={colors.primaryButton}/>
-          <View style={callStyles.waitingAudioPerson}><Avatar profile={call.participant} size={68}/><Text style={callStyles.waitingAudioRole}>Joined</Text><Text numberOfLines={2} style={callStyles.waitingAudioName}>{call.participant?.nickname ?? "Participant"}</Text></View>
+        {waitingOriginCall && call.status === "ACTIVE" && call.mode === "AUDIO" && session ? <View testID="waiting-audio-participants" style={callStyles.waitingAudioParticipantGroup}>
+          <View style={callStyles.waitingAudioParticipants}>
+            <View style={callStyles.waitingAudioPerson}><Avatar profile={session.user} size={68}/><Text style={callStyles.waitingAudioRole}>Waiting owner</Text><Text numberOfLines={2} style={callStyles.waitingAudioName}>{session.user.nickname}</Text></View>
+            <Ionicons name="arrow-forward" size={21} color={colors.primaryButton}/>
+            <View style={callStyles.waitingAudioPerson}><Avatar profile={call.participant} size={68}/><Text style={callStyles.waitingAudioRole}>Joined</Text><Text numberOfLines={2} style={callStyles.waitingAudioName}>{call.participant?.nickname ?? "Participant"}</Text></View>
+          </View>
+          <Text testID="waiting-audio-billing-status" style={callStyles.waitingAudioBilling}>Billing is disabled. No UCoins are charged, so no remaining talk-time estimate is available.</Text>
         </View> : !activeVideoSurface ? <View style={callStyles.hero}>
           <CallStageHalos enabled={appIsForeground && (call.status === "QUEUED" || call.status === "RINGING")} video={call.mode === "VIDEO"} />
           <View style={callStyles.avatarFrame}><Avatar profile={call.participant} size={116} /></View>
@@ -2539,7 +2550,7 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
       {!showCallStage ? (session && wide && tabBar ? <View style={s.wideShell}>{tabBar}<View style={s.wideContent}>{page}</View></View> : <View style={{flex:1}}>{page}{!wide && tabBar}</View>) : null}
       {showCallStage || keepCallStage ? <View key={session && call ? callKey(session.user.id,call.id)+":"+call.provider : "call-empty"} testID="persistent-call-stage" pointerEvents={showCallStage ? "auto" : "none"} accessibilityElementsHidden={!showCallStage} importantForAccessibility={showCallStage ? "auto" : "no-hide-descendants"} style={[StyleSheet.absoluteFill,!showCallStage && {opacity:0}]}>{callPage}</View> : null}
       {!showCallStage && keepCallStage && call && session ? <ActiveCallBubble key={callKey(session.user.id,call.id)} mode={call.mode} startedAt={call.startedAt} controls={mediaFooter} ending={endingCallId === call.id} stopped={localMediaStoppedCallId === call.id} onOpen={() => setScreen("call")} onEnd={() => void stopCall()} /> : null}
-    </View>{session && !["welcome","auth","verify","onboarding"].includes(screen) ? <ConnectCallPreferencesSheet key={session.user.id} session={session} visible={waitingSheetOwner === session.user.id} engaged={Boolean(returnableCall)} onOpen={() => setWaitingSheetOwner(session.user.id)} onClose={() => setWaitingSheetOwner(null)} onEnded={text => notify(text,true)} onLeaseConfirmed={lease => { waitingConfirmationRef.current={userId:session.user.id,mode:lease.mode,confirmedAt:Date.now()}; }} onLeaseCleared={() => { if(waitingConfirmationRef.current?.userId===session.user.id) waitingConfirmationRef.current=null; }} /> : null}<LegalDocumentSheet visible={legalDocument !== null} document={legalDocument ?? "terms"} onClose={() => setLegalDocument(null)} /><RandomCallTypeSheet visible={randomSheetOpen} choices={randomCallModeChoices} pricing={randomPricing} pricingError={randomPricingError} onClose={() => setRandomSheetOpen(false)} onMatch={(mode) => { setRandomSheetOpen(false); void match(mode); }} onOpenCallSettings={() => { setRandomSheetOpen(false); openProfileRoute("callAvailability"); }} /></SafeAreaView>}<NativePushRegistration session={session} favouriteAlertsEnabled={favouritesState.notifyWhenOnline} onOpenFavourites={openFavouritesFromPush} onOpenIncomingCall={openIncomingCallFromPush} /></SafeAreaProvider></LanguageProvider>;
+    </View>{session && !["welcome","auth","verify","onboarding"].includes(screen) ? <ConnectCallPreferencesSheet key={session.user.id} session={session} visible={waitingSheetOwner === session.user.id} engaged={Boolean(returnableCall)} onOpen={() => setWaitingSheetOwner(session.user.id)} onClose={() => setWaitingSheetOwner(null)} onEnded={text => notify(text,true)} onLeaseConfirmed={lease => { waitingConfirmationRef.current={userId:session.user.id,mode:lease.mode,confirmedAt:Date.now()}; }} onLeaseCleared={() => { if(waitingConfirmationRef.current?.userId===session.user.id) waitingConfirmationRef.current=null; }} /> : null}<LegalDocumentSheet visible={legalDocument !== null} document={legalDocument ?? "terms"} onClose={() => setLegalDocument(null)} /><RandomCallTypeSheet visible={randomSheetOpen} choices={randomCallModeChoices} pricing={randomPricing} pricingError={randomPricingError} directAudioWaitingAvailable={directAudioWaitingAvailable} onClose={() => setRandomSheetOpen(false)} onMatch={(mode) => { setRandomSheetOpen(false); void match(mode); }} onJoinAudioWaitingRoom={() => { setRandomSheetOpen(false); void match("AUDIO",true); }} onOpenCallSettings={() => { setRandomSheetOpen(false); openProfileRoute("callAvailability"); }} /></SafeAreaView>}<NativePushRegistration session={session} favouriteAlertsEnabled={favouritesState.notifyWhenOnline} onOpenFavourites={openFavouritesFromPush} onOpenIncomingCall={openIncomingCallFromPush} /></SafeAreaProvider></LanguageProvider>;
 }
 
 function Loading({ label }: { label: string }) { return <View style={s.loading}><ActivityIndicator color={colors.primaryButton} /><Text style={s.small}>{label}</Text></View>; }
@@ -2745,10 +2756,12 @@ const callStyles = StyleSheet.create({
   stageBadgeTextVideo: { color: colors.secondaryPressed },
   hero: { width: 196, maxWidth: "100%", height: 196, alignItems: "center", justifyContent: "center", marginTop: 8 },
   waitingAudioParticipants: { width: "100%", maxWidth: 460, flexDirection: "row", alignItems: "center", justifyContent: "space-around", gap: 8, paddingVertical: 18, paddingHorizontal: 10, borderRadius: 22, borderWidth: 1, borderColor: colors.callStageBadgeBorder, backgroundColor: colors.callHeroHaloSurface },
+  waitingAudioParticipantGroup: { width: "100%", maxWidth: 460, alignItems: "center", gap: 8 },
   waitingAudioPerson: { flex: 1, minWidth: 0, alignItems: "center", gap: 6 },
   waitingAudioRole: { color: colors.primaryButton, fontSize: 10, fontWeight: "800", textAlign: "center" },
   waitingAudioName: { maxWidth: "100%", color: colors.textPrimary, fontSize: 15, fontWeight: "800", textAlign: "center" },
   waitingAudioStatus: { color: colors.textSecondary, fontSize: 13, fontWeight: "700" },
+  waitingAudioBilling: { width: "100%", color: colors.textSecondary, fontSize: 11, lineHeight: 15, textAlign: "center" },
   heroHaloOuter: { position: "absolute", width: 190, maxWidth: "100%", height: 190, borderRadius: 95, borderWidth: 1, borderColor: colors.pinkBorderSoft, backgroundColor: colors.pinkSurfaceSoft },
   heroHaloOuterVideo: { borderColor: colors.blueBorder, backgroundColor: colors.blueSurface },
   heroHaloInner: { position: "absolute", width: 158, height: 158, borderRadius: 79, borderWidth: 1, borderColor: colors.pinkBorder, backgroundColor: colors.white },

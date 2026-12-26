@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Patch, Post, Query, UseGuards } from "@nestjs/common";
+import { BadRequestException, Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Patch, Post, Query, UseGuards } from "@nestjs/common";
 import type { CallFeedback, CallHistoryItem, CallSession, MatchPreferences } from "@uokay/contracts";
 import { CurrentUser, type UserClaims } from "./current-user.decorator.js";
 import { EnableBackgroundWaitingDto, JoinWaitingCallDto, StartCallDto, SubmitCallFeedbackDto } from "./dto.js";
@@ -20,8 +20,11 @@ export class MatchesController {
   @Post()
   @HttpCode(HttpStatus.CREATED)
   async start(@CurrentUser() user: UserClaims, @Body() body: StartCallDto): Promise<{ data: CallSession }> {
-    if (body.participantId) return data(await this.calls.startDirectCall(user.sub, body.participantId, body.mode));
-    return data(await this.calls.startMatch(user.sub, { ...body, languages: body.languages ?? [], interests: body.interests ?? [] } as MatchPreferences));
+    if (body.participantId) {
+      if (body.directAudioWaitingProtocol) throw new BadRequestException({ code: "DIRECT_WAITING_PROTOCOL_INVALID", message: "Direct Waiting Room joins cannot target a profile call." });
+      return data(await this.calls.startDirectCall(user.sub, body.participantId, body.mode));
+    }
+    return data(await this.calls.startMatch(user.sub, { ...body, languages: body.languages ?? [], interests: body.interests ?? [] } as MatchPreferences, body.directAudioWaitingProtocol));
   }
 
   @Get(":id")
@@ -36,9 +39,14 @@ export class MatchesController {
 export class CallsController {
   constructor(private readonly calls: CallsService) {}
 
+  @Get("waiting-room/direct-audio-capability")
+  async directAudioWaitingCapability() {
+    return data(this.calls.directAudioWaitingCapability());
+  }
+
   @Post("waiting-room")
   async joinWaiting(@CurrentUser() user: UserClaims, @Body() body: JoinWaitingCallDto) {
-    return data(await this.calls.joinWaitingRoom(user.sub, body.mode));
+    return data(await this.calls.joinWaitingRoom(user.sub, body.mode, body.directAudioJoin === true));
   }
 
   @Post("waiting-room/:id/background")

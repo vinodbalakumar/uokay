@@ -12,12 +12,14 @@ type Props = {
   choices: RandomCallModeChoice[];
   pricing: RandomConnectPricing | null;
   pricingError: boolean;
+  directAudioWaitingAvailable: boolean;
   onClose: () => void;
   onMatch: (mode: CallMode) => void;
+  onJoinAudioWaitingRoom: () => void;
   onOpenCallSettings: () => void;
 };
 
-export function RandomCallTypeSheet({ visible, choices, pricing, pricingError, onClose, onMatch, onOpenCallSettings }: Props) {
+export function RandomCallTypeSheet({ visible, choices, pricing, pricingError, directAudioWaitingAvailable, onClose, onMatch, onJoinAudioWaitingRoom, onOpenCallSettings }: Props) {
   return <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
     {/* Modal has its own native window; measure its safe area, not the underlying page's. */}
     <SafeAreaProvider style={styles.overlay}>
@@ -37,6 +39,7 @@ export function RandomCallTypeSheet({ visible, choices, pricing, pricingError, o
                 {!enabled ? <Text style={styles.hint}>Turn on in Call Settings</Text> : null}
               </View>
             </Pressable>)}
+            {directAudioWaitingAvailable&&choices.some(choice=>choice.mode==="AUDIO"&&choice.enabled)?<Pressable testID="random-call-join-audio-waiting" accessibilityRole="button" onPress={onJoinAudioWaitingRoom} style={[styles.callAction,styles.audioWaiting]}><Ionicons name="headset-outline" size={20} color={colors.primaryButton}/><View style={styles.actionCopy}><Text style={styles.waitingActionText}>Join Audio Waiting Room</Text><Text style={styles.hint}>Connect only with someone who opted in to direct audio</Text></View></Pressable>:null}
             {!choices.some(choice => choice.enabled) ? <View style={styles.unavailable}>
               <Text style={styles.copy}>Calls are off in your preferences.</Text>
               <Pressable accessibilityRole="button" onPress={onOpenCallSettings} style={styles.secondaryAction}><Text style={styles.secondaryText}>Open Call Settings</Text></Pressable>
@@ -62,10 +65,12 @@ const styles = StyleSheet.create({
   copy: { color: colors.textSecondary, fontSize: 13, textAlign: "center" },
   callAction: { width: "100%", minHeight: sizes.touchTarget, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 10, paddingHorizontal: spacing.medium, paddingVertical: spacing.small, borderRadius: 16 },
   audio: { backgroundColor: colors.primaryButton },
+  audioWaiting: { backgroundColor: colors.pinkSurface, borderWidth: 1, borderColor: colors.pinkBorder },
   video: { backgroundColor: colors.secondary },
   disabled: { opacity: 0.56 },
   actionCopy: { flexShrink: 1, alignItems: "flex-start", gap: 2 },
   actionText: { color: colors.white, fontSize: 14, fontWeight: "800" },
+  waitingActionText: { color: colors.primaryButton, fontSize: 14, fontWeight: "800" },
   actionDisabledText: { color: colors.textPrimary, fontSize: 14, fontWeight: "800" },
   hint: { color: colors.textPrimary, fontSize: 11, fontWeight: "600" },
   unavailable: { width: "100%", alignItems: "center", gap: spacing.xsmall, paddingVertical: spacing.xsmall },

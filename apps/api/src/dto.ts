@@ -153,6 +153,9 @@ export class EnableBackgroundWaitingDto {
 export class JoinWaitingCallDto {
   @IsIn(["AUDIO", "VIDEO"])
   mode!: "AUDIO" | "VIDEO";
+
+  @IsOptional() @IsBoolean()
+  directAudioJoin?: boolean;
 }
 
 export class StartCallDto {
@@ -167,6 +170,9 @@ export class StartCallDto {
 
   @IsOptional() @IsArray() @IsString({ each: true }) @Length(1, 32, { each: true })
   interests?: string[];
+
+  @IsOptional() @IsIn(["UOKAY_DIRECT_AUDIO_WAITING_V1"])
+  directAudioWaitingProtocol?: "UOKAY_DIRECT_AUDIO_WAITING_V1";
 }
 
 export class SubmitCallFeedbackDto {

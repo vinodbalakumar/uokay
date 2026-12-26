@@ -19,7 +19,7 @@ export async function grantBackgroundWaiting(tx: Prisma.TransactionClient, userI
     where: { id: registrationId, userId, sessionId, installationId, authorizedEvents: { has: "INCOMING_CALL" },
       session: { userId, revokedAt: null, OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] },
       user: { status: "ACTIVE", presencePreference: "ONLINE", acceptedPrivacyAt: { not: null }, offlineSinceAt: null,
-        lastSeenAt: { gt: new Date(now.getTime() - 5 * 60_000) }, waitingCallLeaseId: waitingId, waitingCallExpiresAt: { gt: now } } },
+        lastSeenAt: { gt: new Date(now.getTime() - 5 * 60_000) }, waitingCallLeaseId: waitingId, waitingCallExpiresAt: { gt: now }, waitingCallDirectAudioJoin: false } },
     include: { session: true, user: true },
   });
   const mode = r?.user.waitingCallMode;
@@ -44,7 +44,7 @@ export async function readBackgroundWaiting(tx: Prisma.TransactionClient, regist
   const l = await tx.backgroundCallLease.findUnique({ where: { registrationId }, include: { registration: { include: { user: true, session: true } } } });
   if (!l) return null;
   const r = l.registration, u = r.user;
-  if (r.session.userId !== l.userId || !u.acceptedPrivacyAt) return null;
+  if (r.session.userId !== l.userId || !u.acceptedPrivacyAt || u.waitingCallDirectAudioJoin) return null;
   const valid = validWaitingBinding({
     enabled: true, providerReady: ready(r.provider, r.environment), deliveryProven: BACKGROUND_PROVIDER_DELIVERY_PROVEN, now: now.getTime(),
     expectedMode: mode, receiverId: u.id, sessionId: r.sessionId, installationId: r.installationId,

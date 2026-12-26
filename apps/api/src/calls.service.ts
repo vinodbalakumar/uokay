@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { ConflictException, ForbiddenException, Injectable, NotFoundException, Optional, ServiceUnavailableException } from "@nestjs/common";
-import type { CallFeedback, CallFeedbackTag as ContractCallFeedbackTag, CallHistoryItem, CallMediaStatus, CallSession, CallWaitingLease, MatchPreferences, SubmitCallFeedbackRequest } from "@uokay/contracts";
+import { DIRECT_AUDIO_WAITING_PROTOCOL, type CallFeedback, type CallFeedbackTag as ContractCallFeedbackTag, type CallHistoryItem, type CallMediaStatus, type CallSession, type CallWaitingLease, type MatchPreferences, type SubmitCallFeedbackRequest } from "@uokay/contracts";
 import { CallMode, CallStatus, Prisma } from "@prisma/client";
 import { AccessToken, RoomServiceClient, TrackSource, WebhookReceiver, type WebhookEvent } from "livekit-server-sdk";
 import { readCallRouting } from "./call-routing-store.js";
@@ -27,7 +27,15 @@ export class CallsService {
     void this.nativePush?.notifyCommittedIncomingCall(call.id).catch(() => undefined);
   }
 
-  async joinWaitingRoom(userId: string, mode: "AUDIO" | "VIDEO"): Promise<CallWaitingLease> {
+  directAudioWaitingCapability() {
+    return { protocol: DIRECT_AUDIO_WAITING_PROTOCOL, available: configuration.livekitCallRoomsExplicitOnly && liveKitCallMediaConfigured() } as const;
+  }
+
+  async joinWaitingRoom(userId: string, mode: "AUDIO" | "VIDEO", directAudioJoin = false): Promise<CallWaitingLease> {
+    if (directAudioJoin && mode !== "AUDIO") throw new ForbiddenException({ code: "DIRECT_WAITING_AUDIO_ONLY", message: "Direct Waiting Room joins are available for audio only." });
+    if (directAudioJoin && (!configuration.livekitCallRoomsExplicitOnly || !liveKitCallMediaConfigured())) {
+      throw new ServiceUnavailableException({ code: "CALL_MEDIA_UNAVAILABLE", message: "Direct audio joins are unavailable until secure call media is ready." });
+    }
     return this.prisma.$transaction(async tx => {
       await lockMatchmakingUsers(tx, [userId]);
       const now = new Date();
@@ -35,8 +43,8 @@ export class CallsService {
       if (await hasEngagedCall(tx, userId)) throw new ConflictException({ code: "CALL_ALREADY_ENGAGED", message: "End or cancel the current call before joining a waiting room." });
       const id = randomUUID();
       const expiresAt = new Date(now.getTime() + WAITING_CALL_TTL_MS);
-      await tx.user.update({ where: { id: userId }, data: { waitingCallLeaseId: id, waitingCallMode: mode, waitingCallExpiresAt: expiresAt } });
-      return { id, mode, expiresAt: expiresAt.toISOString() };
+      await tx.user.update({ where: { id: userId }, data: { waitingCallLeaseId: id, waitingCallMode: mode, waitingCallExpiresAt: expiresAt, waitingCallDirectAudioJoin: directAudioJoin } });
+      return { id, mode, expiresAt: expiresAt.toISOString(), directAudioJoin };
     });
   }
 
@@ -55,15 +63,15 @@ export class CallsService {
         if (bound?.waitingMode) {
           const valid = await readBackgroundWaiting(tx, bound.registrationId, bound.waitingMode, (p, e) => this.nativePush?.canDeliverIncomingTo(p, e) ?? false, now);
           if (!valid) throw new ConflictException({ code: "WAITING_NOT_AVAILABLE", message: "Background waiting ended. Join again." });
-          return { id, mode: bound.waitingMode, expiresAt: valid.expiresAt.toISOString() };
+          return { id, mode: bound.waitingMode, expiresAt: valid.expiresAt.toISOString(), directAudioJoin: false };
         }
       }
-      const current = await tx.user.findFirst({ where: { id: userId, waitingCallLeaseId: id, waitingCallExpiresAt: { gt: now } }, select: { waitingCallMode: true } });
+      const current = await tx.user.findFirst({ where: { id: userId, waitingCallLeaseId: id, waitingCallExpiresAt: { gt: now } }, select: { waitingCallMode: true, waitingCallDirectAudioJoin: true } });
       if (!current?.waitingCallMode) throw new NotFoundException({ code: "WAITING_EXPIRED", message: "Your waiting room expired. Join again." });
       const expiresAt = new Date(now.getTime() + WAITING_CALL_TTL_MS);
       const changed = await tx.user.updateMany({ where: { id: userId, waitingCallLeaseId: id, waitingCallExpiresAt: { gt: now } }, data: { waitingCallExpiresAt: expiresAt } });
       if (!changed.count) throw new NotFoundException({ code: "WAITING_EXPIRED", message: "Your waiting room expired. Join again." });
-      return { id, mode: current.waitingCallMode, expiresAt: expiresAt.toISOString() };
+      return { id, mode: current.waitingCallMode, expiresAt: expiresAt.toISOString(), directAudioJoin: current.waitingCallDirectAudioJoin };
     });
   }
 
@@ -71,7 +79,7 @@ export class CallsService {
     // An old client can never clear a newer lease or another account's state.
     await this.prisma.$transaction(async tx => {
       await lockMatchmakingUsers(tx, [userId]);
-      await tx.user.updateMany({ where: { id: userId, waitingCallLeaseId: id }, data: { waitingCallLeaseId: null, waitingCallMode: null, waitingCallExpiresAt: null } });
+      await tx.user.updateMany({ where: { id: userId, waitingCallLeaseId: id }, data: { waitingCallLeaseId: null, waitingCallMode: null, waitingCallExpiresAt: null, waitingCallDirectAudioJoin: false } });
       if (backgroundWaitingReady()) await tx.backgroundCallLease.updateMany({ where: { userId, waitingLeaseId: id, revokedAt: null }, data: { revokedAt: new Date() } });
     });
     return { left: true };
@@ -137,7 +145,13 @@ export class CallsService {
     return this.toWire(call, call.receiver);
   }
 
-  async startMatch(userId: string, preferences: MatchPreferences): Promise<CallSession> {
+  async startMatch(userId: string, preferences: MatchPreferences, directAudioWaitingProtocol?: string): Promise<CallSession> {
+    if (directAudioWaitingProtocol !== undefined) {
+      if (directAudioWaitingProtocol !== DIRECT_AUDIO_WAITING_PROTOCOL || preferences.mode !== "AUDIO") {
+        throw new ForbiddenException({ code: "DIRECT_WAITING_PROTOCOL_UNSUPPORTED", message: "This direct audio Waiting Room request is not supported." });
+      }
+      return this.startDirectAudioWaitingMatch(userId, preferences);
+    }
     requireUsableCallProvider(await rtcProviderForNewMatch(this.prisma));
     // Finish global stale-call writes before acquiring participant rows. Mixing
     // those locks in the opposite order from direct calls can deadlock.
@@ -258,6 +272,78 @@ export class CallsService {
     });
     if (durableBackgroundRingId !== result.id) this.notifyCommittedRing(result);
     return result;
+  }
+
+  /** A distinct, opt-in path. The joiner asks for this protocol explicitly;
+   * the owner must have separately consented on their current AUDIO lease. */
+  private async startDirectAudioWaitingMatch(userId: string, preferences: MatchPreferences): Promise<CallSession> {
+    if (!configuration.livekitCallRoomsExplicitOnly || !liveKitCallMediaConfigured()) {
+      throw new ServiceUnavailableException({ code: "CALL_MEDIA_UNAVAILABLE", message: "Direct audio joins are unavailable until secure call media is ready." });
+    }
+    const staleRooms = await this.prisma.$transaction(tx => expireStaleCallSessions(tx, new Date()));
+    await closeLiveKitCallRooms(staleRooms);
+    return this.prisma.$transaction(async tx => {
+      await lockMatchmakingUsers(tx, [userId]);
+      let now = new Date();
+      if (!await isCurrentCallEligible(tx, userId, "AUDIO", now)) {
+        throw new ForbiddenException({ code: "CALL_NOT_STARTABLE", message: "Set your presence to Online and enable audio calls before joining." });
+      }
+      if (await hasEngagedCall(tx, userId)) {
+        throw new ConflictException({ code: "CALL_ALREADY_ENGAGED", message: "End or cancel the current call before joining another." });
+      }
+      const matcher = await tx.user.findUnique({ where: { id: userId }, select: { gender: true, discoveryPreference: true } });
+      const excluded = new Set([userId]);
+      const blocked = await tx.userBlock.findMany({ where: { OR: [{ blockerId: userId }, { blockedId: userId }] }, select: { blockerId: true, blockedId: true } });
+      for (const item of blocked) { excluded.add(item.blockerId); excluded.add(item.blockedId); }
+      for (;;) {
+        const candidate = await tx.user.findFirst({
+          where: {
+            id: { notIn: [...excluded] }, status: "ACTIVE", dateOfBirth: { lte: adultBirthdateCutoff(now) },
+            ...instantCallPresenceFilter(now), lastSeenAt: { gt: new Date(now.getTime() - PRESENCE_TTL_MS) },
+            acceptedPrivacyAt: { not: null }, offlineSinceAt: null,
+            waitingCallLeaseId: { not: null }, waitingCallMode: "AUDIO", waitingCallDirectAudioJoin: true, waitingCallExpiresAt: { gt: now },
+            initiatedCalls: { none: { status: { in: ENGAGED_CALL_STATUSES } } },
+            receivedCalls: { none: { status: { in: ENGAGED_CALL_STATUSES } } },
+            ...(preferences.languages.length ? { languages: { hasSome: preferences.languages } } : {}),
+            ...(preferences.interests.length ? { interests: { hasSome: preferences.interests } } : {}),
+          },
+          orderBy: [{ lastSeenAt: "desc" }, { createdAt: "asc" }],
+        });
+        if (!candidate) throw new ConflictException({ code: "WAITING_AUDIO_NO_MATCH", message: "No eligible person has opted into direct audio joins right now." });
+        if (!await tryLockMatchmakingCandidate(tx, candidate.id)) { excluded.add(candidate.id); continue; }
+        now = new Date();
+        const owner = await tx.user.findFirst({ where: {
+          id: candidate.id, status: "ACTIVE", dateOfBirth: { lte: adultBirthdateCutoff(now) },
+          ...instantCallPresenceFilter(now), lastSeenAt: { gt: new Date(now.getTime() - PRESENCE_TTL_MS) },
+          acceptedPrivacyAt: { not: null }, offlineSinceAt: null,
+          waitingCallLeaseId: candidate.waitingCallLeaseId, waitingCallMode: "AUDIO", waitingCallDirectAudioJoin: true, waitingCallExpiresAt: { gt: now },
+          initiatedCalls: { none: { status: { in: ENGAGED_CALL_STATUSES } } },
+          receivedCalls: { none: { status: { in: ENGAGED_CALL_STATUSES } } },
+        } });
+        if (!owner || !owner.waitingCallLeaseId || !owner.waitingCallExpiresAt || owner.waitingCallExpiresAt <= now || await hasEngagedCall(tx, owner.id)) {
+          excluded.add(candidate.id); continue;
+        }
+        if (!matchesRequestedProfile(owner, preferences) || !isDiscoveryPreferenceCompatible(matcher, owner)) { excluded.add(candidate.id); continue; }
+        if (await tx.userBlock.findFirst({ where: { OR: [{ blockerId: userId, blockedId: owner.id }, { blockerId: owner.id, blockedId: userId }] }, select: { id: true } })) {
+          excluded.add(candidate.id); continue;
+        }
+        const provider = await rtcProviderForDirectPair(tx, userId, owner.id, now);
+        if (provider !== "LIVEKIT_LOCAL" || !await usablePinnedCallProvider(tx, provider, userId, owner.id, now)) {
+          throw new ServiceUnavailableException({ code: "CALL_MEDIA_UNAVAILABLE", message: "Secure audio media is not ready for this pair." });
+        }
+        const call = await tx.callSession.create({ data: {
+          initiatorId: userId, receiverId: owner.id, receiverWaitingLeaseId: owner.waitingCallLeaseId,
+          mode: CallMode.AUDIO, status: CallStatus.ACTIVE, provider,
+          startedAt: now, lastActivityAt: now,
+        }, include: { receiver: true } });
+        const consumed = await tx.user.updateMany({ where: {
+          id: owner.id, waitingCallLeaseId: owner.waitingCallLeaseId, waitingCallMode: "AUDIO",
+          waitingCallDirectAudioJoin: true, waitingCallExpiresAt: { gt: now },
+        }, data: { waitingCallLeaseId: null, waitingCallMode: null, waitingCallExpiresAt: null, waitingCallDirectAudioJoin: false } });
+        if (consumed.count !== 1) throw new ConflictException({ code: "WAITING_AUDIO_LEASE_CONSUMED", message: "That Waiting Room invitation changed. Find another available person." });
+        return this.toWire(call, call.receiver);
+      }
+    });
   }
   /** Opted-in random Waiting Room fallback only, not ordinary direct calls.
    * Caller row lock already held; take candidate rows with SKIP LOCKED. A

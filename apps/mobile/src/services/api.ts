@@ -1,4 +1,5 @@
 import { parseRadioEditorCapability,radioEditorFailure,type RadioEditorCapability } from "../radio-room-create";
+import { DIRECT_AUDIO_WAITING_PROTOCOL } from "@uokay/contracts";
 import type {
   ApiError,
   AuthenticatedUserProfile,
@@ -10,6 +11,7 @@ import type {
   CallFeedback,
   CallMediaStatus,
   CallWaitingLease,
+  DirectAudioWaitingCapability,
   SubmitCallFeedbackRequest,
   CallSession,
   ChatMessage,
@@ -748,8 +750,11 @@ export function getSpinHistory(session: AuthSession, page = 1, limit = 20) {
   );
 }
 
-export function startMatch(session: AuthSession, preferences: MatchPreferences) {
-  return request<CallSession>(API_ROUTES.matches, { method: "POST", body: JSON.stringify(preferences) }, accessToken(session));
+export function startMatch(session: AuthSession, preferences: MatchPreferences, directAudioWaitingJoin = false) {
+  return request<CallSession>(API_ROUTES.matches, { method: "POST", body: JSON.stringify({
+    ...preferences,
+    ...(directAudioWaitingJoin ? { directAudioWaitingProtocol: DIRECT_AUDIO_WAITING_PROTOCOL } : {}),
+  }) }, accessToken(session));
 }
 
 export function getRandomConnectPricing(session: AuthSession) {
@@ -827,8 +832,12 @@ export function disconnectPresence(session: AuthSession) {
   return enqueuePresenceRequest(() => request<{ disconnected: true }>(`${API_ROUTES.me}/presence/disconnect`, { method: "POST" }, accessToken(session)));
 }
 
-export function joinCallWaitingRoom(session: AuthSession, mode: "AUDIO" | "VIDEO") {
-  return request<CallWaitingLease>(API_ROUTES.waitingCall, { method: "POST", body: JSON.stringify({ mode }) }, accessToken(session));
+export function joinCallWaitingRoom(session: AuthSession, mode: "AUDIO" | "VIDEO", directAudioJoin = false) {
+  return request<CallWaitingLease>(API_ROUTES.waitingCall, { method: "POST", body: JSON.stringify({ mode, directAudioJoin }) }, accessToken(session));
+}
+
+export function getDirectAudioWaitingCapability(session: AuthSession) {
+  return request<DirectAudioWaitingCapability>(API_ROUTES.directAudioWaitingCapability, {}, accessToken(session));
 }
 
 export function renewCallWaitingRoom(session: AuthSession, id: string) {

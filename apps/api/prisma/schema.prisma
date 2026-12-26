@@ -237,6 +237,7 @@ model User {
   waitingCallLeaseId           String?                       @db.Uuid
   waitingCallMode              CallMode?
   waitingCallExpiresAt         DateTime?                     @db.Timestamptz(3)
+  waitingCallDirectAudioJoin   Boolean                       @default(false)
   notifyFavouriteOnline        Boolean                       @default(false)
   defaultAvatarId              String?                       @db.VarChar(80)
   defaultAvatar                AvatarMaster?                 @relation(fields: [defaultAvatarId], references: [id], onDelete: SetNull)
