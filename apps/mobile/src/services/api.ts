@@ -69,6 +69,7 @@ import { releaseNotesPath, type ReleaseNote, type ReleaseNotePlatform } from "..
 import { buildRecommendedPageQuery, buildRecommendedQuery, type RecommendedFilters } from "../discovery-filters";
 import { buildRoomFilterQuery } from "../room-filters";
 import { buildNearbyDiscoveryPath, type NearbyDiscoveryResponse } from "../nearby-discovery";
+import { lockedNearbyCards, NEARBY_PAID_PREVIEW_PATH } from "../nearby-paid-preview";
 import { createAccessTokenFamily, createSessionGeneration, createSingleFlight, handleRefreshFailure } from "../session-generation";
 import { fetchWithSessionRefresh } from "../session-http";
 import { afterSessionSwitchProtocol, SessionSwitchCapabilityUnavailableError, SessionSwitchUnsupportedError, type SessionSwitchCapabilities } from "../session-switch-compat";
@@ -584,6 +585,10 @@ export function getRecommended(session: AuthSession, filters: RecommendedFilters
 
 export function getNearbyDiscovery(session: AuthSession, filters: RecommendedFilters = {}, limit = 25, offset = 0) {
   return request<NearbyDiscoveryResponse>(buildNearbyDiscoveryPath(filters, limit, offset), {}, accessToken(session));
+}
+
+export async function getNearbyPaidPreview(session:AuthSession, signal?:AbortSignal) {
+  return lockedNearbyCards(await request<unknown>(NEARBY_PAID_PREVIEW_PATH,{signal,headers:{"Cache-Control":"no-store"}},accessToken(session)));
 }
 
 export function getOfflineRecommended(session: AuthSession, filters: RecommendedFilters = {}, limit = 25, offset = 0) {

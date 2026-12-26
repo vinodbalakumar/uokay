@@ -2040,6 +2040,7 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
   const friendsPage = <View style={[s.page, centered, { flex: 1, minHeight: 0 }]}>
     <NearbyFriendsScreen
       activeSection={uokaySection}
+      revealSession={screen === "friends" && appIsForeground ? session : null}
       momentsAvailable={momentsAvailable}
       momentsContent={session && uokaySection === "moments" && momentsAvailable ? communityFeedAvailable ? <CommunityFeedScreen key={session.user.id} session={session} onBlocked={onFeedBlocked} onUnavailable={feedUnavailable} onFindPeople={() => setScreen("discover")} /> : <MomentsScreen
         key={`${session.user.id}:${blockedAccounts.map(account => account.id).sort().join(",")}:${[...momentBlockedCreatorIds].sort().join(",")}`}

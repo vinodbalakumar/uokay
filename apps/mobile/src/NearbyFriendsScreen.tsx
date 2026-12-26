@@ -1,5 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
-import type { CallMode, UserProfile } from "@uokay/contracts";
+import type { AuthSession, CallMode, UserProfile } from "@uokay/contracts";
 import React, { useState, type ReactNode } from "react";
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { LocalizedText as Text } from "./localization";
@@ -11,10 +11,12 @@ import { canStartProfileCall, connectProfileStatus } from "./connect-profile-sta
 import { toggleFilterValue, type RecommendedFilters } from "./discovery-filters";
 import type { NearbyDiscoveryResponse } from "./nearby-discovery";
 import { colors, radius, sizes, spacing } from "./theme";
+import { NearbyRevealSection } from "./NearbyRevealCarousel";
 
 type Props = {
   activeSection: "nearby" | "moments";
   momentsAvailable: boolean;
+  revealSession?: AuthSession | null;
   momentsContent?: ReactNode;
   legacyContent?: ReactNode;
   callerModes: readonly CallMode[];
@@ -103,6 +105,9 @@ export function NearbyFriendsScreen(props: Props) {
         body="Check your location settings while UOkay is open, or come back when an approximate city or state is available."
         onOpenSettings={props.onLocationSettings}
       /> : null}
+
+      {!props.error && !props.loading && (props.response?.status === "READY" || props.response?.status === "NO_MATCHES") && props.revealSession ?
+        <NearbyRevealSection key={props.revealSession.user.id} session={props.revealSession} /> : null}
 
       {matches.length > 0 ? <>
         <View testID="nearby-avatar-row" style={styles.sectionHeader}>
