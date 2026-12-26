@@ -250,7 +250,7 @@ function AdminApp({ session, onSignOut, onPasswordChanged, theme, onThemeChange 
   </div>;
 }
 
-function Overview({ stats, loading, error, rows, visibleIds, onNavigate, generatedAt }: { stats: Record<string, unknown>; loading: boolean; error: string; rows: Record<string, unknown>[]; visibleIds: Set<SectionId>; onNavigate: (id: SectionId) => void; generatedAt?: string | undefined }) {
+export function Overview({ stats, loading, error, rows, visibleIds, onNavigate, generatedAt }: { stats: Record<string, unknown>; loading: boolean; error: string; rows: Record<string, unknown>[]; visibleIds: Set<SectionId>; onNavigate: (id: SectionId) => void; generatedAt?: string | undefined }) {
   const cards = getOverviewMetricCards(stats);
   const updated = generatedAt && Number.isFinite(Date.parse(generatedAt)) ? new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(new Date(generatedAt)) : null;
   const coverage = [
@@ -608,7 +608,7 @@ function MemberDetail({ detail }: { detail: Record<string, unknown> }) {
   return <div className="member-detail"><div><h3>Member details</h3><p>{displayValue(detail.phoneMasked, "phoneMasked")} · Joined {typeof detail.createdAt === "string" ? new Date(detail.createdAt).toLocaleDateString() : "—"} · Last seen {typeof detail.lastSeenAt === "string" ? new Date(detail.lastSeenAt).toLocaleString() : "Not recorded"} · Presence {displayValue(detail.presencePreference, "presencePreference")}{typeof detail.presencePreferenceExpiresAt === "string" ? ` until ${new Date(detail.presencePreferenceExpiresAt).toLocaleString()}` : ""}</p><div className="member-activity">{Object.entries(activity).map(([key, value]) => <span key={key}><strong>{displayValue(value, key)}</strong>{key.replace(/([A-Z])/g, " $1").toLowerCase()}</span>)}</div></div><div><h4>Recent access decisions</h4>{accessHistory.length ? <ul>{accessHistory.map((entry, index) => <li key={`${String(entry.action)}-${index}`}><strong>{displayValue(entry.action, "action")}</strong><span>{typeof entry.createdAt === "string" ? new Date(entry.createdAt).toLocaleString() : "—"}</span><small>{displayValue(entry.administrator, "administrator")} · {displayValue(entry.administratorRole, "role")}</small></li>)}</ul> : <p>No access changes recorded.</p>}</div></div>;
 }
 
-function DataTable({ rows }: { rows: Record<string, unknown>[] }) {
+export function DataTable({ rows }: { rows: Record<string, unknown>[] }) {
   const keys = Array.from(new Set(rows.flatMap(row=>Object.keys(row))));
   const preferred = ["nickname","displayName","phoneMasked","status","action","mode","provider","category","title","language","createdAt","startedAt","endedAt","updatedAt","durationSeconds","connectedDurationSeconds","credits","amount","targetType","administratorRole","id"];
   const safe = keys.filter(key=>!/password|secret|tokenHash|credential|rawPhone|phoneE164|privateKey|accessToken|refreshToken|otpCode|verificationCode/i.test(key));
