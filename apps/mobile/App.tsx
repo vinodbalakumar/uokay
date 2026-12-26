@@ -85,7 +85,7 @@ import { PROFILE_CHILD_ROUTES, routeForProfileAction, accountChildBack, SUPPORT_
 import { androidBackAction, confirmRootBack, type RootBackArm } from "./src/android-back-navigation";
 import { PublicPersonProfile } from "./src/PublicPersonProfile";
 import { HOME_FAVOURITES_MAX_AGE_MS } from "./src/home-favourites-model";
-import { profileMetadataSlotHeight, cardLocationPresentation } from "./src/connect-profile-state";
+import { profileMetadataLineCount, profileMetadataSlotHeight, cardLocationPresentation } from "./src/connect-profile-state";
 import { CardPresenceLabel } from "./src/CardPresenceLabel";
 import { UOkayLogo } from "./src/UOkayLogo";
 import { P2pMediaCall } from "./src/P2pMediaCall";
@@ -218,7 +218,8 @@ const HomeProfileCard = React.memo(function HomeProfileCard({ profile, callerMod
   snapInterval: number;
 }) {
   const { fontScale } = useWindowDimensions();
-  const metadataHeight = profileMetadataSlotHeight(17, 2, fontScale);
+  const metadataLines = profileMetadataLineCount(fontScale);
+  const metadataHeight = profileMetadataSlotHeight(17, metadataLines, fontScale);
   const modes = availableCallModes(profile);
   const inputRange = [(index - 1) * snapInterval, index * snapInterval, (index + 1) * snapInterval];
   const opacity = scrollX.interpolate({ inputRange, outputRange: [0.84, 1, 0.84], extrapolate: "clamp" });
@@ -236,8 +237,8 @@ const HomeProfileCard = React.memo(function HomeProfileCard({ profile, callerMod
           <Pressable accessibilityRole="button" accessibilityLabel={`View ${profile.nickname}'s profile`} onPress={onOpen} style={homeCardStyles.namePress}><Text numberOfLines={1} style={homeCardStyles.name}>{profile.nickname}{profile.age !== null && profile.age !== undefined ? `, ${profile.age}` : ""}</Text></Pressable>
           <View style={homeCardStyles.presenceSlot}><CardPresenceLabel presence={presence} label={statusText} /></View>
         </View>
-        <View style={[homeCardStyles.metadataSlot, { minHeight: metadataHeight }]}>{location ? <View accessibilityLabel={location.accessibilityLabel} style={homeCardStyles.metaRow}><Ionicons name="location" size={15} color={colors.primaryButton} /><Text numberOfLines={1} style={homeCardStyles.languages}>{location.approximate?<Text>Approx. </Text>:null}<Text translateContent={false}>{location.text}</Text></Text></View> : <Text numberOfLines={1} style={homeCardStyles.languages}>Location not available</Text>}</View>
-        <View style={[homeCardStyles.metadataSlot, { minHeight: metadataHeight }]}>{profile.languages.length ? <View style={homeCardStyles.metaRow}><Ionicons name="globe-outline" size={15} color={colors.secondary} /><Text translateContent={false} numberOfLines={1} style={homeCardStyles.languages}>{profile.languages.join(" · ")}</Text></View> : null}</View>
+        <View style={[homeCardStyles.metadataSlot, { minHeight: metadataHeight }]}>{location ? <View accessibilityLabel={location.accessibilityLabel} style={homeCardStyles.metaRow}><Ionicons name="location" size={15} color={colors.primaryButton} /><Text numberOfLines={metadataLines} adjustsFontSizeToFit minimumFontScale={0.85} style={homeCardStyles.languages}>{location.approximate?<Text>Approx. </Text>:null}<Text translateContent={false}>{location.text}</Text></Text></View> : <Text numberOfLines={metadataLines} style={homeCardStyles.languages}>Location not available</Text>}</View>
+        <View style={[homeCardStyles.metadataSlot, { minHeight: metadataHeight }]}>{profile.languages.length ? <View style={homeCardStyles.metaRow}><Ionicons name="globe-outline" size={15} color={colors.secondary} /><Text translateContent={false} numberOfLines={metadataLines} style={homeCardStyles.languages}>{profile.languages.join(" · ")}</Text></View> : null}</View>
         {modes.length ? <View style={homeCardStyles.actions}>{modes.map(mode => {
           const audio = mode === "AUDIO";
           const ownModeEnabled = callerModes.includes(mode);
@@ -2603,17 +2604,17 @@ const homeCallStyles = StyleSheet.create({
 });
 
 const homeCardStyles = StyleSheet.create({
-  card: { overflow: "hidden", borderRadius: 20, borderWidth: 1.5, borderColor: colors.border, backgroundColor: colors.white, shadowColor: colors.primary, shadowOffset: { width: 0, height: 5 }, shadowRadius: 15, elevation: 4 },
+  card: { overflow: "hidden", borderRadius: 20, borderWidth: 1, borderColor: colors.pinkBorderSoft, backgroundColor: "rgba(255,255,255,0.94)", shadowColor: colors.secondary, shadowOffset: { width: 0, height: 5 }, shadowRadius: 16, elevation: 5 },
   portrait: { width: "100%", height: 100, overflow: "hidden", alignItems: "center", justifyContent: "center", backgroundColor: colors.pinkSurface, borderTopLeftRadius: 18, borderTopRightRadius: 18 },
   portraitImage: { position: "absolute", left: 0, top: 0 },
   nameStatusRow: { width: "100%", minHeight: 24, flexDirection: "row", alignItems: "center", gap: 5 },
   namePress: { flex: 1, minWidth: 0, justifyContent: "center" },
   presenceSlot: { maxWidth: "52%", minWidth: 0, flexShrink: 1, justifyContent: "center" },
-  details: { flexGrow: 1, gap: 4, paddingHorizontal: 10, paddingTop: 6, paddingBottom: 8 },
+  details: { flexGrow: 1, gap: 3, paddingHorizontal: 10, paddingTop: 4, paddingBottom: 7 },
   identity: { minWidth: 0, gap: 3 },
   name: { color: colors.textPrimary, fontSize: 15, lineHeight: 20, fontWeight: "800" },
   metaRow: { minWidth: 0, flexDirection: "row", alignItems: "center", gap: 4 },
-  metadataSlot: { minWidth: 0, justifyContent: "center" },
+  metadataSlot: { minWidth: 0, justifyContent: "center", paddingHorizontal: 5, borderRadius: 9 },
   languages: { flex: 1, minWidth: 0, color: colors.textSecondary, fontSize: 12, lineHeight: 17, includeFontPadding: false },
   actions: { marginTop: "auto", minHeight: 44, flexDirection: "row", alignItems: "stretch", gap: 6 },
   callButton: { flex: 1, minWidth: 0, minHeight: sizes.button.minHeight, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 4, paddingHorizontal: 5, borderRadius: 14, borderWidth: 1 },

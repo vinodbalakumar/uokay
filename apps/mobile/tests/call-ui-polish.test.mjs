@@ -105,7 +105,9 @@ test("Connect profile interests separate and wrap while compact call visuals kee
   assert.match(connect,/profileMetadataSlotHeight\(14, roomyInterests \? 2 : 1, fontScale, roomyInterests \? 16 : 8\)/);
   assert.match(connect,/profile.interests.slice\(0, 2\).map\(interest =>/);
   assert.match(connect,/translateContent=\{false\} accessibilityLabel=\{interest\} numberOfLines=\{1\} style=\{styles.interestText\}/);
-  assert.match(connect,/cardBody: \{[^}]*gap: 3/);
+  assert.match(connect,/cardBody: \{[^}]*gap: 5/);
+  assert.match(connect,/locationSlot: \{[^}]*backgroundColor: colors\.pinkSurfaceSoft/);
+  assert.match(connect,/languageSlot: \{[^}]*backgroundColor: colors\.blueSurface/);
   assert.match(connect,/callRow: \{[^}]*gap: 5[^}]*paddingTop: 0/);
   assert.match(connect,/callButton: \{[^}]*minHeight: sizes.touchTarget/);
   assert.match(connect,/callPill: \{[^}]*minHeight: 32/);

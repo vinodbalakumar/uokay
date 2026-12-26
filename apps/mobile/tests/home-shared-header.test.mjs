@@ -135,7 +135,7 @@ test("Home and Connect render one colorful location pin and an honest neutral fa
     assert.match(source,/const location = cardLocationPresentation\(profile.showLocation, profile.locationName\)/);
     assert.match(source,/name="location" size=\{15\} color=\{colors.primaryButton\}/);
     assert.match(source,/location.approximate\?<Text>Approx. <\/Text>/);
-    assert.match(source,/numberOfLines=\{1\}[^\n]*?\{location.text\}/);
+    assert.match(source,/numberOfLines=\{metadataLines\}[^\n]*?\{location.text\}/);
     assert.match(source,/Location not available/);
     assert.match(source,/name="globe-outline" size=\{15\} color=\{colors.secondary\}/);
   }
@@ -146,13 +146,15 @@ test("Home and Connect render one colorful location pin and an honest neutral fa
 });
 
 test("Home and Connect reserve silent metadata space and align call actions without fixed card heights", () => {
-  assert.match(app, /profileMetadataSlotHeight\(17, 2, fontScale\)/);
+  assert.match(app, /const metadataLines = profileMetadataLineCount\(fontScale\)/);
+  assert.match(app, /profileMetadataSlotHeight\(17, metadataLines, fontScale\)/);
   assert.match(app, /<View style=\{\[homeCardStyles.metadataSlot, \{ minHeight: metadataHeight \}\]\}>\{location \?/);
   assert.match(app, /<View style=\{\[homeCardStyles.metadataSlot, \{ minHeight: metadataHeight \}\]\}>\{profile.languages.length \?/);
   assert.match(app, /actions: \{ marginTop: "auto", minHeight: 44/);
-  assert.match(connect, /profileMetadataSlotHeight\(16, 1, fontScale\)/);
-  assert.match(connect, /<View style=\{\[styles.metadataSlot, \{ minHeight: locationHeight \}\]\}>\{location \?/);
-  assert.match(connect, /<View style=\{\[styles.metadataSlot, \{ minHeight: languageHeight \}\]\}>\{profile.languages.length \?/);
+  assert.match(connect, /const metadataLines = profileMetadataLineCount\(fontScale\)/);
+  assert.match(connect, /profileMetadataSlotHeight\(16, metadataLines, fontScale\)/);
+  assert.match(connect, /<View style=\{\[styles.metadataSlot, styles.locationSlot, \{ minHeight: locationHeight \}\]\}>\{location \?/);
+  assert.match(connect, /<View style=\{\[styles.metadataSlot, styles.languageSlot, \{ minHeight: languageHeight \}\]\}>\{profile.languages.length \?/);
   assert.match(connect, /<View style=\{\[styles.metadataSlot, \{ minHeight: interestsHeight \}\]\}>\{profile.interests.length \?/);
   assert.match(connect, /callRow: \{ marginTop: "auto"/);
   assert.match(connect, /interestChip: \{[^\n]*flexShrink: 1/);

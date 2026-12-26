@@ -9,7 +9,7 @@ import { UCoinHeaderBadge, UCoinIcon } from "./UCoinHeaderBadge";
 import { getConnectCenteredHeaderLayout, getUCoinHeaderMetrics } from "./ucoin-header-layout";
 import { callerCallModeDisabledHint } from "./caller-call-mode";
 import { CardPresenceLabel } from "./CardPresenceLabel";
-import { canStartProfileCall, connectColumnCount, profileMetadataSlotHeight, cardLocationPresentation, connectProfilePhotoSize, connectProfileStatus, prioritizeAvailableProfiles } from "./connect-profile-state";
+import { canStartProfileCall, connectColumnCount, profileMetadataLineCount, profileMetadataSlotHeight, cardLocationPresentation, connectProfilePhotoSize, connectProfileStatus, prioritizeAvailableProfiles } from "./connect-profile-state";
 import { categoryTopicNames, DISCOVERY_FILTER_LIMIT, toggleDiscoveryCategory, toggleFilterValue, validDiscoveryFilterValue, validDiscoverySelection, type RecommendedFilters } from "./discovery-filters";
 import { getInterestCatalogue, getLanguageCatalogue, getRandomConnectPricing, type InterestCatalogueCategory, type LanguageCatalogueEntry } from "./services/api";
 import { colors, radius, shadows, sizes } from "./theme";
@@ -66,8 +66,9 @@ const ProfileCard = memo(function ProfileCard({
   onFavourite?: () => void;
 }) {
   const { width: screenWidth, height: screenHeight, fontScale } = useWindowDimensions();
-  const locationHeight = profileMetadataSlotHeight(16, 1, fontScale);
-  const languageHeight = profileMetadataSlotHeight(16, 1, fontScale);
+  const metadataLines = profileMetadataLineCount(fontScale);
+  const locationHeight = profileMetadataSlotHeight(16, metadataLines, fontScale);
+  const languageHeight = profileMetadataSlotHeight(16, metadataLines, fontScale);
   const roomyInterests = fontScale >= 1.3;
   const interestsHeight = profileMetadataSlotHeight(14, roomyInterests ? 2 : 1, fontScale, roomyInterests ? 16 : 8);
   const portrait = connectProfilePhotoSize(screenWidth, screenHeight);
@@ -112,8 +113,8 @@ const ProfileCard = memo(function ProfileCard({
           <Ionicons name={favourite ? "heart" : "heart-outline"} size={20} color={colors.primary} />
         </Pressable>
       </View>
-      <View style={[styles.metadataSlot, { minHeight: locationHeight }]}>{location ? <View accessible accessibilityLabel={location.accessibilityLabel} style={styles.metaLine}><Ionicons name="location" size={15} color={colors.primaryButton} /><Text numberOfLines={1} style={[styles.meta,styles.locationMeta]}>{location.approximate?<Text>Approx. </Text>:null}<Text translateContent={false}>{location.text}</Text></Text></View> : <Text numberOfLines={1} style={styles.meta}>Location not available</Text>}</View>
-      <View style={[styles.metadataSlot, { minHeight: languageHeight }]}>{profile.languages.length ? <View style={styles.metaLine}><Ionicons name="globe-outline" size={15} color={colors.secondary} /><Text translateContent={false} numberOfLines={1} style={[styles.meta,styles.languageMeta]}>{profile.languages.join(" · ")}</Text></View> : null}</View>
+      <View style={[styles.metadataSlot, styles.locationSlot, { minHeight: locationHeight }]}>{location ? <View accessible accessibilityLabel={location.accessibilityLabel} style={styles.metaLine}><Ionicons name="location" size={15} color={colors.primaryButton} /><Text numberOfLines={metadataLines} adjustsFontSizeToFit minimumFontScale={0.85} style={[styles.meta,styles.locationMeta]}>{location.approximate?<Text>Approx. </Text>:null}<Text translateContent={false}>{location.text}</Text></Text></View> : <Text numberOfLines={metadataLines} style={styles.meta}>Location not available</Text>}</View>
+      <View style={[styles.metadataSlot, styles.languageSlot, { minHeight: languageHeight }]}>{profile.languages.length ? <View style={styles.metaLine}><Ionicons name="globe-outline" size={15} color={colors.secondary} /><Text translateContent={false} numberOfLines={metadataLines} style={[styles.meta,styles.languageMeta]}>{profile.languages.join(" · ")}</Text></View> : null}</View>
       <View style={[styles.metadataSlot, { minHeight: interestsHeight }]}>{profile.interests.length ? <View style={[styles.interests,!roomyInterests&&styles.compactInterests]}>{profile.interests.slice(0, 2).map(interest => <View key={interest} style={[styles.interestChip,roomyInterests&&styles.roomyInterestChip]}><Text translateContent={false} accessibilityLabel={interest} numberOfLines={1} style={styles.interestText}>{interest}</Text></View>)}</View> : null}</View>
       <View style={styles.callRow}>{callButton("AUDIO")}{callButton("VIDEO")}</View>
     </View>
@@ -339,16 +340,18 @@ const styles = StyleSheet.create({
   feedTitle: { color: colors.textPrimary, fontSize: 18, fontWeight: "800" },
   feedSubtitle: { color: colors.textMuted, fontSize: 11, marginTop: 2 },
   refresh: { width: sizes.touchTarget, height: sizes.touchTarget, alignItems: "center", justifyContent: "center", borderRadius: 14, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white },
-  card: { flex: 1, minWidth: 0, overflow: "hidden", flexDirection: "row", alignItems: "stretch", borderRadius: radius.card, borderWidth: 1, borderColor: colors.pinkBorderSoft, backgroundColor: colors.white, ...shadows.card },
+  card: { flex: 1, minWidth: 0, overflow: "hidden", flexDirection: "row", alignItems: "stretch", borderRadius: radius.card, borderWidth: 1, borderColor: colors.pinkBorderSoft, backgroundColor: "rgba(255,255,255,0.94)", ...shadows.card },
   photoFrame: { flexShrink: 0, overflow: "hidden", alignSelf:"center", marginLeft:5, borderRadius:12, backgroundColor: colors.pinkSurface },
   favouriteButton: { flexShrink: 0, width: sizes.touchTarget, height: sizes.touchTarget, alignItems: "center", justifyContent: "center", borderRadius: 24, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.pinkSurface },
-  cardBody: { flex: 1, minWidth: 0, justifyContent: "flex-start", gap: 3, paddingHorizontal: 7, paddingVertical: 5 },
+  cardBody: { flex: 1, minWidth: 0, justifyContent: "flex-start", gap: 5, paddingHorizontal: 8, paddingVertical: 6 },
   nameLine: { minHeight: sizes.touchTarget, flexDirection: "row", alignItems: "center", gap: 6 },
   namePress: { flex: 1, minWidth: 24, minHeight:sizes.touchTarget, justifyContent: "center" },
   name: { flexShrink: 1, color: colors.textPrimary, fontSize: 16, fontWeight: "800" },
   presenceSlot: { maxWidth: "42%", minWidth: 0, flexShrink: 1, justifyContent: "center" },
   metaLine: { minWidth: 0, flexDirection: "row", alignItems: "center", gap: 5 },
-  metadataSlot: { minWidth: 0, justifyContent: "center" },
+  metadataSlot: { minWidth: 0, justifyContent: "center", paddingHorizontal: 6, borderRadius: 9 },
+  locationSlot: { backgroundColor: colors.pinkSurfaceSoft, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.pinkBorderSoft },
+  languageSlot: { backgroundColor: colors.blueSurface, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.blueBorder },
   meta: { flex: 1, minWidth: 0, color: colors.textSecondary, fontSize: 12, lineHeight: 16, includeFontPadding: false },
   locationMeta:{color:colors.primaryPressed,fontWeight:"600"},
   languageMeta:{color:colors.secondaryPressed,fontWeight:"700"},

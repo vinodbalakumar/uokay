@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { canStartProfileCall, connectColumnCount, profileMetadataSlotHeight, connectProfileLocation, cardLocationPresentation, publicLocationPresentation, connectProfilePhotoSize, connectProfileStatus, prioritizeAvailableProfiles } from "../src/connect-profile-state.ts";
+import { canStartProfileCall, connectColumnCount, profileMetadataLineCount, profileMetadataSlotHeight, connectProfileLocation, cardLocationPresentation, publicLocationPresentation, connectProfilePhotoSize, connectProfileStatus, prioritizeAvailableProfiles } from "../src/connect-profile-state.ts";
 
 const profile = (id, overrides = {}) => ({
   id,
@@ -24,6 +24,15 @@ const profile = (id, overrides = {}) => ({
 });
 
 describe("Equal profile metadata slots", () => {
+  it("uses one compact line by default and reserves two lines for larger accessibility text", () => {
+    assert.equal(profileMetadataLineCount(1), 1);
+    assert.equal(profileMetadataLineCount(1.2), 1);
+    assert.equal(profileMetadataLineCount(1.3), 2);
+    assert.equal(profileMetadataLineCount(2), 2);
+    assert.equal(profileMetadataSlotHeight(16, profileMetadataLineCount(1), 1), 16);
+    assert.equal(profileMetadataSlotHeight(16, profileMetadataLineCount(1.3), 1.3), 42);
+  });
+
   it("reserves identical geometry independent of a shared location or other metadata and grows with accessibility font scale", () => {
     assert.equal(profileMetadataSlotHeight(17, 2, 1), 34);
     assert.equal(profileMetadataSlotHeight(17, 2, 2), 68);

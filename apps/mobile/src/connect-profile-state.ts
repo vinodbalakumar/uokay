@@ -34,6 +34,11 @@ export function profileMetadataSlotHeight(lineHeight: number, lines: number, fon
   return Math.ceil(lineHeight * lines * scale) + extra;
 }
 
+/** Keep card metadata compact by default while reserving a second line for larger accessibility text. */
+export function profileMetadataLineCount(fontScale: number): 1 | 2 {
+  return Number.isFinite(fontScale) && fontScale >= 1.3 ? 2 : 1;
+}
+
 /** Presentation only: do not persist the default or replace a member's own biography. */
 export function publicProfileAbout(bio: string | null | undefined): string {
   return bio?.trim() || "Every conversation starts with a hello.";
