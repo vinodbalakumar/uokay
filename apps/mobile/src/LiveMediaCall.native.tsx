@@ -93,8 +93,10 @@ function NativeRoom({ serverUrl, participantToken, callId, mode, surfaceVisible,
   const [retrying, setRetrying] = useState(false);
   const [connectionError, setConnectionError] = useState("");
   const [audioReady, setAudioReady] = useState(false);
-  const [backgroundNotice, setBackgroundNotice] = useState("");
+  const [backgroundNotice, setBackgroundNotice] = useState("Background audio is off until you enable it below.");
   const backgroundReady = useRef(false);
+  const [backgroundOptIn, setBackgroundOptIn] = useState(false);
+  const reportBackgroundReady = useCallback((ready: boolean) => { backgroundReady.current = ready; }, []);
   const mediaLifecycle = useMemo(() => {
     let audioStart: Promise<unknown> | null = null;
     let disposed = false;
@@ -120,13 +122,6 @@ function NativeRoom({ serverUrl, participantToken, callId, mode, surfaceVisible,
           if (!(await getRecordingPermissionsAsync()).granted) {
             throw new Error("Microphone permission is required to start the call.");
           }
-          ensureActive();
-          const ready = await startCallBackgroundAudio(callId);
-          backgroundReady.current = ready.ready;
-          if (!ready.ready && !disposed) setBackgroundNotice(ready.reason === "notifications-disabled"
-            ? "Allow call notifications for audio while the screen is locked. Keep UOkay open for now."
-            : "Background audio is unavailable. Keep UOkay open during this call.",
-          );
           ensureActive();
           await sdk.native.AudioSession.configureAudio({
             android: { audioTypeOptions: sdk.native.AndroidAudioTypePresets.communication, preferredOutputList: ["bluetooth", "headset", "earpiece", "speaker"] },
@@ -199,11 +194,11 @@ function NativeRoom({ serverUrl, participantToken, callId, mode, surfaceVisible,
 
   const LiveKitRoom = sdk.native.LiveKitRoom;
   return <LiveKitRoom room={room} serverUrl={serverUrl} token={participantToken} connect={audioReady} audio={false} video={false} connectOptions={{ autoSubscribe: true }} onDisconnected={() => { if (audioReady && !mediaLifecycle.isDisposed()) failMedia("Call media disconnected."); }} onError={error => { if (!mediaLifecycle.isDisposed()) failMedia(error.message); }}>
-    <NativeRoomControls callId={callId} mode={mode} surfaceVisible={surfaceVisible} initialMicrophoneMuted={initialMicrophoneMuted} room={room} sdk={sdk} registerControls={registerControls} backgroundNotice={backgroundNotice} isMediaStopped={mediaLifecycle.isDisposed} onUnsafeCamera={failMedia} diagnostics={rtcQaStatsEnabled(process.env.EXPO_PUBLIC_RTC_QA_STATS, serverUrl)} />
+    <NativeRoomControls callId={callId} mode={mode} surfaceVisible={surfaceVisible} initialMicrophoneMuted={initialMicrophoneMuted} room={room} sdk={sdk} registerControls={registerControls} backgroundNotice={backgroundNotice} setBackgroundNotice={setBackgroundNotice} backgroundOptIn={backgroundOptIn} setBackgroundOptIn={setBackgroundOptIn} onBackgroundReady={reportBackgroundReady} isMediaStopped={mediaLifecycle.isDisposed} onUnsafeCamera={failMedia} diagnostics={rtcQaStatsEnabled(process.env.EXPO_PUBLIC_RTC_QA_STATS, serverUrl)} />
   </LiveKitRoom>;
 }
 
-function NativeRoomControls({ callId, mode, surfaceVisible, initialMicrophoneMuted, room, sdk, diagnostics, registerControls, backgroundNotice, isMediaStopped, onUnsafeCamera }: { callId: string; mode: CallMode; surfaceVisible:boolean; initialMicrophoneMuted:boolean; room: InstanceType<LiveKitClient["Room"]>; sdk: { native: LiveKitNative; client: LiveKitClient }; diagnostics: boolean; registerControls: RegisterCallControls; backgroundNotice: string; isMediaStopped: () => boolean; onUnsafeCamera: (message: string) => void }) {
+function NativeRoomControls({ callId, mode, surfaceVisible, initialMicrophoneMuted, room, sdk, diagnostics, registerControls, backgroundNotice, setBackgroundNotice, backgroundOptIn, setBackgroundOptIn, onBackgroundReady, isMediaStopped, onUnsafeCamera }: { callId: string; mode: CallMode; surfaceVisible:boolean; initialMicrophoneMuted:boolean; room: InstanceType<LiveKitClient["Room"]>; sdk: { native: LiveKitNative; client: LiveKitClient }; diagnostics: boolean; registerControls: RegisterCallControls; backgroundNotice: string; setBackgroundNotice:(value:string)=>void; backgroundOptIn:boolean; setBackgroundOptIn:(value:boolean)=>void; onBackgroundReady:(ready:boolean)=>void; isMediaStopped: () => boolean; onUnsafeCamera: (message: string) => void }) {
   const connection = sdk.native.useConnectionState();
   const cameraTracks = sdk.native.useTracks(mode === "VIDEO" ? [sdk.client.Track.Source.Camera] : []);
   const tracks = sdk.native.useTracks(mode === "VIDEO" ? [sdk.client.Track.Source.Camera, sdk.client.Track.Source.Microphone] : [sdk.client.Track.Source.Microphone], { onlySubscribed: true });
@@ -217,6 +212,7 @@ function NativeRoomControls({ callId, mode, surfaceVisible, initialMicrophoneMut
   const [captureError, setCaptureError] = useState("");
   const [subscriptionError, setSubscriptionError] = useState(false);
   const [controlBusy, setControlBusy] = useState(false);
+  const [backgroundBusy, setBackgroundBusy] = useState(false);
   const [speakerEnabled, setSpeakerEnabled] = useState(false);
   const [cameraFacing, setCameraFacing] = useState<CameraFacing>("user");
   const [cameraInputCount, setCameraInputCount] = useState(0);
@@ -226,10 +222,53 @@ function NativeRoomControls({ callId, mode, surfaceVisible, initialMicrophoneMut
   const appForeground = useRef(AppState.currentState === "active");
   const [cameraForeground, setCameraForeground] = useState(appForeground.current);
   const cameraWanted = useRef(false);
+  const backgroundGeneration = useRef(0);
   const surfaceVisibleRef=useRef(surfaceVisible);surfaceVisibleRef.current=surfaceVisible;
   const cameraForegroundEpoch = useRef(0);
   const cameraQueue = useRef<Promise<void>>(Promise.resolve());
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; cameraWanted.current = false; }; }, []);
+
+  useEffect(() => {
+    const generation = ++backgroundGeneration.current;
+    let active = true;
+    onBackgroundReady(false);
+    if (!backgroundOptIn) {
+      setBackgroundNotice("Background audio is off until you enable it below.");
+      return () => { active = false; void stopCallBackgroundAudio(callId); };
+    }
+    if (connection !== "connected" || AppState.currentState !== "active" || isMediaStopped()) {
+      setBackgroundOptIn(false);
+      setBackgroundNotice("Background audio stopped because the call is reconnecting. Turn it on again when connected.");
+      return () => { active = false; void stopCallBackgroundAudio(callId); };
+    }
+    setBackgroundBusy(true);
+    setBackgroundNotice("Starting secure background audio.");
+    void startCallBackgroundAudio(callId).then(result => {
+      if (!active || backgroundGeneration.current !== generation || isMediaStopped()) {
+        if (result.ready) void stopCallBackgroundAudio(callId);
+        return;
+      }
+      if (result.ready) {
+        onBackgroundReady(true);
+        setBackgroundNotice("Background call audio is on. Camera stays off while UOkay is minimized.");
+      } else {
+        onBackgroundReady(false);
+        setBackgroundOptIn(false);
+        setBackgroundNotice(result.reason === "notifications-disabled"
+          ? "Allow UOkay notifications to keep call audio while the screen is locked."
+          : "Background audio is unavailable. Keep UOkay open during this call.");
+      }
+      setBackgroundBusy(false);
+    }).catch(() => {
+      if (active && backgroundGeneration.current === generation) {
+        onBackgroundReady(false);
+        setBackgroundOptIn(false);
+        setBackgroundBusy(false);
+        setBackgroundNotice("Background audio could not start. Keep UOkay open during this call.");
+      }
+    });
+    return () => { active = false; onBackgroundReady(false); void stopCallBackgroundAudio(callId); };
+  }, [callId, backgroundOptIn, connection, isMediaStopped, onBackgroundReady, setBackgroundNotice, setBackgroundOptIn]);
 
   // Serialize camera changes so locking during an in-flight camera request
   // cannot leave a newly started camera running behind the lock screen.
@@ -496,6 +535,7 @@ function NativeRoomControls({ callId, mode, surfaceVisible, initialMicrophoneMut
   return <View style={[s.container, mode === "VIDEO" && s.videoContainer]}>
     <Text accessibilityRole="text" accessibilityLiveRegion="polite" style={s.voiceLabel}>{mediaStatus}</Text>
     {backgroundNotice ? <Text accessibilityRole="alert" style={s.caption}>{backgroundNotice}</Text> : null}
+    {connection === "connected" && captureReady ? <Pressable testID="call-background-audio-toggle" accessibilityRole="button" accessibilityState={{selected:backgroundOptIn,busy:backgroundBusy,disabled:backgroundBusy}} disabled={backgroundBusy} onPress={()=>{setBackgroundNotice("");setBackgroundOptIn(!backgroundOptIn);}} style={s.backgroundChoice}><Text style={s.backgroundChoiceText}>{backgroundOptIn ? "Turn off background audio" : "Allow audio while UOkay is minimized"}</Text></Pressable> : null}
     {subscriptionError ? <Text accessibilityRole="alert" style={s.error}>Could not subscribe to a remote media track. Check your connection.</Text> : null}
     {captureError ? <Text accessibilityRole="alert" style={s.error}>{captureError}</Text> : null}
     {mode === "VIDEO" && cameraForeground && captureReady && !isCameraEnabled ? <Text style={s.caption}>Your camera is not publishing.</Text> : null}
@@ -507,4 +547,4 @@ function NativeRoomControls({ callId, mode, surfaceVisible, initialMicrophoneMut
   </View>;
 }
 
-const s = StyleSheet.create({ container: { width: "100%", alignItems: "center", gap: 12 }, videoContainer: { flexGrow: 1 }, videoSurface: { width: "100%", flexGrow: 1, minHeight: 260, alignSelf: "stretch", overflow: "hidden", borderRadius: 20, backgroundColor: colors.textPrimary }, remoteVideo: { flex: 1, width: "100%" }, localPreview: { position: "absolute", top: 12, right: 12, width: "26%", maxWidth: 125, height: "28%", maxHeight: 170, minHeight: 92, borderRadius: 14, overflow: "hidden", borderWidth: 2, borderColor: colors.white }, videoWaiting: { flex: 1, minHeight: 260, alignItems: "center", justifyContent: "center", padding: 28 }, videoWaitingText: { color: colors.white, textAlign: "center", fontSize: 14, fontWeight: "700" }, voiceLabel: { color: colors.textSecondary, fontSize: 14, fontWeight: "700", paddingVertical: 8, textAlign: "center" }, caption: { color: colors.textMuted, fontSize: 11, textAlign: "center" }, error: { color: colors.error, textAlign: "center" }, failure: { width: "100%", alignItems: "center", gap: 12 }, retry: { borderRadius: 20, backgroundColor: colors.primary, paddingHorizontal: 18, paddingVertical: 11 }, retryText: { color: colors.surface, fontWeight: "700" }, message: { color: colors.textSecondary, fontSize: 13, lineHeight: 19, textAlign: "center", maxWidth: 360 } });
+const s = StyleSheet.create({ container: { width: "100%", alignItems: "center", gap: 12 }, videoContainer: { flexGrow: 1 }, videoSurface: { width: "100%", flexGrow: 1, minHeight: 260, alignSelf: "stretch", overflow: "hidden", borderRadius: 20, backgroundColor: colors.textPrimary }, remoteVideo: { flex: 1, width: "100%" }, localPreview: { position: "absolute", top: 12, right: 12, width: "26%", maxWidth: 125, height: "28%", maxHeight: 170, minHeight: 92, borderRadius: 14, overflow: "hidden", borderWidth: 2, borderColor: colors.white }, videoWaiting: { flex: 1, minHeight: 260, alignItems: "center", justifyContent: "center", padding: 28 }, videoWaitingText: { color: colors.white, textAlign: "center", fontSize: 14, fontWeight: "700" }, voiceLabel: { color: colors.textSecondary, fontSize: 14, fontWeight: "700", paddingVertical: 8, textAlign: "center" }, caption: { color: colors.textMuted, fontSize: 11, textAlign: "center" }, backgroundChoice:{minHeight:40,justifyContent:"center",paddingHorizontal:12,borderRadius:20,backgroundColor:colors.lavenderSurface},backgroundChoiceText:{color:colors.textPrimary,fontSize:12,fontWeight:"700",textAlign:"center"}, error: { color: colors.error, textAlign: "center" }, failure: { width: "100%", alignItems: "center", gap: 12 }, retry: { borderRadius: 20, backgroundColor: colors.primary, paddingHorizontal: 18, paddingVertical: 11 }, retryText: { color: colors.surface, fontWeight: "700" }, message: { color: colors.textSecondary, fontSize: 13, lineHeight: 19, textAlign: "center", maxWidth: 360 } });

@@ -5,6 +5,7 @@ import { LocalizedPressable as Pressable, LocalizedText as Text } from "./locali
 import type { AuthSession, CallMode } from "@uokay/contracts";
 import { ApiRequestError, getLiveRoomMediaToken } from "./services/api";
 import { createLiveMediaCleanup } from "./live-media-cleanup";
+import { startRoomListenerBackgroundAudio, stopRoomListenerBackgroundAudio, subscribeRoomListenerBackgroundAudioStopped } from "./call-background-audio";
 import { colors } from "./theme";
 
 type LiveKitNative = typeof import("@livekit/react-native");
@@ -13,14 +14,24 @@ type Credentials = { serverUrl: string; participantToken: string; canPublishAudi
 type Sdk = { native: LiveKitNative; client: LiveKitClient };
 
 /** Native LiveKit room media. Creator hosts may publish video; other participants only subscribe. */
-export function LiveMediaRoom({ session, roomId, initialMode = "AUDIO", moderatedAudio = false }: { session: AuthSession; roomId: string; initialMode?: CallMode; moderatedAudio?: boolean }) {
+export function LiveMediaRoom({ session, roomId, initialMode = "AUDIO", moderatedAudio = false, allowBackgroundListening = false }: { session: AuthSession; roomId: string; initialMode?: CallMode; moderatedAudio?: boolean; allowBackgroundListening?: boolean }) {
   const [credentials, setCredentials] = useState<Credentials | null>(null);
   const [sdk, setSdk] = useState<Sdk | null>(null);
   const [error, setError] = useState("");
+  const [backgroundListeningOptIn, setBackgroundListeningOptInState] = useState(false);
+  const [backgroundListeningContext, setBackgroundListeningContext] = useState<string | null>(null);
+  const [backgroundStatus, setBackgroundStatus] = useState("Background listening is off until you enable it.");
   const [attempt, setAttempt] = useState(0);
+  const contextKey = `${session.user.id}:${roomId}`;
+  const backgroundListeningEnabled = backgroundListeningOptIn && backgroundListeningContext === contextKey;
+  const setBackgroundListeningOptIn = useCallback((enabled: boolean) => {
+    setBackgroundListeningContext(enabled ? contextKey : null);
+    setBackgroundListeningOptInState(enabled);
+  }, [contextKey]);
   const isExpoGo = Constants.appOwnership === "expo";
 
   const retry = () => { setError(""); setCredentials(null); setSdk(null); setAttempt(value => value + 1); };
+  useEffect(() => { setBackgroundListeningOptIn(false); setBackgroundStatus("Background listening is off until you enable it."); }, [session.user.id, roomId, setBackgroundListeningOptIn]);
 
   useEffect(() => {
     if (isExpoGo) return;
@@ -43,13 +54,16 @@ export function LiveMediaRoom({ session, roomId, initialMode = "AUDIO", moderate
   if (isExpoGo) return <Text style={styles.muted}>Live creator media needs the UOkay development build; Expo Go does not include the native media module.</Text>;
   if (error) return <View style={styles.message}><Text style={styles.error}>{error}</Text><Pressable accessibilityRole="button" onPress={retry} style={styles.retry}><Text style={styles.retryText}>Reconnect</Text></Pressable></View>;
   if (!sdk || !credentials) return <ActivityIndicator accessibilityLabel="Connecting to creator live" color={colors.primary} />;
-  return <NativeRoom key={`${roomId}:${attempt}`} {...credentials} initialMode={initialMode} moderatedAudio={moderatedAudio} sdk={sdk} onRetry={retry} />;
+  return <NativeRoom key={`${session.user.id}:${roomId}:${attempt}`} {...credentials} session={session} roomId={roomId} initialMode={initialMode} moderatedAudio={moderatedAudio} allowBackgroundListening={allowBackgroundListening && initialMode === "AUDIO"} backgroundListeningOptIn={backgroundListeningEnabled} setBackgroundListeningOptIn={setBackgroundListeningOptIn} backgroundStatus={backgroundStatus} setBackgroundStatus={setBackgroundStatus} sdk={sdk} onRetry={retry} />;
 }
 
-function NativeRoom({ serverUrl, participantToken, canPublishAudio, canPublishVideo, isCreatorHost, initialMode, moderatedAudio, sdk, onRetry }: Credentials & { initialMode: CallMode; moderatedAudio: boolean; sdk: Sdk; onRetry: () => void }) {
+function NativeRoom({ serverUrl, participantToken, canPublishAudio, canPublishVideo, isCreatorHost, session, roomId, initialMode, moderatedAudio, allowBackgroundListening, backgroundListeningOptIn, setBackgroundListeningOptIn, backgroundStatus, setBackgroundStatus, sdk, onRetry }: Credentials & { session:AuthSession; roomId:string; initialMode: CallMode; moderatedAudio: boolean; allowBackgroundListening:boolean; backgroundListeningOptIn:boolean; setBackgroundListeningOptIn:(enabled:boolean)=>void; backgroundStatus:string; setBackgroundStatus:(status:string)=>void; sdk: Sdk; onRetry: () => void }) {
   const room = useMemo(() => new sdk.client.Room(), [sdk]);
   const [audioReady, setAudioReady] = useState(false);
   const [error, setError] = useState("");
+  const backgroundReady = useRef(false);
+  const mounted = useRef(false);
+  const reportBackgroundReady = useCallback((ready:boolean) => { backgroundReady.current = ready; }, []);
   const lifecycle = useMemo(() => {
     let audioStart: Promise<unknown> | null = null;
     return {
@@ -60,36 +74,106 @@ function NativeRoom({ serverUrl, participantToken, canPublishAudio, canPublishVi
 
   useEffect(() => {
     let active = true;
+    mounted.current = true;
     void lifecycle.start().then(() => { if (active) setAudioReady(true); }).catch(reason => { if (active) setError(reason instanceof Error ? reason.message : "Could not start the room audio session."); });
-    return () => { active = false; void lifecycle.cleanup(); };
+    return () => { active = false; mounted.current = false; backgroundReady.current = false; void lifecycle.cleanup(); };
   }, [lifecycle]);
 
   const fail = useCallback((message: string) => { setAudioReady(false); setError(message); void lifecycle.cleanup(); }, [lifecycle]);
   useEffect(() => {
     const subscription = AppState.addEventListener("change", state => {
-      if (state === "background") fail("Live room media pauses in the background. Return to UOkay and reconnect.");
+      if (state === "background" && !backgroundReady.current) fail("Background listening is off or unavailable. Return to UOkay to continue listening.");
     });
     return () => subscription.remove();
   }, [fail]);
 
   if (error) return <View style={styles.message}><Text style={styles.error}>{error}</Text><Pressable accessibilityRole="button" onPress={onRetry} style={styles.retry}><Text style={styles.retryText}>Reconnect</Text></Pressable></View>;
   const LiveKitRoom = sdk.native.LiveKitRoom;
-  return <LiveKitRoom room={room} serverUrl={serverUrl} token={participantToken} connect={audioReady} audio={audioReady && !moderatedAudio && isCreatorHost && canPublishAudio} video={audioReady && !moderatedAudio && isCreatorHost && canPublishVideo && initialMode === "VIDEO"} options={{ adaptiveStream: { pixelDensity: "screen" } }} onError={reason => fail(reason.message)}>
-    <NativeRoomControls room={room} sdk={sdk} canPublishAudio={canPublishAudio} canPublishVideo={canPublishVideo} isCreatorHost={isCreatorHost} initialMode={initialMode} moderatedAudio={moderatedAudio} onUnsafeMic={fail} />
+  return <LiveKitRoom room={room} serverUrl={serverUrl} token={participantToken} connect={audioReady} audio={audioReady && !moderatedAudio && isCreatorHost && canPublishAudio} video={audioReady && !moderatedAudio && isCreatorHost && canPublishVideo && initialMode === "VIDEO"} options={{ adaptiveStream: { pixelDensity: "screen" } }} onDisconnected={() => { if (mounted.current && audioReady) fail("Live room media disconnected. Listening stopped."); }} onError={reason => { if (mounted.current) fail(reason.message); }}>
+    <NativeRoomControls room={room} sdk={sdk} session={session} roomId={roomId} canPublishAudio={canPublishAudio} canPublishVideo={canPublishVideo} isCreatorHost={isCreatorHost} initialMode={initialMode} moderatedAudio={moderatedAudio} allowBackgroundListening={allowBackgroundListening && !isCreatorHost && !canPublishAudio && !canPublishVideo} backgroundListeningOptIn={backgroundListeningOptIn} setBackgroundListeningOptIn={setBackgroundListeningOptIn} backgroundStatus={backgroundStatus} setBackgroundStatus={setBackgroundStatus} onBackgroundReady={reportBackgroundReady} onUnsafeMic={fail} />
   </LiveKitRoom>;
 }
 
-function NativeRoomControls({ room, sdk, canPublishAudio, canPublishVideo, isCreatorHost, initialMode, moderatedAudio, onUnsafeMic }: { room: InstanceType<LiveKitClient["Room"]>; sdk: Sdk; canPublishAudio: boolean; canPublishVideo: boolean; isCreatorHost: boolean; initialMode: CallMode; moderatedAudio: boolean; onUnsafeMic: (message: string) => void }) {
+function NativeRoomControls({ room, sdk, session, roomId, canPublishAudio, canPublishVideo, isCreatorHost, initialMode, moderatedAudio, allowBackgroundListening, backgroundListeningOptIn, setBackgroundListeningOptIn, backgroundStatus, setBackgroundStatus, onBackgroundReady, onUnsafeMic }: { room: InstanceType<LiveKitClient["Room"]>; sdk: Sdk; session:AuthSession; roomId:string; canPublishAudio: boolean; canPublishVideo: boolean; isCreatorHost: boolean; initialMode: CallMode; moderatedAudio: boolean; allowBackgroundListening:boolean; backgroundListeningOptIn:boolean; setBackgroundListeningOptIn:(enabled:boolean)=>void; backgroundStatus:string; setBackgroundStatus:(status:string)=>void; onBackgroundReady:(ready:boolean)=>void; onUnsafeMic: (message: string) => void }) {
+  const connection = sdk.native.useConnectionState();
   const tracks = sdk.native.useTracks([sdk.client.Track.Source.Camera]);
   const [micEnabled, setMicEnabled] = useState(!moderatedAudio && isCreatorHost && canPublishAudio);
   const [moderatorAllowsMic, setModeratorAllowsMic] = useState(false);
   const [radioConnected, setRadioConnected] = useState(false);
   const [micBusy, setMicBusy] = useState(false);
+  const [backgroundBusy, setBackgroundBusy] = useState(false);
   const micLock = useRef(false);
+  const backgroundGeneration = useRef(0);
+  const backgroundReady = useRef(false);
   const mayPublishMic = useRef(false);
   const [cameraEnabled, setCameraEnabled] = useState(isCreatorHost && canPublishVideo && initialMode === "VIDEO");
   const VideoTrack = sdk.native.VideoTrack;
   const cameraTracks = tracks.filter(sdk.native.isTrackReference);
+
+  useEffect(() => {
+    const generation = ++backgroundGeneration.current;
+    let active = true;
+    backgroundReady.current = false;
+    onBackgroundReady(false);
+    if (!allowBackgroundListening || !backgroundListeningOptIn) {
+      if (!allowBackgroundListening) setBackgroundListeningOptIn(false);
+      setBackgroundStatus("Background listening is off until you enable it.");
+      return () => { active = false; void stopRoomListenerBackgroundAudio(roomId); };
+    }
+    if (connection !== "connected" || AppState.currentState !== "active") {
+      setBackgroundListeningOptIn(false);
+      setBackgroundStatus("Background listening is unavailable while reconnecting. Turn it on again when connected.");
+      return () => { active = false; void stopRoomListenerBackgroundAudio(roomId); };
+    }
+    setBackgroundBusy(true);
+    setBackgroundStatus("Starting playback-only background listening.");
+    void startRoomListenerBackgroundAudio(roomId).then(result => {
+      if (!active || backgroundGeneration.current !== generation || room.state !== "connected") {
+        if (result.ready) void stopRoomListenerBackgroundAudio(roomId);
+        return;
+      }
+      if (result.ready) {
+        backgroundReady.current = true;
+        onBackgroundReady(true);
+        setBackgroundStatus("Background listening is on. Your microphone and camera stay off.");
+      } else {
+        setBackgroundListeningOptIn(false);
+        setBackgroundStatus(result.reason === "notifications-disabled" ? "Allow UOkay notifications to listen while the screen is locked." : "Playback-only background listening is unavailable. Keep UOkay open.");
+      }
+      setBackgroundBusy(false);
+    }).catch(() => {
+      if (active && backgroundGeneration.current === generation) {
+        setBackgroundListeningOptIn(false);
+        setBackgroundStatus("Playback-only background listening could not start. Keep UOkay open.");
+        setBackgroundBusy(false);
+      }
+    });
+    return () => {
+      active = false; backgroundReady.current = false; onBackgroundReady(false);
+      void stopRoomListenerBackgroundAudio(roomId);
+    };
+  }, [allowBackgroundListening, backgroundListeningOptIn, connection, onBackgroundReady, room, roomId, setBackgroundListeningOptIn, setBackgroundStatus]);
+
+  useEffect(() => {
+    if (connection !== "connected") return;
+    let active = true;
+    const validateMembership = () => {
+      void getLiveRoomMediaToken(session, roomId).catch(() => {
+        if (active) onUnsafeMic("Room access or sign-in expired. Listening stopped.");
+      });
+    };
+    const interval = setInterval(validateMembership, 30_000);
+    const appState = AppState.addEventListener("change", state => { if (state === "active") validateMembership(); });
+    return () => { active = false; clearInterval(interval); appState.remove(); };
+  }, [connection, onUnsafeMic, roomId, session.accessToken, session.refreshToken, session.user.id]);
+
+  useEffect(() => {
+    if (!allowBackgroundListening || !backgroundListeningOptIn) return;
+    const unsubscribe = subscribeRoomListenerBackgroundAudioStopped(roomId, () => {
+      if (backgroundReady.current) onUnsafeMic("The playback-only background service stopped. Listening ended safely.");
+    });
+    return unsubscribe;
+  }, [allowBackgroundListening, backgroundListeningOptIn, onUnsafeMic, roomId]);
 
   // A server grant updates the participant's ability to speak, never activates the microphone.
   // A server revoke disables the local track on the client as well as the server.
@@ -162,6 +246,13 @@ function NativeRoomControls({ room, sdk, canPublishAudio, canPublishVideo, isCre
       {(moderatedAudio ? moderatorAllowsMic : canPublishAudio) ? <Pressable accessibilityRole="button" accessibilityState={{ busy: micBusy, disabled: micBusy }} disabled={micBusy} onPress={() => void toggleMicrophone()} style={[styles.control, micEnabled && styles.controlActive]}><Text style={styles.controlText}>{micEnabled ? "Mute microphone" : "Enable microphone"}</Text></Pressable> : <Text style={styles.muted}>{moderatedAudio && !radioConnected ? "Connecting to live room…" : "Listening live · your microphone is off."}</Text>}
       {canPublishVideo && initialMode === "VIDEO" ? <Pressable accessibilityRole="button" onPress={() => void toggleCamera()} style={[styles.control, cameraEnabled && styles.controlActive]}><Text style={styles.controlText}>{cameraEnabled ? "Turn camera off" : "Turn camera on"}</Text></Pressable> : null}
     </View>
+    {allowBackgroundListening && connection === "connected" ? <View style={styles.backgroundListening}>
+      <Pressable testID="room-background-listening-toggle" accessibilityRole="button" accessibilityState={{ selected: backgroundListeningOptIn, busy: backgroundBusy, disabled: backgroundBusy }} disabled={backgroundBusy} onPress={() => setBackgroundListeningOptIn(!backgroundListeningOptIn)} style={[styles.control, backgroundListeningOptIn && styles.controlActive]}>
+        <Text style={styles.controlText}>{backgroundBusy ? "Starting background listening…" : backgroundListeningOptIn ? "Stop background listening" : "Listen while UOkay is minimized"}</Text>
+      </Pressable>
+      <Text accessibilityRole="text" accessibilityLiveRegion="polite" style={styles.muted}>{backgroundStatus}</Text>
+      <Text style={styles.muted}>Playback only. Your microphone and camera stay off. Leave the room to stop listening.</Text>
+    </View> : null}
     <Text style={styles.disclosure}>{isCreatorHost ? "Local LiveKit creator broadcast · joined viewers can hear and see published media · no recording" : "Local LiveKit stream · joined members receive only the media the host publishes · no recording"}</Text>
   </View>;
 }
@@ -178,6 +269,7 @@ const styles = StyleSheet.create({
   controlActive: { backgroundColor: colors.primaryButton },
   controlText: { color: colors.textPrimary, fontSize: 12, fontWeight: "800" },
   muted: { color: colors.textSecondary, fontSize: 12, lineHeight: 17, textAlign: "center" },
+  backgroundListening: { width: "100%", alignItems: "center", gap: 6, paddingTop: 4 },
   disclosure: { color: colors.textMuted, fontSize: 10, textAlign: "center" },
   message: { width: "100%", alignItems: "center", gap: 10 },
   error: { color: colors.error, fontSize: 12, textAlign: "center" },

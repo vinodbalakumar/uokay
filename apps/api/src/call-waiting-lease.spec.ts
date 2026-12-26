@@ -58,7 +58,7 @@ describe("incoming random waiting lease",()=>{
     f.rows.get(owner)!.waitingCallExpiresAt=new Date(Date.now()-1);
     await expect(f.service.renewWaitingRoom(owner,second.id)).rejects.toMatchObject({response:{code:"WAITING_EXPIRED"}});
     await expect(f.service.leaveWaitingRoom(owner,second.id)).resolves.toEqual({left:true});
-    expect(f.rows.get(owner)).toEqual({waitingCallLeaseId:null,waitingCallMode:null,waitingCallExpiresAt:null});
+    expect(f.rows.get(owner)).toEqual({waitingCallLeaseId:null,waitingCallMode:null,waitingCallExpiresAt:null,waitingCallDirectAudioJoin:false});
   });
   it("fails background admission closed without modifying any ordinary waiting lease", async()=>{
     const f=fixture();

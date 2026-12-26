@@ -112,7 +112,7 @@ export function RadioRoomDetail({ session, room, actionBusy, refreshing, registe
         : !me && !mediaAvailable ? <Text accessibilityLiveRegion="polite" style={styles.notice}>Live audio and video are unavailable for this room.</Text>
         : !me ? <RadioAction label="Join as listener" icon="headset-outline" busy={actionBusy} onPress={onJoin}/>
         : <RadioAction label={isHost?"End room":"Leave room"} icon="exit-outline" variant="outline" busy={actionBusy} onPress={()=>setExitOpen(true)}/>}
-      {roomLive && mediaAvailable && me ? <LiveMediaRoom session={session} roomId={room.id} initialMode="AUDIO" moderatedAudio /> : null}
+      {roomLive && mediaAvailable && me ? <LiveMediaRoom session={session} roomId={room.id} initialMode="AUDIO" moderatedAudio allowBackgroundListening={me.role === "LISTENER" && !isHost} /> : null}
       {roomLive && mediaAvailable && !me ? <Text style={styles.notice}>Join as a listener to connect to this live room.</Text> : null}
       {roomLive && !mediaAvailable && me ? <Text accessibilityLiveRegion="polite" style={styles.notice}>Live audio and video are unavailable for this room.</Text> : null}
     </View>

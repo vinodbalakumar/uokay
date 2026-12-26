@@ -34,7 +34,7 @@ class CallBackgroundAudioModule(private val context: ReactApplicationContext) : 
     companion object { const val NAME = "UOkayCallBackgroundAudio" }
     private val handler = Handler(Looper.getMainLooper())
     private var pending: Promise? = null
-    private var ownedCall: String? = null
+    private var ownedSession: String? = null
     private var timeout: Runnable? = null
 
     override fun getName() = NAME
@@ -55,69 +55,76 @@ class CallBackgroundAudioModule(private val context: ReactApplicationContext) : 
     }
 
     @ReactMethod
-    fun start(callId: String, promise: Promise) = handler.post {
-        if (callId.isBlank()) { result(promise, false, "invalid-call"); return@post }
+    fun start(callId: String, promise: Promise) = startSession(callId, false, promise)
+
+    @ReactMethod
+    fun startRoomListener(roomId: String, promise: Promise) = startSession("room:$roomId", true, promise)
+
+    private fun startSession(sessionId: String, playbackOnly: Boolean, promise: Promise) = handler.post {
+        if (sessionId.isBlank() || (playbackOnly && sessionId == "room:")) { result(promise, false, "invalid-audio-session"); return@post }
         val svc = CallBackgroundAudioService
-        if (svc.activeCall == callId && ownedCall == callId) {
+        if (svc.activeSession == sessionId && ownedSession == sessionId) {
             result(promise, true)
             return@post
         }
-        if (ownedCall != null || svc.desiredCall != null || svc.activeCall != null) {
+        if (ownedSession != null || svc.desiredSession != null || svc.activeSession != null) {
             result(promise, false, "another-call-active"); return@post
         }
         if (context.lifecycleState != LifecycleState.RESUMED || context.currentActivity == null) {
             result(promise, false, "app-not-foreground"); return@post
         }
-        if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+        if (!playbackOnly && context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             result(promise, false, "microphone-permission-required"); return@post
         }
         if (context.getSystemService(NotificationManager::class.java)?.areNotificationsEnabled() != true) {
             result(promise, false, "notifications-disabled"); return@post
         }
-        ownedCall = callId
+        ownedSession = sessionId
         pending = promise
-        svc.desiredCall = callId
+        svc.desiredSession = sessionId
+        svc.desiredPlaybackOnly = playbackOnly
         svc.onStartResult = { id, ready, reason ->
-            if (id == ownedCall) {
+            if (id == ownedSession) {
                 finish(ready, reason)
                 if (!ready) stopOwned(id)
             }
         }
-        svc.onUnexpectedStop = { id ->
-            if (id == ownedCall) {
-                ownedCall = null
+        svc.onUnexpectedStop = { id, wasPlaybackOnly ->
+            if (id == ownedSession) {
+                ownedSession = null
                 svc.onUnexpectedStop = null
                 try {
                     context.getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)
-                        .emit("UOkayCallBackgroundAudioStopped", id)
+                        .emit(if (wasPlaybackOnly) "UOkayRoomBackgroundListenerStopped" else "UOkayCallBackgroundAudioStopped", if (wasPlaybackOnly) id.removePrefix("room:") else id)
                 } catch (_: RuntimeException) {
                     // The React runtime may already have been destroyed.
                 }
             }
         }
         timeout = Runnable {
-            if (callId == ownedCall && pending != null) {
+            if (sessionId == ownedSession && pending != null) {
                 finish(false, "foreground-service-timeout")
-                stopOwned(callId)
+                stopOwned(sessionId)
             }
         }.also { handler.postDelayed(it, 4500L) }
         try {
             val intent = Intent(context, CallBackgroundAudioService::class.java)
-                .putExtra(CallBackgroundAudioService.CALL_ID, callId)
+                .putExtra(CallBackgroundAudioService.SESSION_ID, sessionId)
+                .putExtra(CallBackgroundAudioService.PLAYBACK_ONLY, playbackOnly)
             if (Build.VERSION.SDK_INT >= 26) context.startForegroundService(intent)
             else context.startService(intent)
         } catch (_: Exception) {
             finish(false, "foreground-service-unavailable")
-            stopOwned(callId)
+            stopOwned(sessionId)
         }
     }.let { Unit }
 
-    private fun stopOwned(callId: String) {
-        if (ownedCall != callId) return
-        ownedCall = null
+    private fun stopOwned(sessionId: String) {
+        if (ownedSession != sessionId) return
+        ownedSession = null
         val svc = CallBackgroundAudioService
-        if (svc.desiredCall == callId) svc.desiredCall = null
-        if (svc.activeCall == callId) svc.activeCall = null
+        if (svc.desiredSession == sessionId) svc.desiredSession = null
+        if (svc.activeSession == sessionId) svc.activeSession = null
         svc.onUnexpectedStop = null
         finish(false, "call-stopped")
         context.stopService(Intent(context, CallBackgroundAudioService::class.java))
@@ -129,11 +136,17 @@ class CallBackgroundAudioModule(private val context: ReactApplicationContext) : 
         promise.resolve(null)
     }.let { Unit }
 
+    @ReactMethod
+    fun stopRoomListener(roomId: String, promise: Promise) = handler.post {
+        stopOwned("room:$roomId")
+        promise.resolve(null)
+    }.let { Unit }
+
     @ReactMethod fun addListener(eventName: String) {}
     @ReactMethod fun removeListeners(count: Int) {}
 
     override fun invalidate() {
-        handler.post { ownedCall?.let(::stopOwned) }
+        handler.post { ownedSession?.let(::stopOwned) }
         super.invalidate()
     }
 }

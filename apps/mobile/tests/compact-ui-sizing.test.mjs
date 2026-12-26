@@ -97,7 +97,7 @@ test("top plus opens real temporary waiting room, not coins or persistent prefer
  assert.match(connect,/showAddIcon=\{false\}/);
  assert.match(sheet,/Join Audio Waiting Room/);
  assert.match(sheet,/Join Video Waiting Room/);
- assert.match(sheet,/joinCallWaitingRoom\(target,mode\)/);
+ assert.match(sheet,/joinCallWaitingRoom\(target,mode,directAudioJoin\)/);
  assert.match(sheet,/renewCallWaitingRoom\(current.session,current.lease.id\)/);
  assert.match(sheet,/leaveCallWaitingRoom\(current.session,current.lease.id\)/);
  assert.match(sheet,/testID="connect-waiting-active"/);

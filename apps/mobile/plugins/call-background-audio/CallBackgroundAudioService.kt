@@ -11,36 +11,45 @@ import android.os.Build
 import android.os.IBinder
 
 /**
- * Holds the OS audio-call foreground exemption only. Never opens a recorder,
- * camera or media session itself; LiveKit owns microphone and playback.
+ * Holds an explicitly requested OS audio foreground exemption only. Never opens
+ * a recorder or camera; LiveKit owns all published and subscribed media.
  */
 class CallBackgroundAudioService : Service() {
     companion object {
-        const val CALL_ID = "uokay_call_id"
+        const val SESSION_ID = "uokay_audio_session_id"
+        const val PLAYBACK_ONLY = "uokay_playback_only"
+        const val ACTION_STOP = "com.uokay.app.STOP_BACKGROUND_AUDIO"
         const val CHANNEL_ID = "uokay_active_audio_call"
         const val NOTIFICATION_ID = 8140
         // All accesses from module and service are serialized on main looper.
-        var desiredCall: String? = null
-        var activeCall: String? = null
+        var desiredSession: String? = null
+        var activeSession: String? = null
+        var desiredPlaybackOnly: Boolean = false
         var onStartResult: ((String, Boolean, String?) -> Unit)? = null
-        var onUnexpectedStop: ((String) -> Unit)? = null
+        var onUnexpectedStop: ((String, Boolean) -> Unit)? = null
     }
 
-    private var ownCall: String? = null
+    private var ownSession: String? = null
+    private var ownPlaybackOnly: Boolean = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val call = intent?.getStringExtra(CALL_ID)
-        if (call == null || call != desiredCall) {
-            if (activeCall == null) stopSelf()
+        val session = intent?.getStringExtra(SESSION_ID)
+        if (intent?.action == ACTION_STOP) {
+            if (session != null && session == activeSession) stopSelf()
+            return START_NOT_STICKY
+        }
+        val playbackOnly = intent?.getBooleanExtra(PLAYBACK_ONLY, false) == true
+        if (session == null || session != desiredSession || playbackOnly != desiredPlaybackOnly) {
+            if (activeSession == null) stopSelf()
             return START_NOT_STICKY
         }
         try {
             val manager = requireNotNull(getSystemService(NotificationManager::class.java))
             if (Build.VERSION.SDK_INT >= 26) {
                 manager.createNotificationChannel(NotificationChannel(
-                    CHANNEL_ID, "Active audio calls", NotificationManager.IMPORTANCE_LOW
+                    CHANNEL_ID, "Calls and live audio", NotificationManager.IMPORTANCE_LOW
                 ))
                 check((manager.getNotificationChannel(CHANNEL_ID)?.importance ?: NotificationManager.IMPORTANCE_NONE) != NotificationManager.IMPORTANCE_NONE)
             }
@@ -53,27 +62,36 @@ class CallBackgroundAudioService : Service() {
                 else @Suppress("DEPRECATION") Notification.Builder(this)
             builder.setSmallIcon(android.R.drawable.sym_action_call)
                 .setContentTitle("UOkay")
-                .setContentText("Call in progress")
-                .setCategory(Notification.CATEGORY_CALL)
+                .setContentText(if (playbackOnly) "Listening to a live room" else "Call in progress")
+                .setCategory(if (playbackOnly) Notification.CATEGORY_TRANSPORT else Notification.CATEGORY_CALL)
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
                 .setVisibility(Notification.VISIBILITY_PRIVATE)
+            if (playbackOnly) {
+                val stopIntent = Intent(this, CallBackgroundAudioService::class.java)
+                    .setAction(ACTION_STOP).putExtra(SESSION_ID, session)
+                val stopPending = PendingIntent.getService(this, NOTIFICATION_ID + 1, stopIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+                builder.addAction(Notification.Action.Builder(android.graphics.drawable.Icon.createWithResource(this, android.R.drawable.ic_media_pause), "Stop listening", stopPending).build())
+            }
             if (pending != null) builder.setContentIntent(pending)
             if (Build.VERSION.SDK_INT >= 31) builder.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
             val notification = builder.build()
             if (Build.VERSION.SDK_INT >= 30) {
-                startForeground(NOTIFICATION_ID, notification,
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE or ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
+                val serviceType = if (playbackOnly) ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+                    else ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE or ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+                startForeground(NOTIFICATION_ID, notification, serviceType)
             } else if (Build.VERSION.SDK_INT >= 29) {
                 startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
             } else startForeground(NOTIFICATION_ID, notification)
-            ownCall = call
-            activeCall = call
-            onStartResult?.invoke(call, true, null)
+            ownSession = session
+            ownPlaybackOnly = playbackOnly
+            activeSession = session
+            onStartResult?.invoke(session, true, null)
         } catch (_: Exception) {
-            if (desiredCall == call) desiredCall = null
-            if (activeCall == call) activeCall = null
-            onStartResult?.invoke(call, false, "foreground-service-unavailable")
+            if (desiredSession == session) desiredSession = null
+            if (activeSession == session) activeSession = null
+            onStartResult?.invoke(session, false, "foreground-service-unavailable")
             stopSelf()
         }
         return START_NOT_STICKY
@@ -85,12 +103,12 @@ class CallBackgroundAudioService : Service() {
     }
 
     override fun onDestroy() {
-        val call = ownCall
-        if (call != null && activeCall == call) {
-            activeCall = null
-            if (desiredCall == call) {
-                desiredCall = null
-                onUnexpectedStop?.invoke(call)
+        val session = ownSession
+        if (session != null && activeSession == session) {
+            activeSession = null
+            if (desiredSession == session) {
+                desiredSession = null
+                onUnexpectedStop?.invoke(session, ownPlaybackOnly)
             }
         }
         stopForeground(STOP_FOREGROUND_REMOVE)
