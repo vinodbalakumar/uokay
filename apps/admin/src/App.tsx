@@ -1,4 +1,4 @@
-import { FormEvent, Fragment, useEffect, useMemo, useState } from "react";
+import { FormEvent, Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { AdminApiError, getAdminHealth, getAdminResource, getAdminUserDetails, getSpinClaims, getSpinRewardConfig, reviewCreatorApplication, reviewSafetyReport, signIn, updateAdminUserAccess, updatePublicRequestStatus, updateSpinRewardConfig, type AdminHealth, type AdminMemberFilters, type AdminSafetyReportStatus, type AdminSession, type ApiPayload, type PublicSupportStatus, type SpinClaim, type SpinClaimsPage, type SpinRewardConfig, type SpinRewardOption } from "./api";
 import { canViewAdminSection, type AdminSectionId } from "./access";
 import { getOverviewMetricCards } from "./overview-metrics";
@@ -26,7 +26,7 @@ const sections: Section[] = [
   { id: "release-notes", label: "Release notes", icon: "release-notes", endpoint: "/admin/release-notes", description: "Manage versioned platform notes with explicit publication.", group: "Content" },
   { id: "audit", label: "Audit log", icon: "audit", endpoint: "/admin/audit-logs", description: "Review recorded administrator decisions.", group: "System" },
   { id: "qa-codes", label: "QA sign-in codes", icon: "qa-codes", description: "Issue temporary codes for approved development QA accounts.", group: "System" },
-  { id: "settings", label: "Settings", icon: "settings", description: "Manage your administrator account security.", group: "System" },
+  { id: "settings", label: "Settings", icon: "settings", description: "Manage account security, team access and media settings.", group: "System" },
 ];
 
 const navigationGroups = ["Workspace", "Operations", "Trust & safety", "Monetization", "Content", "System"];
@@ -557,6 +557,16 @@ function MembersQueue({ rows, token, canReview, onRefresh }: { rows: Record<stri
   const [busyId, setBusyId] = useState("");
   const [error, setError] = useState("");
   const [saved, setSaved] = useState("");
+  const [pendingAccess, setPendingAccess] = useState<{id:string; expectedStatus:"ACTIVE"|"SUSPENDED"; status:"ACTIVE"|"SUSPENDED"; name:string; phone:string} | null>(null);
+  const confirmLock = useRef(false);
+  const confirmRef = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (pendingAccess) confirmRef.current?.focus(); }, [pendingAccess]);
+  function askAccess(row: Record<string, unknown>) {
+    if (!canReview || typeof row.id !== "string" || (row.status !== "ACTIVE" && row.status !== "SUSPENDED")) return;
+    setError(""); setSaved("");
+    setPendingAccess({id:row.id,expectedStatus:row.status,status:row.status==="ACTIVE"?"SUSPENDED":"ACTIVE",
+      name:displayValue(row.nickname,"nickname"),phone:displayValue(row.phoneMasked,"phoneMasked")});
+  }
   const [detailId, setDetailId] = useState("");
   const [detail, setDetail] = useState<Record<string, unknown> | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
@@ -568,26 +578,36 @@ function MembersQueue({ rows, token, canReview, onRefresh }: { rows: Record<stri
     catch (cause) { setDetailError(cause instanceof AdminApiError ? cause.message : "Could not load member details."); }
     finally { setDetailLoading(false); }
   }
-  async function updateAccess(row: Record<string, unknown>, status: "ACTIVE" | "SUSPENDED") {
-    if (typeof row.id !== "string") return;
-    setBusyId(row.id); setError(""); setSaved("");
+  async function confirmAccess() {
+    const action = pendingAccess;
+    if (!action || !canReview || confirmLock.current) return;
+    confirmLock.current = true;
+    setBusyId(action.id); setError(""); setSaved("");
     try {
-      const result = await updateAdminUserAccess(row.id, status, token);
-      setSaved(result.status === "SUSPENDED" ? `Member suspended. ${result.revokedSessions} active session${result.revokedSessions === 1 ? "" : "s"} revoked.` : "Member reactivated.");
-      onRefresh();
-    }
-    catch (cause) { setError(cause instanceof AdminApiError ? cause.message : "Could not update member access."); }
-    finally { setBusyId(""); }
+      const result = await updateAdminUserAccess(action.id, action.status, token, action.expectedStatus);
+      setSaved(result.status === "SUSPENDED" ? `Member suspended. ${result.revokedSessions} active session${result.revokedSessions === 1 ? "" : "s"} revoked.` : "Member reactivated. They can sign in again.");
+      setPendingAccess(null); onRefresh();
+    } catch (cause) {
+      setError(cause instanceof AdminApiError ? cause.message : "Could not update member access.");
+      setPendingAccess(null); onRefresh();
+    } finally { confirmLock.current = false; setBusyId(""); }
   }
   return <>
     {error ? <div className="notice notice-error" role="alert"><span className="notice-icon">!</span><div><strong>Access change not saved</strong><p>{error}</p></div></div> : null}
     {saved ? <div className="notice" role="status"><span className="notice-icon">✓</span><div><strong>Access updated</strong><p>{saved}</p></div></div> : null}
+    {pendingAccess ? <div ref={confirmRef} tabIndex={-1} className="access-confirmation" role="region" aria-label="Review member access change">
+      <div><span className="panel-kicker">REVIEW ACCESS CHANGE</span><h3>{pendingAccess.status === "SUSPENDED" ? "Suspend account?" : "Restore account access?"}</h3>
+      <p><strong>{pendingAccess.name}</strong> · {pendingAccess.phone}</p>
+      <p>{pendingAccess.status === "SUSPENDED" ? "Suspension blocks sign-in and revokes active sessions. Account data is retained." : "Restoring access allows sign-in again. Previous sessions stay revoked."}</p></div>
+      <div className="row-actions"><button type="button" className="button button-quiet" disabled={Boolean(busyId)} onClick={()=>setPendingAccess(null)}>Cancel</button>
+      <button type="button" className={pendingAccess.status==="SUSPENDED"?"button button-danger":"button button-primary"} disabled={Boolean(busyId)} onClick={()=>void confirmAccess()}>{busyId?"Saving…":pendingAccess.status==="SUSPENDED"?"Confirm suspension":"Confirm restoration"}</button></div>
+    </div> : null}
     <div className="table-scroll"><table><thead><tr><th>Member</th><th>Phone</th><th>Account</th><th>Access</th><th>Presence</th><th>Created</th><th>Action</th></tr></thead><tbody>{rows.map((row, index) => {
       const status = row.status;
       const canChange = canReview && typeof row.id === "string" && (status === "ACTIVE" || status === "SUSPENDED");
       const createdAt = typeof row.createdAt === "string" ? new Date(row.createdAt).toLocaleDateString() : "—";
-      return <Fragment key={String(row.id ?? index)}><tr><td>{displayValue(row.nickname, "nickname")}</td><td>{displayValue(row.phoneMasked, "phoneMasked")}</td><td>{row.isDevelopmentSeed === true ? "Local test" : "Member"}</td><td>{displayValue(status, "status")}</td><td>{displayValue(row.presencePreference, "presencePreference")}{typeof row.presencePreferenceExpiresAt === "string" ? <small> · until {new Date(row.presencePreferenceExpiresAt).toLocaleString()}</small> : null}</td><td>{createdAt}</td><td><div className="row-actions">{canReview && typeof row.id === "string" ? <button className="button button-quiet" onClick={() => void toggleDetails(row.id as string)} aria-expanded={detailId === row.id}>{detailId === row.id ? "Hide details" : "Details"}</button> : null}{canChange ? <>
-        <button className={status === "ACTIVE" ? "button button-quiet" : "button button-primary"} disabled={Boolean(busyId)} onClick={() => void updateAccess(row, status === "ACTIVE" ? "SUSPENDED" : "ACTIVE")}>{busyId === row.id ? "Saving…" : status === "ACTIVE" ? "Suspend" : "Reactivate"}</button>
+      return <Fragment key={String(row.id ?? index)}><tr><td className="member-name"><strong>{displayValue(row.nickname, "nickname")}</strong></td><td>{displayValue(row.phoneMasked, "phoneMasked")}</td><td>{row.isDevelopmentSeed === true ? "Local test" : "Member"}</td><td><span className={`account-status ${status==="ACTIVE"?"account-active":status==="SUSPENDED"?"account-suspended":"account-neutral"}`}>{status==="ACTIVE"?"Active":status==="SUSPENDED"?"Suspended":status==="DELETION_PENDING"?"Deletion pending":displayValue(status,"status")}</span></td><td>{displayValue(row.presencePreference, "presencePreference")}{typeof row.presencePreferenceExpiresAt === "string" ? <small> · until {new Date(row.presencePreferenceExpiresAt).toLocaleString()}</small> : null}</td><td>{createdAt}</td><td><div className="row-actions">{canReview && typeof row.id === "string" ? <button className="button button-quiet" onClick={() => void toggleDetails(row.id as string)} aria-expanded={detailId === row.id}>{detailId === row.id ? "Hide details" : "Details"}</button> : null}{canChange ? <>
+        <button className="button button-quiet" disabled={Boolean(busyId) || Boolean(pendingAccess)} onClick={() => askAccess(row)}>{busyId === row.id ? "Saving…" : status === "ACTIVE" ? "Suspend account" : "Restore access"}</button>
       </> : status === "DELETION_PENDING" ? <span>Deletion pending</span> : null}</div></td></tr>{detailId === row.id ? <tr className="member-detail-row"><td colSpan={7}>{detailLoading ? <p>Loading member details…</p> : detailError ? <div className="inline-error" role="alert">{detailError}</div> : detail?.id === row.id ? <MemberDetail detail={detail} /> : null}</td></tr> : null}</Fragment>;
     })}</tbody></table></div>
   </>;

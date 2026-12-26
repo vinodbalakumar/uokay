@@ -251,6 +251,9 @@ export class AdminController {
         if (user.status === "DELETION_PENDING") {
           throw new ConflictException({ code: "USER_ACCESS_UNAVAILABLE", message: "A member pending deletion cannot be suspended or reactivated." });
         }
+        if (body.expectedStatus !== undefined && user.status !== body.expectedStatus) {
+          throw new ConflictException({ code: "USER_ACCESS_CHANGED", message: "Member access changed since you reviewed it. Refresh and confirm again." });
+        }
         if (user.status === body.status) {
           return { id: user.id, status: user.status, updatedAt: user.updatedAt.toISOString(), revokedSessions: 0 };
         }
@@ -268,7 +271,7 @@ export class AdminController {
           action: body.status === "SUSPENDED" ? "USER_SUSPENDED" : "USER_REACTIVATED",
           targetType: "User",
           targetId: id,
-          metadata: { previousStatus: user.status, status: updated.status },
+          metadata: { previousStatus: user.status, status: updated.status, revokedSessions },
         } });
         return { id: updated.id, status: updated.status, updatedAt: updated.updatedAt.toISOString(), revokedSessions };
       }, { isolationLevel: "Serializable" }));

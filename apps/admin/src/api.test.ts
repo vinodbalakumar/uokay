@@ -280,3 +280,14 @@ describe("admin API client", () => {
     });
   });
 });
+
+describe("reviewed member access",()=>{
+  it("adds expectedStatus only for newer confirmation-aware clients",async()=>{
+    const fetchMock=vi.fn().mockResolvedValue(jsonResponse({data:{id:"user-1",status:"SUSPENDED",updatedAt:"2026-12-12T12:00:00.000Z",revokedSessions:2}}));
+    vi.stubGlobal("fetch",fetchMock);
+    await updateAdminUserAccess("user-1","SUSPENDED","signed-token","ACTIVE");
+    const init=fetchMock.mock.calls[0]?.[1];
+    expect(JSON.parse(String(init.body))).toEqual({status:"SUSPENDED",expectedStatus:"ACTIVE"});
+    vi.unstubAllGlobals();
+  });
+});

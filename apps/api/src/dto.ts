@@ -301,6 +301,10 @@ export class ReviewSafetyReportDto {
 export class AdminUserAccessDto {
   @IsIn(["ACTIVE", "SUSPENDED"])
   status!: "ACTIVE" | "SUSPENDED";
+
+  // Additive for newer Admin clients: older clients retain the original contract.
+  @IsOptional() @IsIn(["ACTIVE", "SUSPENDED"])
+  expectedStatus?: "ACTIVE" | "SUSPENDED";
 }
 
 export class CreateFriendRequestDto {

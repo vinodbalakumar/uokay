@@ -402,3 +402,55 @@ tbody tr:hover { background: rgba(71,118,255,.045); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }
+
+/* Enterprise readability pass: keep the original surface system and every
+   current operational view, but improve hierarchy and dense desktop tables. */
+:root {
+  --text-muted: #5c6272;
+  --text-faint: #707889;
+  --surface: rgba(255,255,255,.91);
+  --border: rgba(16,24,40,.12);
+  --shadow-card: 0 12px 32px rgba(16,24,40,.065);
+}
+:root[data-theme="dark"] {
+  --text-muted: #b9c0cf;
+  --text-faint: #a4adbf;
+  --surface: rgba(31,31,45,.94);
+  --border: rgba(230,233,244,.14);
+}
+.nav-item { font-size: 13px; font-weight: 550; letter-spacing: -.01em; min-height: 42px; }
+.nav-item.active { font-weight: 700; }
+.page-heading h1 { font-size: clamp(27px, 2.2vw, 34px); font-weight: 750; letter-spacing: -.035em; line-height: 1.2; }
+.page-heading p, .panel-heading p { font-size: 13px; line-height: 1.55; }
+.panel-heading h2 { font-weight: 720; font-size: 18px; letter-spacing: -.025em; }
+.panel-kicker { font-size: 10px; font-weight: 750; letter-spacing: .09em; }
+.panel.data-panel, .dashboard-panel { border-radius: 14px; box-shadow: var(--shadow-card); }
+.panel.data-panel { background: var(--surface); backdrop-filter: blur(12px); }
+.table-scroll table { font-size: 13px; font-variant-numeric: tabular-nums; }
+.table-scroll th { font-size: 11px; font-weight: 750; text-transform: none; letter-spacing: .01em; color: var(--text-muted); }
+.table-scroll td { vertical-align: middle; color: var(--text); padding-block: 13px; }
+.row-actions { align-items: center; gap: 8px; flex-wrap: wrap; }
+.row-actions .button { min-height: 36px; font-size: 12px; font-weight: 650; white-space: nowrap; }
+.member-name strong { color: var(--text-strong); font-weight: 700; }
+.account-status { display: inline-flex; align-items: center; gap: 6px; padding: 5px 9px; border-radius: 6px; border: 1px solid var(--border); font-weight: 650; font-size: 12px; white-space: nowrap; color: var(--text-strong); background: var(--surface-muted); }
+.account-status::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--text-muted); }
+.account-active::before { background: var(--success); }
+.account-suspended::before { background: var(--danger); }
+.access-confirmation { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; padding: 18px; border: 1px solid var(--border-strong); background: var(--surface-solid); border-radius: 12px; box-shadow: var(--shadow-sm); margin-block: 12px; }
+.access-confirmation > div:first-child { flex: 1 1 280px; }
+.access-confirmation h3 { font-size: 17px; font-weight: 720; color: var(--text-strong); margin: 5px 0; }
+.access-confirmation p { font-size: 13px; color: var(--text-muted); line-height: 1.5; margin: 6px 0; }
+.access-confirmation p strong { color: var(--text-strong); }
+.access-confirmation:focus-visible { outline: 2px solid var(--blue); outline-offset: 3px; }
+.button.button-danger { color: #fff; background: #b42318; border-color: #b42318; font-weight: 700; }
+.button.button-danger:hover { background: #912018; }
+.admin-settings-panel label { font-size: 13px; font-weight: 650; color: var(--text-strong); }
+.admin-password-form input, .admin-password-form select { font-size: 14px; }
+.admin-password-hint { font-size: 12px; line-height: 1.5; }
+@media (max-width: 640px) {
+  .page-heading h1 { font-size: 27px; }
+  .page-heading p, .panel-heading p { font-size: 12px; }
+  .access-confirmation { align-items: stretch; padding: 14px; }
+  .access-confirmation .row-actions { justify-content: flex-end; }
+  .row-actions .button { min-height: 40px; }
+}

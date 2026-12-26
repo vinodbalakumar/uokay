@@ -301,8 +301,8 @@ export async function updatePublicRequestStatus(kind: "contact-inquiries" | "acc
   await request(`/admin/${kind}/${encodeURIComponent(id)}/status`, token, { method: "PATCH", body: JSON.stringify({ status }) });
 }
 
-export async function updateAdminUserAccess(id: string, status: AdminUserAccessStatus, token: string): Promise<{ id: string; status: AdminUserAccessStatus; updatedAt: string; revokedSessions: number }> {
-  const payload = await request<unknown>(`/admin/users/${encodeURIComponent(id)}/access`, token, { method: "POST", body: JSON.stringify({ status }) });
+export async function updateAdminUserAccess(id: string, status: AdminUserAccessStatus, token: string, expectedStatus?: AdminUserAccessStatus): Promise<{ id: string; status: AdminUserAccessStatus; updatedAt: string; revokedSessions: number }> {
+  const payload = await request<unknown>(`/admin/users/${encodeURIComponent(id)}/access`, token, { method: "POST", body: JSON.stringify({ status, ...(expectedStatus === undefined ? {} : { expectedStatus }) }) });
   const body = payload && typeof payload === "object" && "data" in payload ? (payload as { data: unknown }).data : payload;
   if (!body || typeof body !== "object" || !("id" in body) || typeof (body as { id?: unknown }).id !== "string" || !("updatedAt" in body) || typeof (body as { updatedAt?: unknown }).updatedAt !== "string" || !("revokedSessions" in body) || typeof (body as { revokedSessions?: unknown }).revokedSessions !== "number") {
     throw new AdminApiError("The API returned an invalid member access result.", 502);

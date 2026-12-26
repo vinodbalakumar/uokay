@@ -1,4 +1,4 @@
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useRef, useState } from "react";
 import { AdminApiError, canCreateAdminAccounts, createAdminAccount, type CreateAdminAccountInput, changeAdminPassword, getAdminCallRouting, setAdminCallRouting, type AdminCallRoutingStatus, getAdminCallRecording, turnOffAdminCallRecording, type AdminCallRecordingStatus } from "./api";
 
 type PasswordField = "current" | "next" | "confirm";
@@ -125,23 +125,32 @@ function AdminAccountCreation({token}:{token:string}) {
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
   const [notice,setNotice]=useState("");
+  const [reviewing,setReviewing]=useState(false);
+  const submitLock=useRef(false);
+  const roleCopy = {SUPPORT:"Member and public support read access.", MODERATOR:"Member access and safety review, no finance or team administration.", ADMIN:"Full platform administration; assign only to a trusted operator."};
   useEffect(()=>{let active=true;setAllowed(false);void canCreateAdminAccounts(token).then(value=>{if(active)setAllowed(value);}).catch(()=>{});return()=>{active=false;};},[token]);
   if(!allowed)return null;
   async function submit(event:FormEvent<HTMLFormElement>) {
-    event.preventDefault(); if(busy)return;
-    setBusy(true);setError("");setNotice("");
-    try{await createAdminAccount(token,input);setNotice("Administrator created.");setInput(empty());}
-    catch(reason){setError(reason instanceof AdminApiError?reason.message:"Could not create administrator.");setInput(old=>({...old,currentPassword:"",newPassword:"",confirmPassword:""}));}
-    finally{setBusy(false);}
+    event.preventDefault(); if(busy || submitLock.current || !allowed)return;
+    setError("");setNotice("");
+    if (!reviewing) {
+      if (input.newPassword !== input.confirmPassword) { setError("The new passwords do not match."); return; }
+      setReviewing(true); return;
+    }
+    submitLock.current=true;setBusy(true);
+    try{await createAdminAccount(token,input);setNotice("Administrator created.");setInput(empty());setReviewing(false);}
+    catch(reason){setReviewing(false);setError(reason instanceof AdminApiError?reason.message:"Could not create administrator.");setInput(old=>({...old,currentPassword:"",newPassword:"",confirmPassword:""}));}
+    finally{submitLock.current=false;setBusy(false);}
   }
   const fields=[["displayName","Display name","text"],["email","Email","email"],["currentPassword","Your current password","password"],["newPassword","New account password","password"],["confirmPassword","Confirm new account password","password"]] as const;
   return <section className="panel data-panel admin-settings-panel">
     <div className="panel-heading"><div><span className="panel-kicker">TEAM ACCESS</span><h2>Create administrator</h2><p>Choose the minimum necessary role. Confirm with your current password.</p></div></div>
     {error?<p role="alert">{error}</p>:null}{notice?<p role="status">{notice}</p>:null}
     <form className="admin-password-form" onSubmit={event=>void submit(event)}>
-      {fields.map(([key,label,type])=><div key={key} className="admin-password-field"><label htmlFor={"admin-create-"+key}>{label}</label><input id={"admin-create-"+key} type={type} required autoComplete={key==="currentPassword"?"current-password":type==="password"?"new-password":key==="email"?"email":"name"} minLength={key==="newPassword"||key==="confirmPassword"?16:undefined} maxLength={key==="displayName"?100:key==="email"?254:256} value={input[key]} onChange={e=>setInput(old=>({...old,[key]:e.target.value}))}/></div>)}
-      <label htmlFor="admin-create-role">Role</label><select id="admin-create-role" value={input.role} onChange={e=>setInput(old=>({...old,role:e.target.value as CreateAdminAccountInput["role"]}))}><option value="SUPPORT">Support</option><option value="MODERATOR">Moderator</option><option value="ADMIN">Administrator</option></select>
-      <button className="button button-primary" disabled={busy} type="submit">{busy?"Creating...":"Create administrator"}</button>
+      {fields.map(([key,label,type])=><div key={key} className="admin-password-field"><label htmlFor={"admin-create-"+key}>{label}</label><input id={"admin-create-"+key} type={type} required disabled={reviewing||busy} autoComplete={key==="currentPassword"?"current-password":type==="password"?"new-password":key==="email"?"email":"name"} minLength={key==="newPassword"||key==="confirmPassword"?16:undefined} maxLength={key==="displayName"?100:key==="email"?254:256} value={input[key]} onChange={e=>setInput(old=>({...old,[key]:e.target.value}))}/></div>)}
+      <label htmlFor="admin-create-role">Role</label><select id="admin-create-role" disabled={reviewing||busy} value={input.role} onChange={e=>setInput(old=>({...old,role:e.target.value as CreateAdminAccountInput["role"]}))}><option value="SUPPORT">Support</option><option value="MODERATOR">Moderator</option><option value="ADMIN">Administrator</option></select>
+      <p className="admin-password-hint">{roleCopy[input.role]}</p>
+      {reviewing?<div className="access-confirmation" role="region" aria-label="Review administrator creation"><div><span className="panel-kicker">REVIEW TEAM ACCESS</span><h3>Create {input.role.toLowerCase()} account?</h3><p><strong>{input.displayName}</strong> · {input.email}</p><p>{roleCopy[input.role]} This action is audited and requires your current password.</p></div><div className="row-actions"><button className="button button-quiet" type="button" disabled={busy} onClick={()=>{setReviewing(false);setInput(old=>({...old,currentPassword:""}));}}>Cancel review</button><button className="button button-primary" disabled={busy} type="submit">{busy?"Creating…":"Confirm creation"}</button></div></div>:<button className="button button-primary" disabled={busy} type="submit">Review administrator</button>}
     </form>
   </section>;
 }
