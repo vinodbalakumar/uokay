@@ -17,7 +17,7 @@ import * as ImagePicker from "expo-image-picker";
 import * as Notifications from "expo-notifications";
 import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AccessibilityInfo, ActivityIndicator, Alert, Animated, AppState, BackHandler, FlatList, Image, KeyboardAvoidingView, Modal, Platform, ScrollView, StyleSheet, ToastAndroid, Vibration, View, useWindowDimensions } from "react-native";
+import { AccessibilityInfo, ActivityIndicator, Alert, Animated, AppState, BackHandler, FlatList, Image, KeyboardAvoidingView, Linking, Modal, Platform, ScrollView, StyleSheet, ToastAndroid, Vibration, View, useWindowDimensions } from "react-native";
 import { getRecordingPermissionsAsync, requestRecordingPermissionsAsync, setAudioModeAsync, useAudioPlayer } from "expo-audio";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { getDeviceRegionCode } from "./src/CountryCodePicker";
@@ -78,7 +78,7 @@ import { ProfilePhotoManager } from "./src/ProfilePhotoManager";
 import { AvatarSelectionScreen } from "./src/AvatarSelectionScreen";
 import { ReleaseNotesScreen } from "./src/ReleaseNotesScreen";
 import { ProfileSettingsScreens, type ProfileSettingsView } from "./src/ProfileSettingsScreens";
-import { PROFILE_CHILD_ROUTES, routeForProfileAction, type ProfileAction } from "./src/profile-navigation";
+import { PROFILE_CHILD_ROUTES, routeForProfileAction, accountChildBack, SUPPORT_PORTAL_URLS, type ProfileAction } from "./src/profile-navigation";
 import { androidBackAction, confirmRootBack, type RootBackArm } from "./src/android-back-navigation";
 import { PublicPersonProfile } from "./src/PublicPersonProfile";
 import { HOME_FAVOURITES_MAX_AGE_MS } from "./src/home-favourites-model";
@@ -103,7 +103,7 @@ import { refreshForegroundApproximateLocation } from "./src/device-location";
 
 void SplashScreen.preventAutoHideAsync().catch(() => undefined);
 
-type Screen = "welcome" | "about" | "auth" | "verify" | "onboarding" | "home" | "discover" | "creator-connect" | "spotlight" | "friends" | "rooms" | "flirt-rooms" | "room-category" | "room" | "games" | "history" | "spin" | "spin-history" | "spin-rules" | "profile" | "edit-profile" | "photo" | "gender-settings" | "discovery-settings" | "language-settings" | "location-settings" | "interest-settings" | "call-settings" | "avatar-selection" | "wallet" | "host" | "privacy" | "person" | "call" | "chat" | "report" | "settings" | "notifications" | "blocked" | "release-notes";
+type Screen = "welcome" | "about" | "auth" | "verify" | "onboarding" | "home" | "discover" | "creator-connect" | "spotlight" | "friends" | "rooms" | "flirt-rooms" | "room-category" | "room" | "games" | "history" | "spin" | "spin-history" | "spin-rules" | "profile" | "edit-profile" | "photo" | "gender-settings" | "discovery-settings" | "language-settings" | "location-settings" | "interest-settings" | "call-settings" | "avatar-selection" | "wallet" | "host" | "privacy" | "person" | "call" | "chat" | "report" | "settings" | "notifications" | "blocked" | "release-notes" | "help";
 type Tab = Extract<Screen, "home" | "discover" | "friends" | "rooms" | "history">;
 type PendingAuth = { countryCode: string; phoneNumber: string };
 const API_BOOTSTRAP_TIMEOUT_MS = 3_500;
@@ -335,7 +335,7 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
     return () => { if (connectInlineBackRef.current === handler) connectInlineBackRef.current = null; };
   }, []);
   const profileSwipeStartRef = useRef<{ x: number; y: number } | null>(null);
-  const goBackFromAbout = useCallback(() => setScreen("welcome"), []);
+  const goBackFromAbout = useCallback(() => setScreen(sessionRef.current ? "home" : "welcome"), []);
   const [startupReady, setStartupReady] = useState(false);
   const [splashVisibleAt, setSplashVisibleAt] = useState<number | null>(null);
   const [minimumSplashElapsed, setMinimumSplashElapsed] = useState(false);
@@ -688,7 +688,6 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
   const goBackFromProfile = useCallback(() => setScreen(profileReturnScreen), [profileReturnScreen]);
   const openProfileRoute = useCallback((action: ProfileAction) => {
     if (action === "demoWallet") setWalletReturnScreen("profile");
-    if (action === "accountSettings") setSettingsReturnScreen("profile");
     const destination = routeForProfileAction(action) as Screen;
     setScreen((current) => current === destination ? current : destination);
   }, []);
@@ -793,7 +792,7 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
       else if (screen === "avatar-selection") setScreen("photo");
       else if (screen === "photo") setScreen(photoReturnScreen);
       else if (screen === "edit-profile") editProfileBackRef.current();
-      else if (screen === "notifications" || screen === "blocked" || screen === "release-notes") setScreen("settings");
+      else if (accountChildBack(screen)) setScreen(accountChildBack(screen)!);
       else if (screen === "settings") setScreen(settingsReturnScreen);
       else if (screen === "wallet") setScreen(walletReturnScreen);
       else if (profileChildScreens.includes(screen)) closeProfileChild();
@@ -2275,9 +2274,6 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
       <ProfileNavigationRow testID="profile-location-settings" icon="location-outline" label="Location" summary={session?.user.showLocation ? session.user.locationName ?? "Location unavailable" : "Location hidden"} onPress={() => openProfileRoute("location")} />
       <ProfileNavigationRow icon="call-outline" label="Call Preferences" summary={session?.user.audioCallsEnabled && session.user.videoCallsEnabled ? "Audio & Video" : session?.user.audioCallsEnabled ? "Audio Only" : session?.user.videoCallsEnabled ? "Video Only" : "Calls Off"} onPress={() => openProfileRoute("callAvailability")} />
       <ProfileNavigationRow icon="heart-circle-outline" label="Matrimony" disabled />
-      <ProfileNavigationRow icon="settings-outline" label="Settings" onPress={() => openProfileRoute("accountSettings")} />
-      <ProfileNavigationRow icon="help-circle-outline" label="Help & Support" onPress={() => setScreen("about")} />
-      <ProfileNavigationRow icon="shield-checkmark-outline" label="Privacy & Safety" onPress={() => openProfileRoute("privacySafety")} />
     </Card>
     <Notice text="Your full name, phone number, and date of birth are private." />
     {session ? <PresenceSettingsSheet visible={presenceSheetOpen} profile={session.user} saving={presenceSaving} error={presenceError} onClose={() => setPresenceSheetOpen(false)} onSave={savePresence} /> : null}
@@ -2459,15 +2455,24 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
     <Card><Text style={s.fieldLabel}>{settingsLabels.uiLanguage}</Text><View style={s.chips}>{UI_LANGUAGE_OPTIONS.map(option => <Pressable key={option.value} accessibilityRole="radio" accessibilityState={{ checked: languagePreferences.uiLanguage === option.value }} onPress={() => void changeUiLanguage(option.value)} style={[s.reasonChip, languagePreferences.uiLanguage === option.value && s.reasonSelected]}><Text style={s.reasonText}>{option.label}</Text></Pressable>)}</View><Text style={[s.small, { marginBottom: 14, marginTop: 8 }]}>{settingsLabels.languageScope}</Text><Text style={s.fieldLabel}>{settingsLabels.conversationLanguage}</Text><View style={[s.chips, { marginBottom: 12 }]}>{CONVERSATION_LANGUAGE_OPTIONS.map(option => <Pressable key={option} accessibilityRole="radio" accessibilityState={{ checked: languagePreferences.conversationLanguage === option }} disabled={busy || !session} onPress={() => void changeConversationLanguage(option)} style={[s.reasonChip, languagePreferences.conversationLanguage === option && s.reasonSelected, busy && { opacity: 0.6 }]}><Text style={s.reasonText}>{option}</Text></Pressable>)}</View>
       <Pressable accessibilityRole="button" onPress={() => setScreen("privacy")} style={s.settingRow}><Ionicons name="shield-checkmark-outline" size={19} color={colors.primaryButton} /><Text style={{ flex: 1, color: colors.textPrimary, fontWeight: "600" }}>Privacy & Safety</Text><Ionicons name="chevron-forward" size={16} color={colors.textMuted} /></Pressable>
       <Pressable accessibilityRole="button" onPress={() => setScreen("notifications")} style={s.settingRow}><Ionicons name="notifications-outline" size={19} color={colors.primaryButton} /><Text style={{ flex: 1, color: colors.textPrimary, fontWeight: "600" }}>{settingsLabels.notifications}</Text><Ionicons name="chevron-forward" size={16} color={colors.textMuted} /></Pressable>
-      <Pressable accessibilityRole="button" onPress={() => setScreen("blocked")} style={s.settingRow}><Ionicons name="ban-outline" size={19} color={colors.primaryButton} /><Text style={{ flex: 1, color: colors.textPrimary, fontWeight: "600" }}>{settingsLabels.blockedAccounts}</Text><Ionicons name="chevron-forward" size={16} color={colors.textMuted} /></Pressable>
+      <Pressable testID="settings-help" accessibilityRole="button" onPress={() => setScreen("help")} style={s.settingRow}><Ionicons name="help-circle-outline" size={19} color={colors.primaryButton}/><Text style={{flex:1,color:colors.textPrimary,fontWeight:"600"}}>Help &amp; Support</Text><Ionicons name="chevron-forward" size={16} color={colors.textMuted}/></Pressable>
       <Pressable accessibilityRole="button" onPress={() => setScreen("release-notes")} style={s.settingRow}><Ionicons name="document-text-outline" size={19} color={colors.primaryButton} /><Text style={{ flex: 1, color: colors.textPrimary, fontWeight: "600" }}>Release notes</Text><Ionicons name="chevron-forward" size={16} color={colors.textMuted} /></Pressable>
     </Card>
     {message ? <Notice text={message} error={error} /> : null}
     <Button label="Sign out" icon="log-out-outline" variant="outline" onPress={() => void logout()} loading={busy} />
     <Text style={s.smallCentered}>UOkay 0.1 · Local development · Adults 18+</Text>
   </ScrollView>;
+  const helpPage = session ? <ScrollView testID="authenticated-help-screen" contentContainerStyle={[s.page,centered]}>
+    <View style={profileStyles.navigation}><Pressable testID="help-back" accessibilityRole="button" accessibilityLabel="Back to Settings" onPress={()=>setScreen("settings")} style={profileStyles.back}><Ionicons name="chevron-back" size={24} color={colors.textPrimary}/></Pressable><Text style={profileStyles.navigationTitle}>Help &amp; Support</Text><View style={profileStyles.navigationSpacer}/></View>
+    <Card><Text style={s.sectionTitle}>How can we help?</Text><Text style={s.body}>Find answers about your account, calls and community safety, or open the official support portal.</Text>
+      <ProfileNavigationRow icon="help-circle-outline" label="Help Centre" onPress={()=>void Linking.openURL(SUPPORT_PORTAL_URLS.help).catch(()=>notify("Could not open the help website.",true))}/>
+      <ProfileNavigationRow icon="mail-outline" label="Contact Us" onPress={()=>void Linking.openURL(SUPPORT_PORTAL_URLS.contact).catch(()=>notify("Could not open the contact website.",true))}/>
+    </Card>
+    <Card><Text style={s.sectionTitle}>Legal information</Text><ProfileNavigationRow icon="document-text-outline" label="Terms of Use" onPress={()=>setLegalDocument("terms")}/><ProfileNavigationRow icon="shield-checkmark-outline" label="Privacy Policy" onPress={()=>setLegalDocument("privacy")}/></Card>
+    {message?<Notice text={message} error={error}/>:null}
+  </ScrollView> : welcome;
   const privacyPage = session ? <ScrollView contentContainerStyle={[s.page, centered]}>
-    <View style={profileStyles.navigation}><Pressable accessibilityRole="button" accessibilityLabel="Back to profile" onPress={closeProfileChild} style={profileStyles.back}><Ionicons name="chevron-back" size={24} color={colors.textPrimary} /></Pressable><Text style={profileStyles.navigationTitle}>Privacy & Safety</Text><View style={profileStyles.navigationSpacer} /></View>
+    <View style={profileStyles.navigation}><Pressable accessibilityRole="button" accessibilityLabel="Back to Settings" onPress={()=>setScreen("settings")} style={profileStyles.back}><Ionicons name="chevron-back" size={24} color={colors.textPrimary} /></Pressable><Text style={profileStyles.navigationTitle}>Privacy & Safety</Text><View style={profileStyles.navigationSpacer} /></View>
     <Text style={s.body}>Manage your private account data and safety tools.</Text>
     <AccountPrivacy session={session} onDeleted={async () => { const userId = session?.user.id; await clearSession(); if (userId) await clearPendingSpinClaim(SecureStore, userId).catch(() => undefined); resetAuthForm(); sessionRef.current = null; setSession(null); callRecoveryRequestRef.current += 1; callRef.current = null; setCall(null); setScreen("welcome"); setMessage("Your account and local data were deleted."); setError(false); onAccountCleared(); }} />
     <ProfileNavigationRow icon="ban-outline" label="Blocked accounts" onPress={() => setScreen("blocked")} />
@@ -2475,9 +2480,9 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
 
   const notificationsPage = <ScrollView contentContainerStyle={[s.page, centered]}><Pressable accessibilityRole="button" onPress={() => setScreen("settings")} style={s.back}><Ionicons name="chevron-back" size={24} color={colors.textPrimary} /></Pressable><Text style={s.eyebrow}>YOUR ACCOUNT</Text><Text style={s.title}>Updates</Text>{session ? <IncomingCallPushControl session={session} favouriteAlertsEnabled={favouritesState.notifyWhenOnline} /> : null}<NotificationsInbox notifications={notifications} loading={notificationsLoading} updating={notificationsUpdating} error={notificationsError} onRefresh={() => void refreshNotifications()} onMarkRead={(id) => void markOneNotificationRead(id)} onMarkAllRead={() => void markAllNotificationsRead()} onOpen={(item) => { if (item.kind !== "FAVOURITE_AVAILABLE") return; if (item.readAt === null) void markOneNotificationRead(item.id); setSessionsInitialTab("favourites"); setScreen("history"); }} /><Notice text="In-app friend and favourite updates. Remote push delivery is not configured." /></ScrollView>;
 
-  const blockedAccountsPage = <ScrollView contentContainerStyle={[s.page, centered]}><Pressable accessibilityRole="button" accessibilityLabel="Back to Settings" onPress={() => setScreen("settings")} style={s.back}><Ionicons name="chevron-back" size={24} color={colors.textPrimary} /></Pressable><Text style={s.eyebrow}>PRIVACY & SAFETY</Text><Text style={s.title}>Blocked accounts</Text>{message ? <Notice text={message} error={error} /> : null}<BlockedAccounts accounts={blockedAccounts} loading={blockedAccountsLoading} error={blockedAccountsError} unblockingId={blockedAccountsUpdatingId} onRefresh={() => void refreshBlockedAccounts()} onUnblock={(account) => void unblockAccount(account)} /></ScrollView>;
+  const blockedAccountsPage = <ScrollView contentContainerStyle={[s.page, centered]}><Pressable accessibilityRole="button" accessibilityLabel="Back to Privacy & Safety" onPress={() => setScreen("privacy")} style={s.back}><Ionicons name="chevron-back" size={24} color={colors.textPrimary} /></Pressable><Text style={s.eyebrow}>PRIVACY & SAFETY</Text><Text style={s.title}>Blocked accounts</Text>{message ? <Notice text={message} error={error} /> : null}<BlockedAccounts accounts={blockedAccounts} loading={blockedAccountsLoading} error={blockedAccountsError} unblockingId={blockedAccountsUpdatingId} onRefresh={() => void refreshBlockedAccounts()} onUnblock={(account) => void unblockAccount(account)} /></ScrollView>;
 
-  const page = ({ welcome, about, auth, verify, onboarding, home, discover, "creator-connect": session ? <CelebrityConnectScreen session={session} onBack={() => setScreen("home")} onJoinRoom={(roomId, mediaMode) => void openCreatorRoom(roomId, mediaMode)} onCall={(creator: CreatorDiscoveryProfile, mode) => void callProfile(creator, mode)} /> : welcome, spotlight: session ? <CreatorSpotlightScreen session={session} onBack={() => setScreen("home")} onRequestIntro={(creator, mode) => callProfile(creator, mode)} onReport={startReport} onBlock={block} /> : welcome, friends: friendsPage, rooms: roomsPage, "flirt-rooms": flirtRoomsPage, "room-category": roomCategoryPage, room: roomPage, games: session ? <ConversationGames onBack={() => setScreen("discover")} /> : welcome, chat: chatScreen, history: historyPage, spin: spinPage, "spin-history": spinHistoryPage, "spin-rules": spinRulesPage, profile, "edit-profile": profileEdit, photo: profilePhoto, "gender-settings": profileSettingsPage, "discovery-settings": profileSettingsPage, "language-settings": profileSettingsPage, "location-settings": profileSettingsPage, "interest-settings": profileSettingsPage, "call-settings": profileSettingsPage, "avatar-selection": avatarSelectionPage, wallet: walletPage, host: hostPage, privacy: privacyPage, person: personPage, call: null, report: reportPage, settings, "release-notes": <ReleaseNotesScreen onBack={() => setScreen("settings")} />, notifications: notificationsPage, blocked: blockedAccountsPage } as const)[screen];
+  const page = ({ welcome, about, auth, verify, onboarding, home, discover, "creator-connect": session ? <CelebrityConnectScreen session={session} onBack={() => setScreen("home")} onJoinRoom={(roomId, mediaMode) => void openCreatorRoom(roomId, mediaMode)} onCall={(creator: CreatorDiscoveryProfile, mode) => void callProfile(creator, mode)} /> : welcome, spotlight: session ? <CreatorSpotlightScreen session={session} onBack={() => setScreen("home")} onRequestIntro={(creator, mode) => callProfile(creator, mode)} onReport={startReport} onBlock={block} /> : welcome, friends: friendsPage, rooms: roomsPage, "flirt-rooms": flirtRoomsPage, "room-category": roomCategoryPage, room: roomPage, games: session ? <ConversationGames onBack={() => setScreen("discover")} /> : welcome, chat: chatScreen, history: historyPage, spin: spinPage, "spin-history": spinHistoryPage, "spin-rules": spinRulesPage, profile, "edit-profile": profileEdit, photo: profilePhoto, "gender-settings": profileSettingsPage, "discovery-settings": profileSettingsPage, "language-settings": profileSettingsPage, "location-settings": profileSettingsPage, "interest-settings": profileSettingsPage, "call-settings": profileSettingsPage, "avatar-selection": avatarSelectionPage, wallet: walletPage, host: hostPage, privacy: privacyPage, person: personPage, call: null, report: reportPage, settings, help: helpPage, "release-notes": <ReleaseNotesScreen onBack={() => setScreen("settings")} />, notifications: notificationsPage, blocked: blockedAccountsPage } as const)[screen];
   const activeTabKey: Tab = screen === "games" ? "discover" : screen === "creator-connect" || screen === "profile" ? "friends" : screen as Tab;
   const showTabBar = tabs.some(tab => tab.key === screen) || screen === "creator-connect" || screen === "profile" || screen === "games";
   const tabBar = session && showTabBar ? <View style={[s.tabs, wide && s.rail]}>{wide ? <View style={{ paddingHorizontal: 12, paddingBottom: 22 }}><Brand /></View> : null}{tabs.map(tab => <Pressable key={tab.key} testID={`tab-${tab.key}`} accessibilityRole="tab" accessibilityState={{ selected: activeTabKey === tab.key }} onPress={() => { setScreen(tab.key); setMessage(""); }} style={[s.tab, wide && s.tabWide, activeTabKey === tab.key && s.tabActive]}><Ionicons name={tab.icon} size={21} color={activeTabKey === tab.key ? colors.primaryButton : colors.textMuted} /><Text style={[s.tabLabel, activeTabKey === tab.key && s.tabLabelActive]}>{tab.label}</Text></Pressable>)}</View> : null;
@@ -2493,7 +2498,7 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
       else if (screen === "avatar-selection") setScreen("photo");
       else if (screen === "photo") setScreen(photoReturnScreen);
       else if (screen === "edit-profile") editProfileBackRef.current();
-      else if (screen === "notifications" || screen === "blocked" || screen === "release-notes") setScreen("settings");
+      else if (accountChildBack(screen)) setScreen(accountChildBack(screen)!);
       else if (screen === "settings") setScreen(settingsReturnScreen);
       else if (screen === "wallet") setScreen(walletReturnScreen);
       else closeProfileChild();
