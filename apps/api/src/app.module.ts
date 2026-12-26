@@ -8,6 +8,8 @@ import { ProfileController } from "./profile.controller.js";
 import { ProfileService } from "./profile.service.js";
 import { FeedController, feedQaEnabled } from "./feed.controller.js";
 import { CommunityFeedController, CommunityFeedAdminController } from "./community-feed.controller.js";
+import { NearbyPaidPreviewController, NearbyRevealConsentController } from "./nearby-paid-reveal.controller.js";
+import { NearbyPaidRevealService } from "./nearby-paid-reveal.service.js";
 import { DiscoveryController } from "./discovery.controller.js";
 import { DiscoveryService } from "./discovery.service.js";
 import { CallsController, MatchesController } from "./calls.controller.js";
@@ -76,6 +78,8 @@ import { CallRecordingConsentService } from "./call-recording-consent.service.js
     AuthController,
     ProfileController,
     DiscoveryController,
+    NearbyPaidPreviewController,
+    NearbyRevealConsentController,
     ...(feedQaEnabled() ? [FeedController] : []),
     CommunityFeedController,
     CommunityFeedAdminController,
@@ -120,6 +124,7 @@ import { CallRecordingConsentService } from "./call-recording-consent.service.js
     AuthService,
     ProfileService,
     DiscoveryService,
+    NearbyPaidRevealService,
     CallsService,
     SafetyService,
     FavouritesService,

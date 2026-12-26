@@ -284,6 +284,9 @@ model User {
   ledgerEntries                LedgerEntry[]
   purchasedCreditLots          PurchasedCreditLot[]
   purchasedCreditMovements     PurchasedCreditMovement[]
+  nearbyRevealConsent NearbyRevealConsent?
+  nearbyRevealCards NearbyRevealCard[]
+  nearbyRevealEntitlements NearbyRevealEntitlement[]
   spinClaims                   SpinClaim[]
   qaSpinOperations             QaSpinOperation[]
   spinAdGrants                 SpinAdGrant[]
@@ -1486,4 +1489,53 @@ model CallListenAuditEvent {
   request CallListenAuditRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
   @@index([requestId, createdAt])
   @@map("call_listen_audit_events")
+}
+/// Separate private photo consent, never an ordinary public avatar.
+model NearbyRevealConsent {
+  ownerId String @id @map("owner_id") @db.Uuid
+  revision Int
+  noticeVersion String @map("notice_version") @db.VarChar(32)
+  privateAssetId String @map("private_asset_id") @db.Uuid
+  grantedAt DateTime @map("granted_at") @db.Timestamptz
+  revokedAt DateTime? @map("revoked_at") @db.Timestamptz
+  owner User @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  cards NearbyRevealCard[]
+  entitlements NearbyRevealEntitlement[]
+  @@map("nearby_reveal_consents")
+}
+
+/// Viewer/session-bound ephemeral opaque handle. Only a token hash is stored.
+model NearbyRevealCard {
+  tokenHash String @id @map("token_hash") @db.Char(64)
+  ownerId String @map("owner_id") @db.Uuid
+  viewerId String @map("viewer_id") @db.Uuid
+  viewerSessionId String @map("viewer_session_id") @db.Uuid
+  consentRevision Int @map("consent_revision")
+  matchScope String @map("match_scope") @db.VarChar(8)
+  createdAt DateTime @map("created_at") @db.Timestamptz
+  expiresAt DateTime @map("expires_at") @db.Timestamptz
+  revokedAt DateTime? @map("revoked_at") @db.Timestamptz
+  consent NearbyRevealConsent @relation(fields: [ownerId], references: [ownerId], onDelete: Cascade)
+  viewer User @relation(fields: [viewerId], references: [id], onDelete: Cascade)
+  @@index([viewerId, viewerSessionId, expiresAt])
+  @@index([ownerId, consentRevision])
+  @@map("nearby_reveal_cards")
+}
+
+/// Future server-owned verified entitlement only. No HTTP creation/spend route.
+/// Exact purpose-specific ledger receipt must be independently verified before use.
+model NearbyRevealEntitlement {
+  id String @id @default(uuid()) @db.Uuid
+  ownerId String @map("owner_id") @db.Uuid
+  viewerId String @map("viewer_id") @db.Uuid
+  consentRevision Int @map("consent_revision")
+  spendReference String @unique @map("spend_reference") @db.VarChar(200)
+  creditsSpent Int @map("credits_spent")
+  verifiedAt DateTime @map("verified_at") @db.Timestamptz
+  expiresAt DateTime @map("expires_at") @db.Timestamptz
+  revokedAt DateTime? @map("revoked_at") @db.Timestamptz
+  consent NearbyRevealConsent @relation(fields: [ownerId], references: [ownerId], onDelete: Cascade)
+  viewer User @relation(fields: [viewerId], references: [id], onDelete: Cascade)
+  @@index([viewerId, ownerId, consentRevision, expiresAt], map: "nearby_reveal_entitlements_viewer_owner_revision_expiry_idx")
+  @@map("nearby_reveal_entitlements")
 }

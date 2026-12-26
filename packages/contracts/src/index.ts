@@ -931,3 +931,16 @@ export interface CallGiftReceipt {
 }
 
 export type { CommunityMoment, CommunityMomentKind, CommunityMomentStatus, CommunityOwnMoment, CommunityFeedPage, CommunityMomentSubmission, CommunityMomentLike } from "./community-feed.js";
+
+/** Separate opt-in private reveal, never an existing public profile. */
+export interface NearbyPaidPreviewCard {
+  cardId: string;
+  matchScope: "CITY" | "STATE";
+  imageState: "LOCKED_PLACEHOLDER";
+  canUnlock: false;
+}
+export interface NearbyPaidPreviewResponse {
+  status: "UNAVAILABLE" | "LOCATION_REQUIRED" | "NO_MATCHES" | "READY";
+  cards: NearbyPaidPreviewCard[];
+  canUnlock: false;
+}
