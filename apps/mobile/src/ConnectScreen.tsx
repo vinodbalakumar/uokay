@@ -3,7 +3,7 @@ import type { AuthSession, CallMode, RandomConnectPricing, UserProfile } from "@
 import React, { memo, useCallback, useEffect, useMemo, useState } from "react";
 import { ActivityIndicator, FlatList, Image, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from "react-native";
 import { ProfileAvatar } from "./ProfileAvatar";
-import { LocalizedText as Text } from "./localization";
+import { LocalizedText as Text, LocalizedPressable } from "./localization";
 import { UOkayLogo } from "./UOkayLogo";
 import { UCoinHeaderBadge, UCoinIcon } from "./UCoinHeaderBadge";
 import { getConnectCenteredHeaderLayout, getUCoinHeaderMetrics } from "./ucoin-header-layout";
@@ -192,22 +192,26 @@ export function ConnectScreen(props: ConnectScreenProps) {
         </Pressable>
         <UCoinHeaderBadge testID="connect-open-wallet" balance={props.balance} balanceLoading={props.balanceLoading} balanceError={props.balanceError} compact={props.compactCoinHeader} onOpenWallet={props.onOpenWallet} onRetryBalance={props.onRetryBalance} showAddIcon={false} />
       </View>;
+  const headerActions = <View testID="connect-header-actions" style={styles.headerActionRow}>
+    <LocalizedPressable testID="connect-customize" accessibilityRole="button" accessibilityLabel="Customize" accessibilityHint={activeFilters ? `${appliedCount} filters selected` : undefined} accessibilityState={{expanded:filtersOpen}} onPress={toggleCustomize} style={styles.customize}>
+      <View pointerEvents="none" style={[styles.customizePill,(filtersOpen||activeFilters)&&styles.customizePillActive]}><Ionicons name="options-outline" size={18} color={colors.primaryButton}/>{activeFilters?<View style={styles.filterActive}/>:null}</View>
+    </LocalizedPressable>
+    <Pressable testID="connect-join-calls" accessibilityRole="button" accessibilityLabel="Join a call waiting room" accessibilityState={{disabled:props.callBusy||props.matchingMode!==null}} disabled={props.callBusy||props.matchingMode!==null} onPress={props.onOpenWaitingRoom} style={styles.joinPlus}><View pointerEvents="none" style={styles.joinPlusPill}><Ionicons name="add" color={colors.primaryButton} size={18}/></View></Pressable>
+  </View>;
   const header = <View style={styles.header}>
     <View testID="connect-centered-header" style={[styles.topbar, { gap: centeredHeader.gap }]}>
       <View style={[styles.topbarSide, { width: centeredHeader.reservedSideWidth }]}>{centeredHeader.stacked ? null : accountControls}</View>
       <View testID="connect-centered-logo" pointerEvents="none" style={styles.centeredLogo}><UOkayLogo width={centeredHeader.logoWidth} height={40} /></View>
       <View style={[styles.topbarActions, { width: centeredHeader.reservedSideWidth }]}>
-        <Pressable testID="connect-join-calls" accessibilityRole="button" accessibilityLabel="Join a call waiting room" accessibilityState={{disabled:props.callBusy||props.matchingMode!==null}} disabled={props.callBusy||props.matchingMode!==null} onPress={props.onOpenWaitingRoom} style={styles.joinPlus}><View pointerEvents="none" style={styles.joinPlusPill}><Ionicons name="add" color={colors.primaryButton} size={18}/></View></Pressable>
+        {centeredHeader.actionsBelow ? null : headerActions}
       </View>
     </View>
     {centeredHeader.stacked ? accountControls : null}
+    {centeredHeader.actionsBelow ? <View style={styles.wrappedHeaderActions}>{headerActions}</View> : null}
     <View testID="connect-hero" style={styles.heading}>
       <View style={styles.heroCopy}><Text testID="connect-title" accessibilityRole="header" style={styles.title}>Making Friends Connect Room</Text><Text style={styles.subtitle}>Find someone to talk with</Text></View>
       <Image source={require("../assets/rooms/connect-rooms.jpg")} accessibilityIgnoresInvertColors accessible={false} resizeMode="cover" style={styles.heroImage}/>
     </View>
-    <Pressable testID="connect-customize" accessibilityRole="button" accessibilityState={{expanded:filtersOpen}} onPress={toggleCustomize} style={styles.customize}>
-      <Ionicons name="options-outline" size={20} color={colors.primaryButton}/><Text style={styles.customizeText}>Customize</Text>{activeFilters?<Text accessibilityLabel={`${appliedCount} filters selected`} style={styles.filterActive}>{appliedCount} selected</Text>:null}<Ionicons name={filtersOpen?"chevron-up":"chevron-down"} size={17} color={colors.textMuted}/>
-    </Pressable>
     {filtersOpen?<View testID="connect-customize-panel" style={styles.filterPanel}>
       <Text style={styles.filterTitle}>Languages</Text>
       {catalogueLoading?<ActivityIndicator color={colors.primaryButton}/>:catalogueError?<Text style={styles.subtitle}>Filter choices are unavailable. Try again.</Text>:<ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterChoices}>
@@ -303,6 +307,8 @@ const styles = StyleSheet.create({
   topbarSide: { flexShrink: 0 },
   centeredLogo: { flex: 1, minWidth: 0, alignItems: "center", justifyContent: "center" },
   topbarActions: { flexShrink: 0, flexDirection:"row", alignItems:"center", justifyContent:"flex-end" },
+  headerActionRow: { flexDirection: "row", alignItems: "center", gap: 4, flexShrink: 0 },
+  wrappedHeaderActions: { alignItems: "flex-end" },
   joinPlus:{width:sizes.touchTarget,height:sizes.touchTarget,justifyContent:"center",alignItems:"center"},
   joinPlusPill:{width:30,height:30,justifyContent:"center",alignItems:"center",borderRadius:15,backgroundColor:colors.pinkSurface,borderWidth:1,borderColor:colors.pinkBorder},
   topbarAccount: { flexDirection:"row",alignItems:"center",gap:8,flexShrink:0 },
@@ -311,11 +317,13 @@ const styles = StyleSheet.create({
   heading: { flexDirection:"row", alignItems:"center",gap:8,padding:9,borderRadius:18,backgroundColor:colors.blueSurface },
   heroCopy: { flex:1,minWidth:0,alignItems:"center",gap:2 },
   heroImage: { width:68,height:68,borderRadius:15,flexShrink:0 },
-  customize: { flexDirection:"row",alignItems:"center",gap:8,minHeight:sizes.touchTarget,borderRadius:14,paddingHorizontal:12,backgroundColor:colors.white,borderWidth:1,borderColor:colors.border },
+  customize: { width: sizes.touchTarget, minHeight: sizes.touchTarget, alignItems: "center", justifyContent: "center" },
+  customizePill: { width: 30, height: 30, alignItems: "center", justifyContent: "center", borderRadius: 15, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white },
+  customizePillActive: { borderColor: colors.pinkBorder, backgroundColor: colors.pinkSurface },
   customizeText: { flex:1,color:colors.primaryButton,fontWeight:"800",fontSize:13 },
   conversationEntry: { flexDirection: "row", alignItems: "center", gap: 8, minHeight: sizes.touchTarget, paddingHorizontal: 12 },
   conversationEntryText: { flex: 1, color: colors.textPrimary, fontWeight: "700", fontSize: 13 },
-  filterActive: { color:colors.textSecondary,fontSize:11 },
+  filterActive: { position: "absolute", top: 0, right: 0, width: 8, height: 8, borderRadius: 4, backgroundColor: colors.primaryButton, borderWidth: 1, borderColor: colors.white },
   filterPanel: { gap:8,padding:12,borderRadius:14,backgroundColor:colors.white,borderWidth:1,borderColor:colors.border },
   interestHeading:{flexDirection:"row",alignItems:"center",justifyContent:"space-between"},
   allTopics:{minHeight:sizes.touchTarget,justifyContent:"center",flexDirection:"row",alignItems:"center",paddingHorizontal:8},

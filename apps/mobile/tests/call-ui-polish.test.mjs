@@ -64,9 +64,14 @@ test("Connect keeps the original logo centered across narrow, large-font and tab
       assert.ok(centerRoom>=layout.logoWidth);
       assert.equal(layout.reservedSideWidth+layout.gap+centerRoom/2,available/2);
       assert.ok(layout.logoWidth>=48);
-      if (layout.stacked) {
+      assert.equal(layout.actionsWidth,100);
+      if (layout.actionsBelow) {
+        assert.equal(layout.reservedSideWidth,0);
+        assert.ok(layout.stacked);
+        assert.ok(available>=layout.actionsWidth);
+      } else if (layout.stacked) {
         stackedCases++;
-        assert.equal(layout.reservedSideWidth,48);
+        assert.equal(layout.reservedSideWidth,layout.actionsWidth);
         assert.ok(46+8+badge.badgeWidth<=available);
       } else {
         inlineCases++;
@@ -84,6 +89,15 @@ test("Connect keeps the original logo centered across narrow, large-font and tab
   assert.match(connect,/testID="connect-own-profile"/);
   assert.match(connect,/testID="connect-open-wallet"/);
   assert.match(connect,/testID="connect-customize"/);
+  assert.equal((connect.match(/testID="connect-customize"/g)||[]).length,1);
+  const actions=connect.slice(connect.indexOf('const headerActions ='),connect.indexOf('const header ='));
+  assert.match(actions,/testID="connect-header-actions"/);
+  assert.match(actions,/testID="connect-customize"[^\n]*accessibilityLabel="Customize"[^\n]*accessibilityState=\{\{expanded:filtersOpen\}\} onPress=\{toggleCustomize\}/);
+  assert.match(actions,/testID="connect-join-calls"[^\n]*onPress=\{props.onOpenWaitingRoom\}/);
+  assert.match(connect,/customize: \{ width: sizes.touchTarget, minHeight: sizes.touchTarget/);
+  assert.match(connect,/centeredHeader\.actionsBelow \? null : headerActions/);
+  assert.match(connect,/centeredHeader\.actionsBelow \? <View style=\{styles.wrappedHeaderActions\}>\{headerActions\}/);
+  assert.match(connect,/testID="connect-conversation-starters"[^\n]*onPress=\{props.onOpenConversationStarters\}/);
 });
 
 test("Connect profile interests separate and wrap while compact call visuals keep full touch targets",()=>{

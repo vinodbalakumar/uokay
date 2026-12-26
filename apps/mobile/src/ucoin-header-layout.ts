@@ -31,11 +31,14 @@ export function getHomeCoinHeaderLayout(availableWidth: number, badgeWidth: numb
 export function getConnectCenteredHeaderLayout(availableWidth: number, badgeWidth: number) {
   const gap = 6;
   const accountWidth = 46 + 8 + badgeWidth;
-  const plusWidth = 48;
-  const sideWidth = Math.max(accountWidth, plusWidth);
+  const actionsWidth = 2 * 48 + 4;
+  const sideWidth = Math.max(accountWidth, actionsWidth);
   const preferredLogoWidth = 66;
   const stacked = availableWidth < 2 * sideWidth + 2 * gap + preferredLogoWidth;
-  const reservedSideWidth = stacked ? plusWidth : sideWidth;
+  // Both actions retain 48dp targets. At exceptionally narrow widths they stay
+  // together on a second header row instead of squeezing the centered logo.
+  const actionsBelow = availableWidth < 2 * actionsWidth + 2 * gap + 48;
+  const reservedSideWidth = actionsBelow ? 0 : stacked ? actionsWidth : sideWidth;
   const logoWidth = Math.max(1, Math.min(preferredLogoWidth, availableWidth - 2 * reservedSideWidth - 2 * gap));
-  return { stacked, gap, reservedSideWidth, logoWidth };
+  return { stacked, actionsBelow, actionsWidth, gap, reservedSideWidth, logoWidth };
 }
