@@ -15,7 +15,8 @@ export function androidBackAction(screen: string, currentCallStatus?: string | n
   if (matching) return "stay";
   switch (screen) {
     case "welcome": case "home": return "confirm-exit";
-    case "discover": case "friends": case "history": case "games": return "home";
+    case "discover": case "friends": case "history": return "home";
+    case "games": return "discover";
     case "rooms": return roomCreateOpen ? "close-room-create" : "home";
     case "spin-history": case "spin-rules": return "spin";
     case "person": return "person-return";

@@ -26,7 +26,7 @@ export function ConversationGames({ onBack }: { onBack: () => void }) {
   }
 
   return <ScrollView contentContainerStyle={styles.page}>
-    <Pressable accessibilityRole="button" accessibilityLabel="Back home" onPress={onBack} style={styles.back}><Text style={styles.backGlyph}>{"<"}</Text></Pressable>
+    <Pressable accessibilityRole="button" accessibilityLabel="Go back" onPress={onBack} style={styles.back}><Text style={styles.backGlyph}>{"<"}</Text></Pressable>
     <View accessibilityRole="tablist" style={styles.toolTabs}>
       <Pressable accessibilityRole="tab" accessibilityState={{selected:tool==="starters"}} onPress={()=>setTool("starters")} style={[styles.toolTab,tool==="starters"&&styles.categorySelected]}><Text style={[styles.categoryText,tool==="starters"&&styles.categoryTextSelected]}>Conversation starters</Text></Pressable>
       <Pressable accessibilityRole="tab" accessibilityState={{selected:tool==="game"}} onPress={()=>setTool("game")} style={[styles.toolTab,tool==="game"&&styles.categorySelected]}><Text style={[styles.categoryText,tool==="game"&&styles.categoryTextSelected]}>Conversation game</Text></Pressable>

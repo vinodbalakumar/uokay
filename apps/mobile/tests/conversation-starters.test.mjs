@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {readFileSync} from "node:fs";
 import {getConversationStarters, STARTER_LANGUAGES, STARTER_TOPICS, STARTER_MOODS} from "../src/conversation-starters.ts";
+import {androidBackAction} from "../src/android-back-navigation.ts";
 const read = path => readFileSync(new URL(path, import.meta.url),"utf8");
 
 test("starters require explicit supported language, interest and mood",()=>{
@@ -41,4 +42,23 @@ test("existing game entry offers the new local feature without replacing the gam
   assert.doesNotMatch(starter,/from ".+\/services\/|fetch\(|sendMessage\(|startCall\(|requestPayment|purchase\(|AsyncStorage|Clipboard\./);
   const app=read("../App.tsx");
   assert.match(app,/<ConversationGames onBack=/);
+});
+
+test("Connect exposes exactly one accessible entry whose action opens the existing tool and returns to Connect",()=>{
+  const app=read("../App.tsx"), connect=read("../src/ConnectScreen.tsx"), screen=read("../src/ConversationGames.tsx");
+  const entry=connect.match(/<Pressable testID="connect-conversation-starters"[^>]*>[\s\S]*?<\/Pressable>/g);
+  assert.equal(entry?.length,1);
+  assert.match(entry[0],/accessibilityRole="button" onPress=\{props.onOpenConversationStarters\}/);
+  assert.match(entry[0],/>Conversation starters<\/Text>/);
+  assert.match(connect,/conversationEntry: \{[^}]*minHeight: sizes.touchTarget/);
+  assert.equal((app.match(/setScreen\("games"\)/g)??[]).length,1);
+  assert.match(app,/onOpenConversationStarters=\{\(\) => setScreen\("games"\)\}/);
+  assert.match(app,/games: session \? <ConversationGames onBack=\{\(\) => setScreen\("discover"\)\} \/> : welcome/);
+  assert.match(app,/const activeTabKey: Tab = screen === "games" \? "discover"/);
+  assert.match(app,/const showTabBar = [^;]+screen === "games";/);
+  assert.match(screen,/accessibilityLabel="Go back" onPress=\{onBack\}/);
+  assert.doesNotMatch(entry[0],/onCall|onMatch|sendMessage|onOpenWaitingRoom/);
+  assert.equal(androidBackAction("games"),"discover");
+  assert.equal(androidBackAction("games","ACTIVE"),"discover");
+  assert.equal(androidBackAction("games","RINGING"),"call");
 });

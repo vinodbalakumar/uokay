@@ -43,6 +43,7 @@ export type ConnectScreenProps = {
   onMatch: (mode: CallMode) => void;
   onCancelMatch: () => void;
   onOpenWaitingRoom: () => void;
+  onOpenConversationStarters: () => void;
   registerInlineBack?: (handler: () => boolean) => () => void;
   onToggleFavourite?: (profile: UserProfile) => void;
 };
@@ -229,6 +230,11 @@ export function ConnectScreen(props: ConnectScreenProps) {
         {catalogueError?<Pressable accessibilityRole="button" onPress={()=>setCatalogueRetry(value=>value+1)} style={styles.applyFilters}><Text style={styles.applyText}>Retry</Text></Pressable>:<Pressable testID="connect-filters-apply" accessibilityRole="button" accessibilityState={{disabled:catalogueLoading||!validDraft||filterBusy}} disabled={catalogueLoading||!validDraft||filterBusy} onPress={applyFilters} style={[styles.applyFilters,(catalogueLoading||!validDraft||filterBusy)&&styles.matchDisabled]}><Text style={styles.applyText}>Apply filters</Text></Pressable>}
       </View>
     </View>:null}
+    <Pressable testID="connect-conversation-starters" accessibilityRole="button" onPress={props.onOpenConversationStarters} style={styles.conversationEntry}>
+      <Ionicons name="chatbubbles-outline" size={19} color={colors.primaryButton} />
+      <Text style={styles.conversationEntryText}>Conversation starters</Text>
+      <Ionicons name="chevron-forward" size={17} color={colors.textMuted} />
+    </Pressable>
     <View testID="connect-people-heading" style={styles.feedHeading}><View><Text style={styles.feedTitle}>People to meet</Text><Text style={styles.feedSubtitle}>Profiles and availability from UOkay</Text></View><Pressable accessibilityRole="button" accessibilityLabel="Refresh profiles" disabled={props.loading} onPress={props.onRefresh} style={styles.refresh}><Ionicons name="refresh-outline" size={20} color={colors.primary} /></Pressable></View>
     {props.error ? <View accessibilityRole="alert" style={styles.errorBox}><Text style={styles.errorText}>{props.error}</Text><Pressable accessibilityRole="button" onPress={props.onRefresh}><Text style={styles.retryText}>Retry</Text></Pressable></View> : null}
     {props.notice ? <View accessibilityRole={props.noticeError ? "alert" : "text"} style={[styles.noticeBox, props.noticeError && styles.errorBox]}><Text style={[styles.noticeText, props.noticeError && styles.errorText]}>{props.notice}</Text></View> : null}
@@ -307,6 +313,8 @@ const styles = StyleSheet.create({
   heroImage: { width:68,height:68,borderRadius:15,flexShrink:0 },
   customize: { flexDirection:"row",alignItems:"center",gap:8,minHeight:sizes.touchTarget,borderRadius:14,paddingHorizontal:12,backgroundColor:colors.white,borderWidth:1,borderColor:colors.border },
   customizeText: { flex:1,color:colors.primaryButton,fontWeight:"800",fontSize:13 },
+  conversationEntry: { flexDirection: "row", alignItems: "center", gap: 8, minHeight: sizes.touchTarget, paddingHorizontal: 12 },
+  conversationEntryText: { flex: 1, color: colors.textPrimary, fontWeight: "700", fontSize: 13 },
   filterActive: { color:colors.textSecondary,fontSize:11 },
   filterPanel: { gap:8,padding:12,borderRadius:14,backgroundColor:colors.white,borderWidth:1,borderColor:colors.border },
   interestHeading:{flexDirection:"row",alignItems:"center",justifyContent:"space-between"},

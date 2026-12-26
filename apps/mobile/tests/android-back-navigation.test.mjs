@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { androidBackAction, confirmRootBack, ROOT_BACK_CONFIRM_MS } from "../src/android-back-navigation.ts";
 
 test("Home and Welcome require deliberate confirmation; primary tabs return Home",()=>{
-  for(const tab of ["discover","history","friends","rooms","games"]) assert.equal(androidBackAction(tab), "home");
+  for(const tab of ["discover","history","friends","rooms"]) assert.equal(androidBackAction(tab), "home");
   for(const screen of ["welcome","home"]) assert.equal(androidBackAction(screen), "confirm-exit");
   assert.equal(androidBackAction("rooms",null,false,true),"close-room-create");
 });
@@ -13,6 +13,9 @@ test("Nested screens return to their existing parent",()=>{
   for(const screen of ["spin-history","spin-rules"]) assert.equal(androidBackAction(screen),"spin");
   assert.equal(androidBackAction("person"),"person-return");
   assert.equal(androidBackAction("chat"),"friends");
+  assert.equal(androidBackAction("games"),"discover");
+  assert.equal(androidBackAction("games","ACTIVE"),"discover");
+  assert.equal(androidBackAction("games","RINGING"),"call");
   assert.equal(androidBackAction("room"),"rooms");
   assert.equal(androidBackAction("verify"),"auth");
   assert.equal(androidBackAction("report"),"report-return");
