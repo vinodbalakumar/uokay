@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
-import {eligibleRoomLanguages,searchRoomLanguages,selectedRoomLanguage,validRadioRoomTitle,roomTitleLength,ownLiveRoom,parseRadioEditorCapability,radioEditorFailure,radioEditorCanSubmit} from "../src/radio-room-create.ts";
+import {eligibleRoomLanguages,searchRoomLanguages,selectedRoomLanguage,validRadioRoomTitle,roomTitleLength,ownLiveRoom,parseRadioEditorCapability,radioEditorFailure,radioEditorCanSubmit,MAX_RADIO_INTERESTS,radioInterestNames,searchRadioInterests,toggleRadioInterest} from "../src/radio-room-create.ts";
 const options=[{id:"1",englishName:"Telugu",nativeName:"తెలుగు",code:"te",aliases:["Telugu language"]},{id:"2",englishName:"English",nativeName:"English",code:"en"}];
 test("only backend catalogue selection is accepted; search supports native names and aliases",()=>{
  assert.deepEqual(searchRoomLanguages(options,"తెలుగు").map(x=>x.id),["1"]);
@@ -59,7 +59,38 @@ test("independent real catalogues remain usable while owner capability fails clo
  assert.match(form,/getInterestCatalogue\(target\)\.then/);
  assert.match(form,/getRadioRoomEditorCapability\(target\)\.then/);
  assert.match(form,/radio-editor-capability/);
- assert.match(form,/Room creation and editing require a server update/);
+ assert.match(form,/Room editing requires the latest server/);
  assert.match(form,/disabled=\{!canSubmit\}/);
  assert.match(form,/languageLoad.state==="ready"\?selectedRoomLanguage/);
+});
+
+test("unsupported known version/missing route is legacy, but malformed and transient responses are retryable unknown",()=>{
+ assert.equal(parseRadioEditorCapability({editorVersion:2,currentRoom:null}).state,"legacy");
+ assert.equal(parseRadioEditorCapability({unexpected:true}).state,"unknown");
+ assert.equal(radioEditorFailure(404).state,"legacy");
+ for(const status of [400,401,403,500,503,undefined])assert.equal(radioEditorFailure(status).state,"unknown");
+ const form=readFileSync(new URL("../src/RadioRoomCreateForm.tsx",import.meta.url),"utf8");
+ assert.match(form,/capability\?\.state==="unknown"\?<Pressable testID="radio-owner-retry"/);
+ assert.match(form,/setLanguageAttempt\(value=>value\+1\)/);
+ assert.match(form,/setInterestAttempt\(value=>value\+1\)/);
+});
+test("interest dropdown searches backend names, caps five selections and permits deselection or clear",()=>{
+ const catalog=["Music","Sports","Food","Travel","Movies","Art"].map((displayName,i)=>({id:String(i),code:String(i),displayName}));
+ let picked=[];
+ for(const option of catalog)picked=toggleRadioInterest(picked,option.id,catalog);
+ assert.equal(picked.length,MAX_RADIO_INTERESTS);
+ assert.deepEqual(radioInterestNames(picked,catalog),["Music","Sports","Food","Travel","Movies"]);
+ assert.deepEqual(toggleRadioInterest(picked,"forged",catalog),picked);
+ picked=toggleRadioInterest(picked,"0",catalog);
+ assert.equal(picked.includes("0"),false);
+ picked=toggleRadioInterest(picked,"5",catalog);
+ assert.equal(picked.includes("5"),true);
+ assert.deepEqual(searchRadioInterests(catalog,"music",[]).map(x=>x.id),["0"]);
+ assert.equal(searchRadioInterests(catalog,"music",["5"])[0].id,"5");
+ assert.deepEqual(radioInterestNames([],catalog),[]);
+ const form=readFileSync(new URL("../src/RadioRoomCreateForm.tsx",import.meta.url),"utf8");
+ assert.match(form,/testID="radio-interest-picker"/);
+ assert.match(form,/interestExpanded\?<View testID="radio-interest-options"/);
+ assert.match(form,/testID="radio-interest-clear"/);
+ assert.match(form,/interestNames.join\(", "\)/);
 });

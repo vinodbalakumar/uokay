@@ -1,4 +1,4 @@
-import type {CurrentHostedRoom,LanguageCatalogueEntry} from "./services/api";
+import type {CurrentHostedRoom,InterestCatalogueEntry,LanguageCatalogueEntry} from "./services/api";
 import type {LiveRoomSummary} from "@uokay/contracts";
 export function eligibleRoomLanguages(entries:readonly LanguageCatalogueEntry[]){
  const names=new Set<string>();
@@ -26,7 +26,8 @@ export function parseRadioEditorCapability(value:unknown):RadioEditorCapability{
  const envelope=value as {editorVersion?:unknown;currentRoom?:unknown};
  if(envelope.editorVersion!==1){
   // Older owner endpoint can expose metadata for browsing, not permission to mutate.
-  return {state:"legacy",owned:isOwnedMetadata(value)?value:null};
+  if(isOwnedMetadata(value))return {state:"legacy",owned:value};
+  return {state:Number.isSafeInteger(envelope.editorVersion)?"legacy":"unknown",owned:null};
  }
  if(envelope.currentRoom===null)return {state:"ready",owned:null};
  return isOwnedMetadata(envelope.currentRoom)&&Array.isArray(envelope.currentRoom.interestIds)?{state:"ready",owned:envelope.currentRoom}:{state:"unknown",owned:null};
@@ -42,4 +43,21 @@ export function radioEditorFailure(statusCode?:number):RadioEditorCapability{
 }
 export function radioEditorCanSubmit(capability:RadioEditorCapability|null,hasLanguage:boolean,hasInterests:boolean,validTitle:boolean,busy:boolean,conflict:boolean){
  return capability?.state==="ready"&&(!capability.owned||capability.owned.category==="RADIO")&&(!conflict||capability.owned?.category==="RADIO")&&hasLanguage&&hasInterests&&validTitle&&!busy;
+}
+
+export const MAX_RADIO_INTERESTS=5;
+export function searchRadioInterests(catalog:readonly InterestCatalogueEntry[],query:string,selected:readonly string[]){
+ const term=query.trim().toLocaleLowerCase();
+ const rows=[...new Map(catalog.filter(item=>item.id&&item.displayName.trim()).map(item=>[item.id,item])).values()];
+ // Selected entries remain easy to remove and never get buried beyond the initial list.
+ return rows.filter(item=>selected.includes(item.id)||item.displayName.toLocaleLowerCase().includes(term))
+   .sort((a,b)=>Number(selected.includes(b.id))-Number(selected.includes(a.id)));
+}
+export function toggleRadioInterest(selected:readonly string[],id:string,catalog:readonly InterestCatalogueEntry[]){
+ if(selected.includes(id))return selected.filter(value=>value!==id);
+ if(selected.length>=MAX_RADIO_INTERESTS||!catalog.some(item=>item.id===id))return [...selected];
+ return [...selected,id];
+}
+export function radioInterestNames(selected:readonly string[],catalog:readonly InterestCatalogueEntry[]){
+ return selected.flatMap(id=>{const match=catalog.find(item=>item.id===id);return match?[match.displayName]:[];});
 }
