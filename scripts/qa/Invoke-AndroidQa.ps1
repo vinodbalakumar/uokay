@@ -119,9 +119,12 @@ try {
   "Build ID: $buildId`nCommit: $commit`nAPI: $ApiUrl`nGenerated: $(Get-Date -Format o)`nAuthenticated/OTP checks: SKIPPED (no approved QA account/backend fixture)`nPrivate QA Spin video build flag: $privateSpinVideoFlag (runtime eligibility still required)`n" | Set-Content -LiteralPath (Join-Path $out 'release-note.txt')
   Push-Location (Join-Path $stage 'apps\mobile')
   try {
-    if ($preparedStageReused) { & pnpm install --offline --frozen-lockfile }
-    else { & pnpm install --frozen-lockfile }
+    if ($preparedStageReused) { & pnpm install --offline --frozen-lockfile --config.virtual-store-dir-max-length=40 }
+    else { & pnpm install --frozen-lockfile --config.virtual-store-dir-max-length=40 }
     if ($LASTEXITCODE -ne 0) { throw 'Locked pnpm install failed.' }
+    $corePackage = Find-QaPnpmPackageDirectory -Stage $stage -Package 'expo-modules-core' -Version '58.2.2'
+    $coreNativePathLength = Assert-QaCoreNativePathLength -PackageDirectory $corePackage
+    Add-Content -LiteralPath (Join-Path $out 'release-note.txt') -Value "Projected Expo Modules Core deep native directory: $coreNativePathLength characters (<248)."
     if (-not $preparedStageReused) {
       & pnpm exec expo prebuild --platform android --clean
       if ($LASTEXITCODE -ne 0) { throw 'Clean Expo Android prebuild failed.' }
@@ -229,10 +232,7 @@ android {
           & .\gradlew.bat --no-daemon $configureTask "-PreactNativeArchitectures=$architecture"
           if ($LASTEXITCODE -ne 0) { throw "Expo Modules Core CMake configure failed for $architecture." }
           $cmakeRoots = @((Join-Path $stage 'apps\mobile\android'))
-          $pnpmModules = Assert-QaPathWithinRoot -Path (Join-Path $stage 'node_modules\.pnpm') -Root $stage
-          $corePackages = @(Get-ChildItem -LiteralPath $pnpmModules -Directory -Filter 'expo-modules-core@*' -ErrorAction SilentlyContinue)
-          if ($corePackages.Count -ne 1) { throw "Expected one locked Expo Modules Core package in pnpm store; found $($corePackages.Count)." }
-          $cmakeRoots += Join-Path $corePackages[0].FullName 'node_modules\expo-modules-core\android'
+          $cmakeRoots += Join-Path $corePackage 'android'
           $ninjaFiles = @()
           foreach ($root in $cmakeRoots) {
             $safeRoot = Assert-QaPathWithinRoot -Path $root -Root $stage

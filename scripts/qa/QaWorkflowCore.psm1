@@ -20,6 +20,41 @@ function Assert-QaPreparedStagePath {
   return $fullPath
 }
 
+# pnpm may hash/truncate its physical virtual-store directory names on Windows.
+# Identify the real package by its own metadata, not the parent folder prefix.
+function Find-QaPnpmPackageDirectory {
+  param([Parameter(Mandatory)][string]$Stage, [Parameter(Mandatory)][string]$Package, [Parameter(Mandatory)][string]$Version)
+  $store = Assert-QaPathWithinRoot -Path (Join-Path $Stage 'node_modules\.pnpm') -Root $Stage
+  $storeItem = Get-Item -LiteralPath $store -Force
+  if (-not $storeItem.PSIsContainer -or ($storeItem.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'QA pnpm virtual store must be a real stage-local directory.' }
+  $found = @(
+    foreach ($entry in Get-ChildItem -LiteralPath $store -Directory) {
+      if ($entry.Attributes -band [IO.FileAttributes]::ReparsePoint) { continue }
+      $candidate = Assert-QaPathWithinRoot -Path (Join-Path $entry.FullName "node_modules\$Package") -Root $store
+      if (-not (Test-Path -LiteralPath $candidate -PathType Container)) { continue }
+      $item = Get-Item -LiteralPath $candidate -Force
+      if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { continue }
+      $manifest = Get-Item -LiteralPath (Join-Path $candidate 'package.json') -Force
+      if ($manifest.PSIsContainer -or ($manifest.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw "Unsafe QA package manifest: $candidate" }
+      $metadata = Get-Content -LiteralPath $manifest.FullName -Raw | ConvertFrom-Json
+      if ($metadata.name -cne $Package -or $metadata.version -cne $Version) { throw "Unexpected QA package metadata: $candidate" }
+      $candidate
+    }
+  )
+  if ($found.Count -ne 1) { throw "Expected one locked $Package@$Version in the isolated pnpm store; found $($found.Count)." }
+  return $found[0]
+}
+
+function Assert-QaCoreNativePathLength {
+  param([Parameter(Mandatory)][string]$PackageDirectory)
+  # AGP's CMake cache uses an eight-character hash; arm64-v8a is the longer ABI.
+  # The observed native directory must fit the legacy Windows 248-character
+  # mkdir boundary even when the OS long-path policy is disabled.
+  $relative = 'android\.cxx\RelWithDebInfo\12345678\arm64-v8a\expo-modules-v2-build\CMakeFiles\expo-modules-v2.dir\expo-modules-v2\converter\decoders'
+  $path = Join-Path $PackageDirectory $relative
+  if ($path.Length -ge 248) { throw "Native Expo Modules Core directory path is $($path.Length) characters; shorten the stage-local pnpm virtual-store directory names before Gradle." }
+  return $path.Length
+}
 function Resolve-QaPrivateSpinVideoFlag {
   param([bool]$Enabled, [bool]$BackendVerified, [bool]$ClipVerified, [bool]$ApiHealthy)
   if (-not $Enabled) { return 'false' }
@@ -197,4 +232,4 @@ function Merge-QaMainApplicationRegistrations {
   }
   return $merged
 }
-Export-ModuleMember -Function Resolve-QaPrivateSpinVideoFlag, Assert-QaPathWithinRoot, Assert-QaPreparedStagePath, Test-QaMemorySamples, Get-QaStableMemorySamples, Resolve-QaArchitectures, Assert-QaGeneratedAndroidConfig, Merge-QaMainApplicationRegistrations, Assert-QaDeviceScope, Get-QaApkReport
+Export-ModuleMember -Function Find-QaPnpmPackageDirectory, Assert-QaCoreNativePathLength, Resolve-QaPrivateSpinVideoFlag, Assert-QaPathWithinRoot, Assert-QaPreparedStagePath, Test-QaMemorySamples, Get-QaStableMemorySamples, Resolve-QaArchitectures, Assert-QaGeneratedAndroidConfig, Merge-QaMainApplicationRegistrations, Assert-QaDeviceScope, Get-QaApkReport
