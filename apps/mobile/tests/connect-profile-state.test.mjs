@@ -28,7 +28,8 @@ describe("Equal profile metadata slots", () => {
     assert.equal(profileMetadataSlotHeight(17, 2, 1), 34);
     assert.equal(profileMetadataSlotHeight(17, 2, 2), 68);
     assert.equal(profileMetadataSlotHeight(15, 2, 1.3), 39);
-    assert.equal(profileMetadataSlotHeight(12, 1, 2, 6), 30);
+    assert.equal(profileMetadataSlotHeight(12, 2, 1, 17), 41);
+    assert.equal(profileMetadataSlotHeight(12, 2, 2, 17), 65);
     assert.equal(profileMetadataSlotHeight(15, 1, 0.85), 15);
     assert.equal(profileMetadataSlotHeight(15, 1, Number.NaN), 15);
   });

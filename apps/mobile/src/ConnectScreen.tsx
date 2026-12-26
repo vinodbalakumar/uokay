@@ -68,7 +68,7 @@ const ProfileCard = memo(function ProfileCard({
   const { width: screenWidth, height: screenHeight, fontScale } = useWindowDimensions();
   const locationHeight = profileMetadataSlotHeight(15, 2, fontScale);
   const languageHeight = profileMetadataSlotHeight(15, 1, fontScale);
-  const interestsHeight = profileMetadataSlotHeight(12, 1, fontScale, 6);
+  const interestsHeight = profileMetadataSlotHeight(12, 2, fontScale, 17);
   const portrait = connectProfilePhotoSize(screenWidth, screenHeight);
   const location = publicLocationPresentation(profile.showLocation, profile.locationName);
   const isOnline = online(profile);
@@ -113,7 +113,7 @@ const ProfileCard = memo(function ProfileCard({
       </View>
       <View style={[styles.metadataSlot, { minHeight: locationHeight }]}>{location ? <Pressable accessibilityRole="button" accessibilityLabel={`Open ${profile.nickname}'s profile, ${location.accessibilityLabel}`} onPress={onOpen} style={styles.metaLine}><Ionicons name="location-outline" size={15} color={colors.textMuted} /><Text translateContent={false} numberOfLines={2} style={styles.meta}>{location.text}</Text></Pressable> : null}</View>
       <View style={[styles.metadataSlot, { minHeight: languageHeight }]}>{profile.languages.length ? <View style={styles.metaLine}><Ionicons name="globe-outline" size={15} color={colors.textMuted} /><Text numberOfLines={1} style={styles.meta}>{profile.languages.join(" · ")}</Text></View> : null}</View>
-      <View style={[styles.metadataSlot, { minHeight: interestsHeight }]}>{profile.interests.length ? <View style={styles.interests}>{profile.interests.slice(0, 2).map(interest => <View key={interest} style={styles.interestChip}><Text translateContent={false} numberOfLines={1} style={styles.interestText}>{interest}</Text></View>)}</View> : null}</View>
+      <View style={[styles.metadataSlot, { minHeight: interestsHeight }]}>{profile.interests.length ? <View style={styles.interests}>{profile.interests.slice(0, 2).map(interest => <View key={interest} style={styles.interestChip}><Text translateContent={false} accessibilityLabel={interest} numberOfLines={1} style={styles.interestText}>{interest}</Text></View>)}</View> : null}</View>
       <View style={styles.callRow}>{callButton("AUDIO")}{callButton("VIDEO")}</View>
     </View>
   </View>;
@@ -349,7 +349,7 @@ const styles = StyleSheet.create({
   metaLine: { minWidth: 0, flexDirection: "row", alignItems: "center", gap: 5 },
   metadataSlot: { minWidth: 0, justifyContent: "center" },
   meta: { flex: 1, minWidth: 0, color: colors.textSecondary, fontSize: 11, lineHeight: 15, includeFontPadding: false },
-  interests: { minWidth: 0, flexDirection: "row", columnGap: 7 },
+  interests: { minWidth: 0, flexDirection: "row", flexWrap: "wrap", columnGap: 7, rowGap: 5 },
   interestChip: { maxWidth: "100%", minWidth: 0, flexShrink: 1, paddingHorizontal: 8, paddingVertical: 3, borderRadius: radius.pill, backgroundColor: colors.pinkSurface },
   interestText: { color: colors.textPrimary, fontSize: 9, lineHeight: 12, includeFontPadding: false, fontWeight: "700" },
   callRow: { marginTop: "auto", flexDirection: "row", gap: 8, paddingTop: 3 },
