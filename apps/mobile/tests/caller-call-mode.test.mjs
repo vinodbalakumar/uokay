@@ -30,7 +30,7 @@ test("caller own mode gating agrees with match eligibility and preserves the oth
 
 test("central direct-call action rejects caller-disabled mode before permission prompts or API request", () => {
   const body = app.slice(app.indexOf("const callProfile = async"), app.indexOf("const openCreatorRoom"));
-  assert.match(body, /if \(!callerAllowsCallMode\(session\.user, mode\)\) \{ notify\(callerCallModeDisabledHint\(mode\), true\); return; \}/);
+  assert.match(body, /if \(!callerAllowsCallMode\(session\.user, mode\)\) \{ fail\(callerCallModeDisabledHint\(mode\)\); return; \}/);
   assert.ok(body.indexOf("callerAllowsCallMode") < body.indexOf("requestCallPermissions"));
   assert.ok(body.indexOf("requestCallPermissions") < body.indexOf("startDirectCall"));
 });

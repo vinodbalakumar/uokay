@@ -360,6 +360,7 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
   const [randomPricing, setRandomPricing] = useState<RandomConnectPricing | null>(null);
   const [randomPricingError, setRandomPricingError] = useState(false);
   const [message, setMessage] = useState("");
+  const [sessionCallError, setSessionCallError] = useState<{ userId: string; text: string } | null>(null);
   const [error, setError] = useState(false);
   const [profiles, setProfiles] = useState<UserProfile[]>([]);
   const [offlineProfiles, setOfflineProfiles] = useState<UserProfile[]>([]);
@@ -1366,7 +1367,7 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
 
   const randomCallModeChoices = getRandomCallModeChoices(session?.user);
   const randomCallModes = randomCallModeChoices.filter(choice => choice.enabled).map(choice => choice.mode);
-  const requestCallPermissions = async (mode: CallMode) => {
+  const requestCallPermissions = async (mode: CallMode, report: (text: string, isError?: boolean) => void = notify) => {
     if (callPermissionCheckRef.current) return false;
     callPermissionCheckRef.current = true;
     try {
@@ -1374,13 +1375,13 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
       const currentMicrophone = await getRecordingPermissionsAsync();
       const microphone = shouldRequestContextualPermission(currentMicrophone, true, AppState.currentState === "active")
         ? await requestRecordingPermissionsAsync() : currentMicrophone;
-      if (!microphone.granted) { notify("Allow microphone access in device settings before starting a call.", true); return false; }
+      if (!microphone.granted) { report("Allow microphone access in device settings before starting a call.", true); return false; }
       if (mode === "VIDEO") {
         if (AppState.currentState !== "active") return false;
         const currentCamera = await ImagePicker.getCameraPermissionsAsync();
         const camera = shouldRequestContextualPermission(currentCamera, true, AppState.currentState === "active")
           ? await ImagePicker.requestCameraPermissionsAsync() : currentCamera;
-        if (!camera.granted) { notify("Allow camera access in device settings before starting a video call.", true); return false; }
+        if (!camera.granted) { report("Allow camera access in device settings before starting a video call.", true); return false; }
       }
       // Android's ongoing-call notification is optional; denial does not block the call.
       // Ask only from this intended call action, never during recovery/startup.
@@ -1394,7 +1395,7 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
       }
       return AppState.currentState === "active";
     } catch {
-      notify("We couldn't check call permissions. Please try again.", true);
+      report("We couldn't check call permissions. Please try again.", true);
       return false;
     } finally { callPermissionCheckRef.current = false; }
   };
@@ -1456,15 +1457,17 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
     setRandomSheetOpen(true);
   };
 
-  const callProfile = async (target: UserProfile, mode: CallMode) => {
+  const callProfile = async (target: UserProfile, mode: CallMode, onFailure?: (text: string) => void) => {
+    let reported = false;
+    const fail = (text: string) => { reported = true; notify(text, true); onFailure?.(text); };
     if (!session || callStartingRef.current) return;
-    if (busy) { notify("Another action is still processing. Please try again.", true); return; }
-    if (!callerAllowsCallMode(session.user, mode)) { notify(callerCallModeDisabledHint(mode), true); return; }
+    if (busy) { fail("Another action is still processing. Please try again."); return; }
+    if (!callerAllowsCallMode(session.user, mode)) { fail(callerCallModeDisabledHint(mode)); return; }
     callStartingRef.current = true;
     const controller = new AbortController();
     let timeout: ReturnType<typeof setTimeout> | undefined;
     try {
-      if (!await requestCallPermissions(mode)) return;
+      if (!await requestCallPermissions(mode, fail)) { if (!reported) fail("Call was not started. Please try again."); return; }
       setBusy(true); setMessage("");
       userEndedCallIdRef.current = null;
       timeout = setTimeout(() => controller.abort(), 15_000);
@@ -1476,8 +1479,8 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
         // The request may have reached the server before its response was lost.
         // Reconcile before a retry rather than blindly creating a second call.
         const current = await reconcileCurrentCall(session, true);
-        if (!current) notify("Call connection could not be confirmed. Please try again.", true);
-      } else notify(errorText(e), true);
+        if (!current) fail("Call connection could not be confirmed. Please try again.");
+      } else fail(errorText(e));
     }
     finally {
       if (timeout) clearTimeout(timeout);
@@ -1910,7 +1913,9 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
     ],
   ));
   const historyPage = session ? <SessionsScreen session={session} balance={demoBalance} balanceLoading={balanceLoading} onWallet={openWallet} initialTab={sessionsInitialTab} onTabChange={setSessionsInitialTab}
-    onCall={(profile, mode) => void callProfile(profile, mode)}
+    onCall={(profile, mode) => { const userId = session.user.id; setSessionCallError(null); void callProfile(profile, mode, text => { if (sessionRef.current?.user.id === userId) setSessionCallError({ userId, text }); }); }}
+    callStartError={sessionCallError?.userId === session.user.id ? sessionCallError.text : ""}
+    onDismissCallError={() => setSessionCallError(null)}
     onProfile={profile => openPerson(profile,"history",sessionsInitialTab==="favourites")}
     onReport={startReport}
     onBlock={blockFromSessions}

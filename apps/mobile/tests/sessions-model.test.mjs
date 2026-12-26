@@ -96,7 +96,7 @@ test("Recents and Favourites reload current presence and route calls through the
   assert.match(screen, /void loadFavouritesRef.current\(\)/);
   assert.match(screen, /onPress=\{\(\) => dispatchSessionCall\(profile, caller, "AUDIO", callsEnabled && !isBlocked && !changing, onCall\)\}/);
   assert.match(screen, /onPress=\{\(\) => dispatchSessionCall\(profile, caller, "VIDEO", callsEnabled && !changing, onCall\)\}/);
-  assert.match(app, /<SessionsScreen[\s\S]*?onCall=\{\(profile, mode\) => void callProfile\(profile, mode\)\}/);
+  assert.match(app, /<SessionsScreen[\s\S]*?onCall=\{\(profile, mode\) => \{[^\n]*?void callProfile\(profile, mode, text =>/);
   assert.match(app, /previous.online === profile.online/);
   assert.match(app, /online: profile.online/);
   assert.match(app, /startDirectCall\(session, target.id, mode, controller.signal\)/);
@@ -163,4 +163,14 @@ test("legacy unknown Recents peer uses only an exact fresh saved profile and nev
   assert.equal(resolveHistoryPeer({participant:busy}, [saved], now, now), busy);
   assert.equal(freshCallPresence(null, now), false);
   assert.equal(freshCallPresence(now, now), true);
+});
+
+test("Sessions call failures have visible, account-scoped feedback instead of a silent tap", () => {
+  const app = readFileSync(join(import.meta.dirname, "../App.tsx"), "utf8");
+  const screen = readFileSync(join(import.meta.dirname, "../src/SessionsScreen.tsx"), "utf8");
+  assert.match(app, /const callProfile = async[\s\S]*?notify\(text, true\); onFailure\?\.\(text\)/);
+  assert.match(app, /requestCallPermissions\(mode, fail\)/);
+  assert.match(app, /else fail\(errorText\(e\)\)/);
+  assert.match(app, /sessionRef\.current\?\.user\.id === userId\) setSessionCallError/);
+  assert.match(screen, /testID="sessions-call-error"[\s\S]*?accessibilityRole="alert"[\s\S]*?\{callStartError\}/);
 });

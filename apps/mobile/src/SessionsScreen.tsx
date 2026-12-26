@@ -20,7 +20,7 @@ import { CardPresenceLabel } from "./CardPresenceLabel";
 type Tab = "recents" | "favourites";
 type MenuTarget = { profile: UserProfile; x: number; y: number };
 
-export function SessionsScreen({ session, balance, balanceLoading, onWallet, onCall, onProfile, onReport, onBlock, active, callBusy, initialTab = "recents", onTabChange }: {
+export function SessionsScreen({ session, balance, balanceLoading, onWallet, onCall, onProfile, onReport, onBlock, active, callBusy, callStartError, onDismissCallError, initialTab = "recents", onTabChange }: {
   session: AuthSession;
   balance: number | null;
   balanceLoading: boolean;
@@ -31,6 +31,8 @@ export function SessionsScreen({ session, balance, balanceLoading, onWallet, onC
   onBlock: (profile: UserProfile) => Promise<boolean>;
   active: boolean;
   callBusy: boolean;
+  callStartError?: string;
+  onDismissCallError?: () => void;
   initialTab?: "recents" | "favourites";
   onTabChange?: (tab: "recents" | "favourites") => void;
 }) {
@@ -229,6 +231,7 @@ export function SessionsScreen({ session, balance, balanceLoading, onWallet, onC
         <SessionTab testID="history-tab-recents" active={tab === "recents"} label="Recents" icon="time-outline" onPress={() => { setMenu(null); setTab("recents"); onTabChange?.("recents"); }} />
         <SessionTab testID="history-tab-favourites" active={tab === "favourites"} label="Favourites" icon="heart-outline" onPress={() => { setMenu(null); setTab("favourites"); onTabChange?.("favourites"); }} />
       </View>
+      {callStartError ? <View testID="sessions-call-error" style={styles.error} accessibilityRole="alert" accessibilityLiveRegion="polite"><Text style={styles.errorText}>{callStartError}</Text><Pressable accessibilityRole="button" accessibilityLabel="Dismiss call message" onPress={onDismissCallError} style={styles.retry}><Ionicons name="close" size={18} color={colors.textSecondary} /></Pressable></View> : null}
       {tab === "recents" ? <SectionList
         style={styles.list}
         contentContainerStyle={styles.listContent}
