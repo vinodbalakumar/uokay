@@ -25,6 +25,7 @@ export const configuration = {
       ? configuredSecret
       : randomBytes(48).toString("base64url"),
   durableDirectIncomingCallPushEnabled: process.env.DURABLE_DIRECT_INCOMING_CALL_PUSH_ENABLED?.trim().toLowerCase() === "true",
+  backgroundWaitingRoomEnabled: process.env.BACKGROUND_WAITING_ROOM_ENABLED?.trim().toLowerCase() === "true",
   backgroundIncomingCallLeaseEnabled: process.env.BACKGROUND_INCOMING_CALL_LEASE_ENABLED?.trim().toLowerCase() === "true",
   nativeIncomingCallPushEnabled: process.env.NATIVE_INCOMING_CALL_PUSH_ENABLED?.trim().toLowerCase() === "true",
   nativePushTokenEncryptionKey: process.env.NATIVE_PUSH_TOKEN_ENCRYPTION_KEY?.trim() || null,

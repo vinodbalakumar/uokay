@@ -60,6 +60,13 @@ describe("incoming random waiting lease",()=>{
     await expect(f.service.leaveWaitingRoom(owner,second.id)).resolves.toEqual({left:true});
     expect(f.rows.get(owner)).toEqual({waitingCallLeaseId:null,waitingCallMode:null,waitingCallExpiresAt:null});
   });
+  it("fails background admission closed without modifying any ordinary waiting lease", async()=>{
+    const f=fixture();
+    const joined=await f.service.joinWaitingRoom(owner,"VIDEO");
+    const prior={...f.rows.get(owner)};
+    await expect(f.service.enableBackgroundWaiting(owner,"sid",joined.id,"installation","registration")).rejects.toMatchObject({response:{code:"BACKGROUND_WAITING_UNAVAILABLE"}});
+    expect(f.rows.get(owner)).toEqual(prior);
+  });
   it("only random receiving scope uses selected mode while active; expiry falls back to saved mode",()=>{
     const now=new Date("2026-12-25T00:00:00Z");
     expect(randomReceiverModeAvailability("AUDIO",now)).toEqual({AND:[{OR:[

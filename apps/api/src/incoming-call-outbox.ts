@@ -1,6 +1,7 @@
 import { Prisma } from "@prisma/client";
 import type { NativePushProvider } from "./native-push.service.js";
 import type { PrismaService } from "./prisma.service.js";
+import { readBackgroundWaiting } from "./background-waiting.service.js";
 import { configuration } from "./config.js";
 
 /** Direct foreground ring only. Must execute in the same transaction as ring
@@ -65,6 +66,12 @@ export async function processDirectRingPush(prisma: PrismaService, provider: Nat
           call.receiverId !== row.recipientUserId || call.status !== "RINGING" ||
           call.initiator.status !== "ACTIVE" || !call.initiator.dateOfBirth || call.initiator.dateOfBirth > adultCutoff ||
           call.initiator.presencePreference !== "ONLINE" || !provider.supports(r.provider, r.environment)) { await finish("CANCELLED"); continue; }
+      if (call.receiverBackgroundRegistrationId) {
+        if (call.receiverBackgroundRegistrationId !== r.id || !call.receiverWaitingLeaseId ||
+            call.initiator.offlineSinceAt !== null || !call.initiator.lastSeenAt || call.initiator.lastSeenAt <= new Date(current.getTime() - 5 * 60_000)) { await finish("CANCELLED"); continue; }
+        const binding = await readBackgroundWaiting(prisma, r.id, call.mode, (p, e) => provider.supports(p, e), current);
+        if (!binding || binding.waitingLeaseId !== call.receiverWaitingLeaseId || binding.sessionId !== row.sessionId || binding.installationId !== row.installationId) { await finish("CANCELLED"); continue; }
+      }
       const parties: [string, string] = [call.initiatorId, row.recipientUserId];
       const [blocked, busy, stillRinging, exact] = await Promise.all([
         prisma.userBlock.findFirst({ where: { OR: [{ blockerId: parties[0], blockedId: parties[1] }, { blockerId: parties[1], blockedId: parties[0] }] }, select: { id: true } }),
@@ -76,6 +83,10 @@ export async function processDirectRingPush(prisma: PrismaService, provider: Nat
       ]);
       if (blocked || busy || !stillRinging || !exact) { await finish("CANCELLED"); continue; }
       if (row.expiresAt.getTime() <= Date.now()) { await finish("EXPIRED"); continue; }
+      if (call.receiverBackgroundRegistrationId) {
+        const last = await readBackgroundWaiting(prisma, r.id, call.mode, (p, e) => provider.supports(p, e), new Date());
+        if (!last || last.waitingLeaseId !== call.receiverWaitingLeaseId || last.sessionId !== row.sessionId || last.installationId !== row.installationId) { await finish("CANCELLED"); continue; }
+      }
       await provider.send({ provider: r.provider, environment: r.environment, token: decrypt(r), event: "INCOMING_CALL", payload: { route: "call", callId: call.id }, idempotencyKey: row.idempotencyKey, expiresAt: row.expiresAt });
       await finish("DELIVERED");
     } catch {

@@ -11,6 +11,8 @@ import { applyProviderPresenceEvent, classifyCallMediaWebhook, summarizeCallMedi
 import { configuration } from "./config.js";
 import { qaRtcPairAllowed } from "./qa-rtc-pair.js";
 import { PrismaService } from "./prisma.service.js";
+import { waitingRoomOriginFor } from "./background-waiting-policy.js";
+import { backgroundWaitingReady, grantBackgroundWaiting, readBackgroundWaiting } from "./background-waiting.service.js";
 import { enqueueDirectRingPush } from "./incoming-call-outbox.js";
 import { NativePushDispatcher } from "./native-push.service.js";
 import { calculateAge, toUserProfile } from "./users.js";
@@ -38,11 +40,24 @@ export class CallsService {
     });
   }
 
-  async renewWaitingRoom(userId: string, id: string): Promise<CallWaitingLease> {
+  async enableBackgroundWaiting(userId: string, sessionId: string, waitingId: string, installationId: string, registrationId: string) {
+    return this.prisma.$transaction(tx => grantBackgroundWaiting(tx, userId, sessionId, waitingId, installationId, registrationId,
+      (provider, environment) => this.nativePush?.canDeliverIncomingTo(provider, environment) ?? false));
+  }
+
+  async renewWaitingRoom(userId: string, id: string, sessionId?: string): Promise<CallWaitingLease> {
     return this.prisma.$transaction(async tx => {
       await lockMatchmakingUsers(tx, [userId]);
       const now = new Date();
       if (!await isWaitingPresenceEligible(tx, userId, now) || await hasEngagedCall(tx, userId)) throw new ConflictException({ code: "WAITING_NOT_AVAILABLE", message: "Waiting ended because your call availability changed." });
+      if (backgroundWaitingReady() && sessionId) {
+        const bound = await tx.backgroundCallLease.findFirst({ where: { userId, sessionId, waitingLeaseId: id, revokedAt: null, expiresAt: { gt: now } }, select: { registrationId: true, waitingMode: true } });
+        if (bound?.waitingMode) {
+          const valid = await readBackgroundWaiting(tx, bound.registrationId, bound.waitingMode, (p, e) => this.nativePush?.canDeliverIncomingTo(p, e) ?? false, now);
+          if (!valid) throw new ConflictException({ code: "WAITING_NOT_AVAILABLE", message: "Background waiting ended. Join again." });
+          return { id, mode: bound.waitingMode, expiresAt: valid.expiresAt.toISOString() };
+        }
+      }
       const current = await tx.user.findFirst({ where: { id: userId, waitingCallLeaseId: id, waitingCallExpiresAt: { gt: now } }, select: { waitingCallMode: true } });
       if (!current?.waitingCallMode) throw new NotFoundException({ code: "WAITING_EXPIRED", message: "Your waiting room expired. Join again." });
       const expiresAt = new Date(now.getTime() + WAITING_CALL_TTL_MS);
@@ -57,6 +72,7 @@ export class CallsService {
     await this.prisma.$transaction(async tx => {
       await lockMatchmakingUsers(tx, [userId]);
       await tx.user.updateMany({ where: { id: userId, waitingCallLeaseId: id }, data: { waitingCallLeaseId: null, waitingCallMode: null, waitingCallExpiresAt: null } });
+      if (backgroundWaitingReady()) await tx.backgroundCallLease.updateMany({ where: { userId, waitingLeaseId: id, revokedAt: null }, data: { revokedAt: new Date() } });
     });
     return { left: true };
   }
@@ -127,6 +143,7 @@ export class CallsService {
     // those locks in the opposite order from direct calls can deadlock.
     const endedRooms = await this.prisma.$transaction(tx => expireStaleCallSessions(tx, new Date()));
     await closeLiveKitCallRooms(endedRooms);
+    let durableBackgroundRingId: string | null = null;
     const result = await this.prisma.$transaction(async (tx) => {
       const selectedProvider = requireUsableCallProvider(await rtcProviderForNewMatch(tx));
       const excluded = new Set([userId]);
@@ -187,6 +204,8 @@ export class CallsService {
         }
 
         if (!candidate) {
+          const waitingRing = await this.matchBackgroundWaiting(tx, userId, matcher, preferences, selectedProvider, excluded);
+          if (waitingRing) { durableBackgroundRingId = waitingRing.id; return waitingRing; }
           const queued = await tx.callSession.create({
             data: {
               initiatorId: userId,
@@ -237,8 +256,48 @@ export class CallsService {
         return this.toWire(call, call.receiver);
       }
     });
-    this.notifyCommittedRing(result);
+    if (durableBackgroundRingId !== result.id) this.notifyCommittedRing(result);
     return result;
+  }
+  /** Opted-in random Waiting Room fallback only, not ordinary direct calls.
+   * Caller row lock already held; take candidate rows with SKIP LOCKED. A
+   * background ring is never committed without its exact device outbox row. */
+  private async matchBackgroundWaiting(
+    tx: Prisma.TransactionClient,
+    callerId: string,
+    matcher: { gender: "MALE" | "FEMALE" | "OTHER" | null; discoveryPreference: "WOMEN" | "MEN" | "EVERYONE" | null } | null,
+    preferences: MatchPreferences,
+    provider: string,
+    excluded: Set<string>,
+  ): Promise<CallSession | null> {
+    if (!backgroundWaitingReady() || !this.nativePush) return null;
+    const ready = (p: Parameters<NativePushDispatcher["canDeliverIncomingTo"]>[0], e: Parameters<NativePushDispatcher["canDeliverIncomingTo"]>[1]) => this.nativePush?.canDeliverIncomingTo(p, e) ?? false;
+    const now = new Date();
+    const candidates = await tx.backgroundCallLease.findMany({
+      where: { userId: { notIn: [...excluded] }, waitingLeaseId: { not: null }, waitingMode: preferences.mode, revokedAt: null, expiresAt: { gt: now } },
+      orderBy: { issuedAt: "desc" }, take: MATCH_SEARCH_LIMIT, select: { registrationId: true, userId: true },
+    });
+    for (const candidate of candidates) {
+      if (!await tryLockMatchmakingCandidate(tx, candidate.userId)) continue;
+      const fresh = new Date();
+      if (!await isCurrentCallEligible(tx, callerId, preferences.mode, fresh) || await hasEngagedCall(tx, callerId)) return null;
+      const binding = await readBackgroundWaiting(tx, candidate.registrationId, preferences.mode, ready, fresh);
+      if (!binding || binding.userId !== candidate.userId) continue;
+      const receiver = binding.registration.user;
+      if (!matchesRequestedProfile(receiver, preferences) || !isDiscoveryPreferenceCompatible(matcher, receiver) || await hasEngagedCall(tx, receiver.id)) continue;
+      const blocked = await tx.userBlock.findFirst({ where: { OR: [{ blockerId: callerId, blockedId: receiver.id }, { blockerId: receiver.id, blockedId: callerId }] }, select: { id: true } });
+      if (blocked) continue;
+      const expiry = new Date(Math.min(fresh.getTime() + 30_000, binding.expiresAt.getTime(), binding.registration.session.expiresAt?.getTime() ?? Infinity));
+      if (expiry.getTime() <= fresh.getTime() + 1000) continue;
+      const call = await tx.callSession.create({ data: { initiatorId: callerId, receiverId: receiver.id,
+        receiverWaitingLeaseId: binding.waitingLeaseId!, receiverBackgroundRegistrationId: binding.registrationId,
+        mode: preferences.mode, status: "RINGING", provider }, include: { receiver: true } });
+      await tx.incomingCallPushDelivery.create({ data: { callId: call.id, registrationId: binding.registrationId,
+        recipientUserId: receiver.id, sessionId: binding.sessionId, installationId: binding.installationId,
+        idempotencyKey: `incoming:${call.id}:${binding.registrationId}`, availableAt: fresh, expiresAt: expiry } });
+      return this.toWire(call, call.receiver);
+    }
+    return null;
   }
 
   private async matchQueuedRequest(
@@ -390,7 +449,7 @@ export class CallsService {
       if (!call) throw new NotFoundException({ code: "CALL_NOT_FOUND", message: "Call not found." });
     }
     const participant = call.initiatorId === userId ? call.receiver : call.initiator;
-    return this.toWire(call, participant);
+    return { ...this.toWire(call, participant), ...waitingRoomOriginFor(call, userId) };
   }
 
   async mediaStatus(userId: string, callId: string): Promise<CallMediaStatus> {
@@ -522,7 +581,7 @@ export class CallsService {
     if (!call) return null;
     const incoming = call.receiverId === userId;
     const participant = incoming ? call.initiator : call.receiver;
-    return { ...this.toWire(call, participant), direction: incoming ? "INCOMING" : "OUTGOING" };
+    return { ...this.toWire(call, participant), ...waitingRoomOriginFor(call, userId), direction: incoming ? "INCOMING" : "OUTGOING" };
   }
 
   async getMediaToken(userId: string, callId: string): Promise<{ serverUrl: string; participantToken: string }> {
@@ -567,7 +626,7 @@ export class CallsService {
     return { serverUrl: configuration.livekitUrl, participantToken: await token.toJwt() };
   }
 
-  async accept(userId: string, callId: string): Promise<CallSession> {
+  async accept(userId: string, callId: string, sessionId?: string): Promise<CallSession> {
     return this.prisma.$transaction(async (tx) => {
       let call = await tx.callSession.findUnique({ where: { id: callId } });
       if (!call) throw new NotFoundException({ code: "CALL_NOT_FOUND", message: "Call not found." });
@@ -580,7 +639,7 @@ export class CallsService {
         if (missed.count === 1) {
           const updated = await tx.callSession.findUnique({ where: { id: callId }, include: { initiator: true, receiver: true } });
           if (!updated) throw new NotFoundException({ code: "CALL_NOT_FOUND", message: "Call not found." });
-          return this.toWire(updated, updated.initiator);
+          return { ...this.toWire(updated, updated.initiator), ...waitingRoomOriginFor(updated, userId) };
         }
         throw new ForbiddenException({ code: "CALL_NOT_ACCEPTABLE", message: "This call can no longer be accepted." });
       }
@@ -588,6 +647,14 @@ export class CallsService {
         throw new ForbiddenException({ code: "CALL_NOT_ACCEPTABLE", message: "This call cannot be accepted by this account." });
       }
       const now = new Date();
+      if (call.receiverBackgroundRegistrationId) {
+        if (!sessionId) throw new ForbiddenException({ code: "CALL_NOT_ACCEPTABLE", message: "The original receiving session is required." });
+        const lease = await readBackgroundWaiting(tx, call.receiverBackgroundRegistrationId, call.mode, (p, e) => this.nativePush?.canDeliverIncomingTo(p, e) ?? false, now);
+        const delivery = await tx.incomingCallPushDelivery.findFirst({ where: { callId, registrationId: call.receiverBackgroundRegistrationId, recipientUserId: userId, sessionId, expiresAt: { gt: now }, status: { in: ["PENDING", "PROCESSING", "DELIVERED"] } } });
+        if (!sessionId || !lease || lease.sessionId !== sessionId || lease.waitingLeaseId !== call.receiverWaitingLeaseId || !delivery || delivery.installationId !== lease.installationId) {
+          throw new ForbiddenException({ code: "CALL_NOT_ACCEPTABLE", message: "This background Waiting Room invitation expired or was revoked." });
+        }
+      }
       const receiverEligible = await isCurrentCallEligible(tx, userId, call.mode, now, Boolean(call.receiverWaitingLeaseId));
       const initiatorEligible = await isCurrentCallEligible(tx, call.initiatorId, call.mode, now);
       if (!receiverEligible || !initiatorEligible) {
@@ -618,7 +685,7 @@ export class CallsService {
         where: { id: callId }, include: { initiator: true, receiver: true },
       });
       if (!updated) throw new NotFoundException({ code: "CALL_NOT_FOUND", message: "Call not found." });
-      return this.toWire(updated, updated.initiator);
+      return { ...this.toWire(updated, updated.initiator), ...waitingRoomOriginFor(updated, userId) };
     });
   }
 

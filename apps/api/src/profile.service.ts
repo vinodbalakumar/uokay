@@ -89,7 +89,7 @@ export class ProfileService {
     let transitionKey: string | null = null;
     let transitionAt: Date | null = null;
     const user = await this.prisma.$transaction(async (tx) => {
-      if (patch.presencePreference !== undefined) {
+      if (patch.presencePreference !== undefined || patch.audioCallsEnabled !== undefined || patch.videoCallsEnabled !== undefined) {
         await tx.$queryRaw<Array<{ id: string }>>`SELECT "id" FROM "users" WHERE "id" = ${userId}::uuid FOR UPDATE`;
       }
       const current = await tx.user.findUnique({ where: { id: userId }, include: { defaultAvatar: true } });
@@ -173,6 +173,11 @@ export class ProfileService {
         }
       }
 
+      if ((patch.presencePreference !== undefined && patch.presencePreference !== "ONLINE") ||
+          (patch.audioCallsEnabled === false && current.waitingCallMode === "AUDIO") ||
+          (patch.videoCallsEnabled === false && current.waitingCallMode === "VIDEO")) {
+        data.waitingCallLeaseId = null; data.waitingCallMode = null; data.waitingCallExpiresAt = null;
+      }
       await tx.user.update({ where: { id: userId }, data, select: { id: true } });
       if (patch.presencePreference !== undefined) {
         const now = new Date();

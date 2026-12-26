@@ -31,7 +31,7 @@ export async function grantBackgroundLease(tx: Prisma.TransactionClient, provide
   if (expiresAt <= now) throw new ForbiddenException({ code: "BACKGROUND_CALL_REGISTRATION_INVALID", message: "The session expired." });
   // Refresh registration timestamp on explicit lease grant only, so older registrations cannot authorize a future lease.
   await tx.nativePushRegistration.update({ where: { id: registrationId }, data: { updatedAt: now } });
-  await tx.backgroundCallLease.upsert({ where: { registrationId }, create: { registrationId, userId, sessionId, installationId, issuedAt: now, expiresAt }, update: { userId, sessionId, installationId, issuedAt: now, expiresAt, revokedAt: null } });
+  await tx.backgroundCallLease.upsert({ where: { registrationId }, create: { registrationId, userId, sessionId, installationId, issuedAt: now, expiresAt }, update: { userId, sessionId, installationId, issuedAt: now, expiresAt, revokedAt: null, waitingLeaseId: null, waitingMode: null, waitingTokenHash: null } });
   return { expiresAt: expiresAt.toISOString() };
 }
 

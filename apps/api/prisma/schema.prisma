@@ -580,6 +580,7 @@ model CallSession {
   receiverProviderPresent   Boolean?
   receiverProviderEventAt   BigInt?
   receiverWaitingLeaseId   String?        @db.Uuid
+  receiverBackgroundRegistrationId String? @db.Uuid
   initiator      User           @relation("CallInitiator", fields: [initiatorId], references: [id], onDelete: Cascade)
   receiver       User?          @relation("CallReceiver", fields: [receiverId], references: [id], onDelete: SetNull)
   gifts          CallGift[]
@@ -1393,6 +1394,9 @@ model BackgroundCallLease {
   issuedAt DateTime @map("issued_at") @db.Timestamptz
   expiresAt DateTime @map("expires_at") @db.Timestamptz
   revokedAt DateTime? @map("revoked_at") @db.Timestamptz
+  waitingLeaseId String? @map("waiting_lease_id") @db.Uuid
+  waitingMode CallMode? @map("waiting_mode")
+  waitingTokenHash String? @map("waiting_token_hash") @db.Char(64)
   registration NativePushRegistration @relation(fields: [registrationId], references: [id], onDelete: Cascade)
   @@index([userId, expiresAt])
   @@map("background_call_leases")

@@ -146,6 +146,10 @@ export class SelectedCatalogueIdsDto {
   ids!: string[];
 }
 
+export class EnableBackgroundWaitingDto {
+  @IsUUID() installationId!: string;
+  @IsUUID() registrationId!: string;
+}
 export class JoinWaitingCallDto {
   @IsIn(["AUDIO", "VIDEO"])
   mode!: "AUDIO" | "VIDEO";

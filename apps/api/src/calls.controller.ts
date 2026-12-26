@@ -1,7 +1,7 @@
 import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Patch, Post, Query, UseGuards } from "@nestjs/common";
 import type { CallFeedback, CallHistoryItem, CallSession, MatchPreferences } from "@uokay/contracts";
 import { CurrentUser, type UserClaims } from "./current-user.decorator.js";
-import { JoinWaitingCallDto, StartCallDto, SubmitCallFeedbackDto } from "./dto.js";
+import { EnableBackgroundWaitingDto, JoinWaitingCallDto, StartCallDto, SubmitCallFeedbackDto } from "./dto.js";
 import { data } from "./http.js";
 import { CallsService } from "./calls.service.js";
 import { getRandomConnectPricing } from "./call-pricing.js";
@@ -41,9 +41,15 @@ export class CallsController {
     return data(await this.calls.joinWaitingRoom(user.sub, body.mode));
   }
 
+  @Post("waiting-room/:id/background")
+  @HttpCode(HttpStatus.OK)
+  async enableBackgroundWaiting(@CurrentUser() user: UserClaims, @Param("id", ParseUUIDPipe) id: string, @Body() body: EnableBackgroundWaitingDto) {
+    return data(await this.calls.enableBackgroundWaiting(user.sub, user.sid, id, body.installationId, body.registrationId));
+  }
+
   @Patch("waiting-room/:id")
   async renewWaiting(@CurrentUser() user: UserClaims, @Param("id", ParseUUIDPipe) id: string) {
-    return data(await this.calls.renewWaitingRoom(user.sub, id));
+    return data(await this.calls.renewWaitingRoom(user.sub, id, user.sid));
   }
 
   @Delete("waiting-room/:id")
@@ -85,7 +91,7 @@ export class CallsController {
   @Post(":id/accept")
   @HttpCode(HttpStatus.OK)
   async accept(@CurrentUser() user: UserClaims, @Param("id", ParseUUIDPipe) id: string): Promise<{ data: CallSession }> {
-    return data(await this.calls.accept(user.sub, id));
+    return data(await this.calls.accept(user.sub, id, user.sid));
   }
 
   @Post(":id/end")

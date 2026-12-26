@@ -125,6 +125,9 @@ export class NativePushDispatcher implements OnModuleInit, OnModuleDestroy {
     this.vault = new NativePushTokenVault(encodedKey ?? configuration.nativePushTokenEncryptionKey);
   }
 
+  canDeliverIncomingTo(provider: ProviderName, environment: NativePushEnvironment): boolean {
+    return this.vault.configured && Boolean(this.provider?.supports(provider, environment));
+  }
   onModuleInit(): void {
     this.workerTimer = setInterval(() => { void this.processDueDeliveries().catch(() => undefined); }, 5_000);
     this.workerTimer.unref?.();

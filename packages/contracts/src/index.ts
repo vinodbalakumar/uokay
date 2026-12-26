@@ -296,6 +296,8 @@ export interface CallSession {
   status: CallStatus;
   /** Present when a match response may already be an incoming request. */
   direction?: "INCOMING" | "OUTGOING";
+  /** True only for the authenticated receiver of a Waiting Room invitation. */
+  waitingRoomOrigin?: boolean;
   participant: UserProfile | null;
   startedAt: string | null;
   endedAt: string | null;

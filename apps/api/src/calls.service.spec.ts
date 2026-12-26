@@ -149,6 +149,18 @@ describe("CallsService state transitions", () => {
     }));
   });
 
+  it("exposes Waiting Room origin only to the receiving account, without leaking lease IDs", async () => {
+    const ringing = { ...call(otherId, viewerId, "RINGING"), receiverWaitingLeaseId: "private-lease-id" };
+    const prisma = { user: { findFirst: async () => ({ id: viewerId }) }, callSession: { updateMany: async () => ({ count: 0 }), findFirst: async () => ringing, findUnique: async () => ringing } };
+    const service = new CallsService(prisma as unknown as PrismaService);
+    const current = await service.current(viewerId);
+    expect(current).toMatchObject({ waitingRoomOrigin: true, direction: "INCOMING" });
+    expect(JSON.stringify(current)).not.toContain("private-lease-id");
+    expect(await service.get(viewerId, ringing.id)).toMatchObject({ waitingRoomOrigin: true });
+    expect(await service.get(otherId, ringing.id)).not.toHaveProperty("waitingRoomOrigin");
+    expect(await service.current(otherId)).not.toHaveProperty("waitingRoomOrigin");
+  });
+
   it("declines only a ringing call addressed to the authenticated receiver", async () => {
     const ringing = call(otherId, viewerId, "RINGING");
     const declined = { ...ringing, status: "DECLINED" as const, endedAt: new Date() };
