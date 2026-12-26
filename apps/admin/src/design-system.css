@@ -499,3 +499,5 @@ tbody tr:hover { background: rgba(71,118,255,.045); }
 .admin-settings-summary dt { color: var(--text-strong); font-size: 13px; font-weight: 650; }
 .admin-settings-summary dd { margin: 0; color: var(--text-muted); font-size: 13px; line-height: 1.5; }
 @media (max-width: 520px) { .admin-settings-summary > div { grid-template-columns: 1fr; gap: 3px; } }
+
+.revenue-definition { display: block; max-width: 420px; margin-top: 4px; color: var(--text-muted); font-size: 12px; line-height: 1.5; font-weight: 400; }

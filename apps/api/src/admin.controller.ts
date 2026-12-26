@@ -1,4 +1,4 @@
-import { BadRequestException, Body, ConflictException, Controller, ForbiddenException, Get, HttpCode, HttpStatus, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Query, Req, UseGuards } from "@nestjs/common";
+import { BadRequestException, Body, ConflictException, Controller, ForbiddenException, Get, Header, HttpCode, HttpStatus, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Query, Req, UseGuards } from "@nestjs/common";
 import { Prisma, PublicRequestStatus } from "@prisma/client";
 import type { Request } from "express";
 import { PrismaService } from "./prisma.service.js";
@@ -22,6 +22,7 @@ import { P2P_ROUTING_READY } from "./p2p-runtime-readiness.js";
 import { callRoutingStatus, canManageCallRouting, routingSelectionDecision } from "./call-routing-policy.js";
 import { liveKitCallMediaConfigured } from "./call-media-rtc.js";
 import { configuration } from "./config.js";
+import { revenueReadiness } from "./revenue-readiness.js";
 
 function currentRoutingConfiguration() {
   return { qaPairOnly: configuration.livekitQaPairEnabled, liveKitConfigured: liveKitCallMediaConfigured(), explicitRooms: configuration.livekitCallRoomsExplicitOnly, p2pReady: P2P_ROUTING_READY };
@@ -501,6 +502,12 @@ export class AdminController {
       })),
       page, pageSize: limit, total,
     });
+  }
+
+  @Get("revenue-readiness")
+  @Header("Cache-Control", "private, no-store")
+  revenueReadiness(@CurrentAdmin() admin: AdminClaims) {
+    return data(revenueReadiness(admin.role));
   }
 
   @Get("finance")

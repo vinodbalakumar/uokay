@@ -6,6 +6,7 @@ import { QaOtpAdminSection } from "./QaOtpAdminSection";
 import { AdminSettingsSection } from "./AdminSettingsSection";
 import { ReleaseNotesSection } from "./ReleaseNotesSection";
 import { AdvertiserAnalyticsSection } from "./AdvertiserAnalyticsSection";
+import { RevenueReadinessSection } from "./RevenueReadinessSection";
 import { Icon, type IconName } from "./Icon";
 
 type SectionId = AdminSectionId;
@@ -20,6 +21,7 @@ const sections: Section[] = [
   { id: "reports", label: "Trust & safety", icon: "reports", endpoint: "/admin/reports", description: "Review reports and recorded moderation decisions.", group: "Trust & safety" },
   { id: "deletions", label: "Account deletion", icon: "deletions", endpoint: "/admin/account-deletion-requests", description: "Review requests and verify ownership before action.", group: "Trust & safety" },
   { id: "contact", label: "Contact inquiries", icon: "contact", endpoint: "/admin/contact-inquiries", description: "Review public website contact requests.", group: "Trust & safety" },
+  { id: "revenue-readiness", label: "Revenue readiness", icon: "finance", endpoint: "/admin/revenue-readiness", description: "Verified revenue sources, conversion and measurement readiness.", group: "Monetization" },
   { id: "finance", label: "UCoins ledger", icon: "finance", endpoint: "/admin/finance", description: "Non-redeemable UCoins ledger. Purchases and payouts unavailable.", group: "Monetization" },
   { id: "spin", label: "Spin & Win", icon: "spin", endpoint: "/admin/spin/config", description: "Configure rewards and review non-redeemable claims.", group: "Monetization" },
   { id: "advertiser-analytics", label: "Advertiser analytics", icon: "activity", endpoint: "/admin/advertiser-analytics", description: "Campaign, video and aggregate playback evidence. Billing disabled.", group: "Monetization" },
@@ -162,7 +164,7 @@ function AdminApp({ session, onSignOut, onPasswordChanged, theme, onThemeChange 
   const visibleIds = new Set(visibleSections.map((section) => section.id));
   const rows = useMemo(() => payload ? unwrapRows(payload) : [], [payload]);
   const record = !Array.isArray(payload) && payload ? payload : {};
-  const resourcePage = active === "overview" || active === "spin" ? undefined : page;
+  const resourcePage = active === "overview" || active === "spin" || active === "revenue-readiness" ? undefined : page;
 
   useEffect(() => {
     let alive = true;
@@ -243,7 +245,7 @@ function AdminApp({ session, onSignOut, onPasswordChanged, theme, onThemeChange 
       </header>
       <div className="page-content">
         <div className="page-heading"><div><span className="eyebrow">UOKAY OPERATIONS</span><h1>{activeSection.label}</h1><p>{activeSection.description}</p></div><button className="button button-quiet refresh-button" onClick={() => setRefreshRevision((value) => value + 1)} aria-label="Refresh section"><Icon name="refresh" size={16} /><span>Refresh</span></button></div>
-        {active === "overview" ? <Overview stats={stats} loading={loading} error={error} rows={rows} visibleIds={visibleIds} generatedAt={typeof record.generatedAt === "string" ? record.generatedAt : undefined} onNavigate={(id) => { if (!visibleIds.has(id)) return; setPage(1); setActive(id); }} /> : active === "spin" ? <SpinAdminSection config={loading || error ? null : record as unknown as SpinRewardConfig} configLoading={loading} configError={error} token={session.accessToken} page={page} refreshRevision={refreshRevision} onPage={setPage} onRefresh={() => setRefreshRevision((value) => value + 1)} onSignOut={onSignOut} /> : active === "qa-codes" ? <QaOtpAdminSection token={session.accessToken} onSignOut={onSignOut} /> : active === "settings" ? <AdminSettingsSection token={session.accessToken} role={session.admin?.role} onPasswordChanged={onPasswordChanged} onSignOut={onSignOut} /> : active === "advertiser-analytics" ? <AdvertiserAnalyticsSection token={session.accessToken} loading={loading} error={error} report={record} onRefresh={() => setRefreshRevision(value => value + 1)} onPage={setPage} /> : active === "release-notes" ? <ReleaseNotesSection token={session.accessToken} onSignOut={onSignOut} /> : <DataSection section={activeSection} loading={loading} error={error} rows={rows} page={Number(record.page ?? page)} pageSize={Number(record.pageSize ?? 20)} total={Number(record.total ?? rows.length)} totals={isRecord(record.totals) ? record.totals : {}} onPage={setPage} token={session.accessToken} canReview={session.admin?.role === "ADMIN" || session.admin?.role === "MODERATOR"} canManageSupport={session.admin?.role === "ADMIN" || session.admin?.role === "SUPPORT"} memberFilters={memberFilters} onMemberFilters={(filters) => { setPage(1); setMemberFilters(filters); }} onRefresh={() => setRefreshRevision((value) => value + 1)} />}
+        {active === "overview" ? <Overview stats={stats} loading={loading} error={error} rows={rows} visibleIds={visibleIds} generatedAt={typeof record.generatedAt === "string" ? record.generatedAt : undefined} onNavigate={(id) => { if (!visibleIds.has(id)) return; setPage(1); setActive(id); }} /> : active === "spin" ? <SpinAdminSection config={loading || error ? null : record as unknown as SpinRewardConfig} configLoading={loading} configError={error} token={session.accessToken} page={page} refreshRevision={refreshRevision} onPage={setPage} onRefresh={() => setRefreshRevision((value) => value + 1)} onSignOut={onSignOut} /> : active === "qa-codes" ? <QaOtpAdminSection token={session.accessToken} onSignOut={onSignOut} /> : active === "settings" ? <AdminSettingsSection token={session.accessToken} role={session.admin?.role} onPasswordChanged={onPasswordChanged} onSignOut={onSignOut} /> : active === "revenue-readiness" ? <RevenueReadinessSection loading={loading} error={error} report={record} /> : active === "advertiser-analytics" ? <AdvertiserAnalyticsSection token={session.accessToken} loading={loading} error={error} report={record} onRefresh={() => setRefreshRevision(value => value + 1)} onPage={setPage} /> : active === "release-notes" ? <ReleaseNotesSection token={session.accessToken} onSignOut={onSignOut} /> : <DataSection section={activeSection} loading={loading} error={error} rows={rows} page={Number(record.page ?? page)} pageSize={Number(record.pageSize ?? 20)} total={Number(record.total ?? rows.length)} totals={isRecord(record.totals) ? record.totals : {}} onPage={setPage} token={session.accessToken} canReview={session.admin?.role === "ADMIN" || session.admin?.role === "MODERATOR"} canManageSupport={session.admin?.role === "ADMIN" || session.admin?.role === "SUPPORT"} memberFilters={memberFilters} onMemberFilters={(filters) => { setPage(1); setMemberFilters(filters); }} onRefresh={() => setRefreshRevision((value) => value + 1)} />}
         <footer className="page-footer"><span>UOkay · Let's Talk.</span><span>Data shown here comes from the secured admin API. Empty or unavailable data is never filled with sample values.</span></footer>
       </div>
     </main>
@@ -259,7 +261,7 @@ export function Overview({ stats, loading, error, rows, visibleIds, onNavigate, 
     { title: "Retention & geography", detail: "Historical and geographic trends are not returned." },
     { title: "Live call review", detail: "Hidden listening and recording are not available." },
   ];
-  const shortcuts = sections.filter(item => ["users","reports","calls","rooms"].includes(item.id) && visibleIds.has(item.id));
+  const shortcuts = sections.filter(item => ["users","reports","calls","rooms","revenue-readiness"].includes(item.id) && visibleIds.has(item.id));
   return <div className="overview-content">
     <section className="panel executive-board" aria-label="Current operational metrics">
       <div className="executive-heading"><div><span className="panel-kicker">EXECUTIVE SNAPSHOT</span><h2>Operations at a glance</h2><p>Current operational data from the secured Admin API.</p></div><div className="snapshot-meta"><span className={`snapshot-status ${error ? "is-unavailable" : loading ? "is-loading" : "is-live"}`}><span />{error ? "Snapshot unavailable" : loading ? "Refreshing snapshot" : "Live API snapshot"}</span><small>{updated ? `Updated ${updated}` : "Timestamp not returned"}</small></div></div>
