@@ -26,6 +26,14 @@ export function qaSpinReadyCounts(server: QaSpinStatus | null, dailyEligible: bo
   return { qaRemaining, qaCompleted: qaRemaining === null ? null : 10 - qaRemaining, qaSpins, regularSpins, totalReady: regularSpins + qaSpins };
 }
 
+/** A completion is a historical event, not evidence that an entitlement is still unspent.
+ * Only a current server count, with no pending/ambiguous claim, may advertise readiness. */
+export function qaVideoReadyMessage(server: QaSpinStatus | null, completed: boolean, uncertain: boolean): string {
+  if (!completed || uncertain || server?.testOnly !== true || !Number.isSafeInteger(server.availableTestSpins) || server.availableTestSpins <= 0) return "";
+  const count = server.availableTestSpins;
+  return count === 1 ? "1 test video spin ready." : `${count} test video spins ready.`;
+}
+
 export type QaVideoMediaState = "checking" | "ready" | "unavailable";
 export type QaVideoAvailability = "checking" | "ready" | "unavailable" | "limit";
 export function qaVideoAvailability(server: QaSpinStatus | null, statusError: boolean, media: QaVideoMediaState): QaVideoAvailability {
