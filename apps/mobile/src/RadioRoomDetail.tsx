@@ -9,6 +9,7 @@ import { ProfileAvatar } from "./ProfileAvatar";
 import { UOkayLogo } from "./UOkayLogo";
 import { RoomSpeakerRequests } from "./RoomSpeakerRequests";
 import { radioGuestSlots, radioStageCapacity, radioStageColumns } from "./group-live-room";
+import { radioRoomJoinNotice } from "./radio-room-activity";
 import { RoomChat } from "./RoomChat";
 import { colors, sizes } from "./theme";
 
@@ -53,6 +54,23 @@ export function RadioRoomDetail({ session, room, actionBusy, refreshing, registe
   };
   const {width,fontScale}=useWindowDimensions();
   const [exitOpen,setExitOpen]=React.useState(false);
+  const [joinedNotice,setJoinedNotice]=React.useState("");
+  const priorMembers=React.useRef<{roomId:string;ids:Set<string>}|null>(null);
+  React.useEffect(()=>{
+    const currentIds=new Set(room.participants.map(participant=>participant.user.id));
+    const previous=priorMembers.current;
+    priorMembers.current={roomId:room.id,ids:currentIds};
+    if(!roomLive){setJoinedNotice("");return;}
+    if(previous?.roomId===room.id){
+      const notice=radioRoomJoinNotice(previous.ids,room.participants,session.user.id);
+      if(notice)setJoinedNotice(notice);
+    }
+  },[room.id,roomLive,room.participants,session.user.id]);
+  React.useEffect(()=>{
+    if(!joinedNotice)return;
+    const timer=setTimeout(()=>setJoinedNotice(""),3500);
+    return()=>clearTimeout(timer);
+  },[joinedNotice]);
   React.useEffect(()=>registerInlineBack?.(()=>{if(me&&roomLive){setExitOpen(true);return true;}return false;}),[registerInlineBack,Boolean(me),roomLive]);
   const capacity=radioStageCapacity(room.speakerCapacity);
   const seats=radioGuestSlots(room.speakers,room.host.id,room.speakerCapacity);
@@ -72,6 +90,7 @@ export function RadioRoomDetail({ session, room, actionBusy, refreshing, registe
       <View style={styles.heroTop}><View style={styles.eyebrow}><Ionicons name="radio-outline" color={colors.radioStage.cafeGold} size={18}/><Text style={styles.stageKicker}>UOkay Radio</Text></View><View style={[styles.status, roomLive&&mediaAvailable&&styles.liveStatus]}><Text style={[styles.statusText,roomLive&&mediaAvailable&&styles.liveStatusText]}>{statusLabel}</Text></View></View>
       <Text accessibilityRole="header" translateContent={false} style={styles.stageTitle}>{room.title}</Text>
       <View style={styles.stageMetrics}><View style={styles.stagePill}><Ionicons name="headset-outline" size={16} color={colors.radioStage.cafeGold}/><Text style={styles.stageSmall}>{roomLive&&mediaAvailable ? `${room.listenerCount} listening` : "Audio unavailable"}</Text></View><View style={styles.stagePill}><Ionicons name="globe-outline" size={16} color={colors.radioStage.cafeGold}/><Text translateContent={false} style={styles.stageSmall}>{room.language}</Text></View></View>
+      {joinedNotice?<View accessibilityLiveRegion="polite" style={styles.joinedNotice}><Ionicons name="person-add-outline" size={15} color={colors.primaryButton}/><Text style={styles.joinedNoticeText}>{joinedNotice}</Text></View>:null}
       <View style={styles.hostCenter}>
         <View style={styles.hostFrame}><ProfileAvatar imageUri={room.host.avatarUrl} fallbackImageUri={room.host.defaultAvatar?.assetKey} displayName={room.host.nickname} gender={room.host.gender} size={76}/></View>
         <View style={styles.hostTag}><Ionicons name="star-outline" size={13} color={colors.radioStage.cafeGold}/><Text style={styles.stageSmall}>Host</Text></View>
@@ -129,6 +148,8 @@ const styles = StyleSheet.create({
   stageKicker: { fontSize: 13, fontWeight: "800", color: colors.radioStage.cafeGold },
   stageSmall: { color: colors.radioStage.cafeGold, fontSize: 12, lineHeight: 17, fontWeight: "600", textAlign: "center", flexShrink: 1 },
   stageMetrics: { flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: 7 },
+  joinedNotice: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 7, alignSelf: "center", maxWidth: "100%", borderRadius: 13, borderWidth: 1, borderColor: colors.callStageBadgeBorder, backgroundColor: colors.callHeroHaloSurface, paddingHorizontal: 12, paddingVertical: 8 },
+  joinedNoticeText: { flexShrink: 1, color: colors.textPrimary, fontSize: 12, fontWeight: "800", textAlign: "center" },
   stagePill: { flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 10, paddingVertical: 5, backgroundColor: colors.radioStage.cafeSeat, borderRadius: 18 },
   hostCenter: { alignItems: "center", gap: 4 },
   hostFrame: { padding: 5, borderRadius: 55, borderWidth: 2, borderColor: colors.radioStage.cafeGold },

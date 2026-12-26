@@ -59,6 +59,9 @@ test("Radio-only room detail uses server roles, explicit mutations and audio-onl
   assert.match(detail, /if\(isHost\)onEnd\(\);else onLeave\(\)/);
   assert.match(detail, /<RoomChat[^>]*isMember=\{Boolean\(me\)\}[^>]*roomLive=\{roomLive\}/);
   assert.match(detail, /room\.listenerCount/);
+  assert.match(detail, /radioRoomJoinNotice\(previous\.ids,room\.participants,session\.user\.id\)/);
+  assert.match(detail, /setTimeout\(\(\)=>setJoinedNotice\(""\),3500\)/);
+  assert.match(detail, /accessibilityLiveRegion="polite" style=\{styles\.joinedNotice\}/);
   assert.match(detail, /Free audio · no gifts/);
   assert.doesNotMatch(detail, /RoomGifts|sendGift|requestRecordingPermissions|setMicrophoneEnabled|initialMode="VIDEO"/);
 });
