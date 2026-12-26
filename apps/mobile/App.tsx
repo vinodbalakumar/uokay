@@ -1919,6 +1919,7 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
       <View style={[homeHeaderStyles.rightSlot, homeHeaderLayout.stacked && homeHeaderStyles.stackedRight]}>
         <View style={[homeHeaderStyles.actions, { gap: homeHeaderLayout.actionsGap }]}>
           <UCoinHeaderBadge testID="home-open-wallet" balance={demoBalance} balanceLoading={balanceLoading} balanceError={balanceError} compact={compactHomeHeader} onOpenWallet={openWallet} onRetryBalance={() => void loadDemoBalance()} />
+          <Pressable testID="home-open-updates" accessibilityRole="button" accessibilityLabel="Updates" hitSlop={compactHomeHeader ? 6 : 0} onPress={() => setScreen("notifications")} style={[homeHeaderStyles.settings, compactHomeHeader && homeHeaderStyles.compactSettings]}><Ionicons name="notifications-outline" size={compactHomeHeader ? 21 : 22} color={colors.textPrimary} /></Pressable>
           <Pressable accessibilityRole="button" accessibilityLabel="Settings" hitSlop={compactHomeHeader ? 6 : 0} onPress={openSettings} style={[homeHeaderStyles.settings, compactHomeHeader && homeHeaderStyles.compactSettings]}><Ionicons name="settings-outline" size={compactHomeHeader ? 21 : 22} color={colors.textPrimary} /></Pressable>
         </View>
       </View>
@@ -2410,14 +2411,18 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
           <Ionicons name={call.mode === "AUDIO" ? "call-outline" : "videocam-outline"} size={15} color={call.mode === "VIDEO" ? colors.secondaryPressed : colors.primaryButton} />
           <Text style={[callStyles.stageBadgeText, call.mode === "VIDEO" && callStyles.stageBadgeTextVideo]}>{unavailableLegacyCall ? "Unavailable" : incomingRinging ? "Incoming" : call.status === "QUEUED" ? "Finding a match" : "Outgoing"}</Text>
         </View> : null}
-        {!activeVideoSurface ? <View style={callStyles.hero}>
+        {waitingOriginCall && call.status === "ACTIVE" && call.mode === "AUDIO" && session ? <View testID="waiting-audio-participants" style={callStyles.waitingAudioParticipants}>
+          <View style={callStyles.waitingAudioPerson}><Avatar profile={session.user} size={68}/><Text style={callStyles.waitingAudioRole}>Waiting owner</Text><Text numberOfLines={2} style={callStyles.waitingAudioName}>{session.user.nickname}</Text></View>
+          <Ionicons name="arrow-forward" size={21} color={colors.primaryButton}/>
+          <View style={callStyles.waitingAudioPerson}><Avatar profile={call.participant} size={68}/><Text style={callStyles.waitingAudioRole}>Joined</Text><Text numberOfLines={2} style={callStyles.waitingAudioName}>{call.participant?.nickname ?? "Participant"}</Text></View>
+        </View> : !activeVideoSurface ? <View style={callStyles.hero}>
           <CallStageHalos enabled={appIsForeground && (call.status === "QUEUED" || call.status === "RINGING")} video={call.mode === "VIDEO"} />
           <View style={callStyles.avatarFrame}><Avatar profile={call.participant} size={116} /></View>
           <View style={[callStyles.modeBadge, call.mode === "VIDEO" && callStyles.modeBadgeVideo]}>
             <Ionicons name={call.mode === "AUDIO" ? "call" : "videocam"} size={17} color={colors.white} />
           </View>
         </View> : null}
-        <View testID="call-participant-identity" style={[callStyles.identity, activeVideoSurface && callStyles.videoIdentity]}>
+        {!(waitingOriginCall && call.status === "ACTIVE" && call.mode === "AUDIO") ? <View testID="call-participant-identity" style={[callStyles.identity, activeVideoSurface && callStyles.videoIdentity]}>
           {activeVideoSurface ? <Avatar profile={call.participant} size={44} /> : null}
           <View style={[callStyles.identityCopy, activeVideoSurface && callStyles.videoIdentityCopy]}>
             <Text numberOfLines={2} style={[callStyles.name, activeVideoSurface && callStyles.videoName]}>{call.participant?.nickname ?? "Finding someone to talk to"}</Text>
@@ -2425,7 +2430,7 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
           </View>
           {!unavailableLegacyCall && call.status === "ACTIVE" && call.startedAt ? <CallElapsed startedAt={call.startedAt} /> : null}
           {!unavailableLegacyCall && !activeVideoSurface && isCallEngaged && call.status !== "ACTIVE" ? <Text style={callStyles.statusCopy}>{incomingRinging ? "Accept when you're ready." : call.status === "QUEUED" ? "Looking for someone available." : `Waiting for ${call.participant?.nickname ?? "them"} to answer.`}</Text> : null}
-        </View>
+        </View> : <Text accessibilityLiveRegion="polite" style={callStyles.waitingAudioStatus}>Audio connected</Text>}
         {call.status === "ACTIVE" && call.provider === "LIVEKIT_LOCAL" && session && localMediaStoppedCallId !== call.id ? <View style={[callStyles.media, activeVideoSurface && callStyles.videoMedia]}><LiveMediaCall session={session} callId={call.id} mode={call.mode} surfaceVisible={showCallStage} initialMicrophoneMuted={waitingOriginCall} registerLocalStop={registerCallMediaStop} registerControls={registerActiveMediaControls} /></View> : call.status === "ACTIVE" && call.provider === "P2P" && session && localMediaStoppedCallId !== call.id ? <View style={[callStyles.media, activeVideoSurface && callStyles.videoMedia]}><P2pMediaCall key={call.id} session={session} callId={call.id} mode={call.mode} surfaceVisible={showCallStage} initialMicrophoneMuted={waitingOriginCall} registerLocalStop={registerCallMediaStop} registerControls={registerActiveMediaControls} /></View> : call.status === "ACTIVE" && localMediaStoppedCallId !== call.id ? <Notice text="Calls are unavailable right now. Please try again later." /> : null}
         {call.status === "ACTIVE" ? <Pressable testID="call-report-person" accessibilityRole="button" accessibilityLabel="Report this person" onPress={() => startReport(call.participant)} style={callStyles.reportAction}><Ionicons name="flag-outline" size={16} color={colors.textSecondary} /><Text style={callStyles.reportText}>Report this person</Text></Pressable> : null}
         </View>
@@ -2433,7 +2438,7 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
       </ScrollView>
       {call ? <View testID="call-action-footer" style={callStyles.actionFooter}>
         <View style={callStyles.footerActions}>
-          {!unavailableLegacyCall && call.status === "ACTIVE" && call.provider === "LIVEKIT_LOCAL" && localMediaStoppedCallId !== call.id && session && call.participant && call.participant.id !== session.user.id ? <CallGiftTray key={session.user.id + ":" + call.id} session={session} callId={call.id} peerId={call.participant.id} mediaAvailable={Boolean(mediaFooter && !mediaFooter.disabled)} balance={demoBalance} onBalanceChanged={() => void loadDemoBalance()} /> : null}
+          {!waitingOriginCall && !unavailableLegacyCall && call.status === "ACTIVE" && call.provider === "LIVEKIT_LOCAL" && localMediaStoppedCallId !== call.id && session && call.participant && call.participant.id !== session.user.id ? <CallGiftTray key={session.user.id + ":" + call.id} session={session} callId={call.id} peerId={call.participant.id} mediaAvailable={Boolean(mediaFooter && !mediaFooter.disabled)} balance={demoBalance} onBalanceChanged={() => void loadDemoBalance()} /> : null}
           {incomingRinging ? <>
             <Pressable testID="call-accept" accessibilityRole="button" accessibilityState={{ disabled: busy || unavailableLegacyCall }} disabled={busy || unavailableLegacyCall} onPress={() => void acceptIncomingCall()} style={[callStyles.primaryAction, call.mode === "VIDEO" && callStyles.primaryVideo, busy && s.disabled]}>
               <Ionicons name={call.mode === "VIDEO" ? "videocam" : "call"} size={19} color={colors.white} /><Text style={callStyles.primaryActionText}>{call.mode === "VIDEO" ? "Accept video" : "Accept audio"}</Text>
@@ -2441,7 +2446,11 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
             <Pressable testID="call-decline" accessibilityRole="button" accessibilityState={{ disabled: busy }} disabled={busy} onPress={() => void stopCall()} style={[callStyles.secondaryAction, busy && s.disabled]}>
               <Ionicons name="close" size={18} color={colors.error} /><Text style={callStyles.secondaryActionText}>Decline</Text>
             </Pressable>
-          </> : call.status === "ACTIVE" ? <View testID="call-active-controls" style={callStyles.activeControls}>
+          </> : call.status === "ACTIVE" && waitingOriginCall && call.mode === "AUDIO" ? <View testID="waiting-call-controls" style={callStyles.activeControls}>
+            <Pressable testID="waiting-call-speaker" accessibilityRole="button" accessibilityLabel={mediaFooter?.speakerEnabled ? "Turn speaker off" : "Turn speaker on"} accessibilityState={{disabled:busy||!mediaFooter||mediaFooter.disabled,selected:Boolean(mediaFooter?.speakerEnabled)}} disabled={busy||!mediaFooter||mediaFooter.disabled} onPress={()=>mediaFooter?.toggleSpeaker()} style={[callStyles.mediaAction,busy&&s.disabled]}><View style={[callStyles.controlCircle,mediaFooter?.speakerEnabled&&callStyles.controlCircleSelected]}><Ionicons name="volume-high-outline" size={25} color={mediaFooter?.speakerEnabled?colors.white:colors.textPrimary}/></View><Text style={callStyles.mediaActionText}>Speaker</Text></Pressable>
+            <Pressable testID="waiting-call-leave" accessibilityRole="button" accessibilityLabel="Leave call" accessibilityState={{disabled:busy}} disabled={busy} onPress={()=>void stopCall()} style={[callStyles.mediaAction,busy&&s.disabled]}><View style={callStyles.endCircle}><Ionicons name="call" size={25} color={colors.white} style={callStyles.endIcon}/></View><Text style={callStyles.endCompactText}>Leave</Text></Pressable>
+            <Pressable testID="waiting-call-mute" accessibilityRole="button" accessibilityLabel={mediaFooter?.microphoneEnabled?"Mute microphone":"Unmute microphone"} accessibilityState={{disabled:busy||!mediaFooter||mediaFooter.disabled,selected:Boolean(mediaFooter&&!mediaFooter.microphoneEnabled)}} disabled={busy||!mediaFooter||mediaFooter.disabled} onPress={()=>mediaFooter?.toggleMicrophone()} style={[callStyles.mediaAction,busy&&s.disabled]}><View style={[callStyles.controlCircle,mediaFooter&&!mediaFooter.microphoneEnabled&&callStyles.controlCircleOff]}><Ionicons name={mediaFooter?.microphoneEnabled?"mic-outline":"mic-off-outline"} size={25} color={mediaFooter&&!mediaFooter.microphoneEnabled?colors.primaryButton:colors.textPrimary}/></View><Text style={callStyles.mediaActionText}>{mediaFooter?.microphoneEnabled?"Mute":"Muted"}</Text></Pressable>
+          </View> : call.status === "ACTIVE" ? <View testID="call-active-controls" style={callStyles.activeControls}>
             {callHasMediaProvider && localMediaStoppedCallId !== call.id ? <>
               <Pressable testID="call-microphone-control" accessibilityRole="button" accessibilityLabel={mediaFooter ? mediaFooter.microphoneEnabled ? "Mute microphone" : "Unmute microphone" : "Microphone unavailable"} accessibilityState={{ disabled: busy || !mediaFooter || mediaFooter.disabled, selected: Boolean(mediaFooter && !mediaFooter.microphoneEnabled) }} disabled={busy || !mediaFooter || mediaFooter.disabled} onPress={() => mediaFooter?.toggleMicrophone()} style={({ pressed }) => [callStyles.mediaAction, callControlsRoomy && callStyles.mediaActionRoomy, pressed && callStyles.controlPressed, (busy || !mediaFooter || mediaFooter.disabled) && s.disabled]}>
                 <View style={[callStyles.controlCircle, mediaFooter && !mediaFooter.microphoneEnabled && callStyles.controlCircleOff]}><Ionicons name={mediaFooter?.microphoneEnabled ? "mic-outline" : "mic-off-outline"} size={23} color={mediaFooter && !mediaFooter.microphoneEnabled ? colors.primaryButton : colors.textPrimary} /></View>
@@ -2735,6 +2744,11 @@ const callStyles = StyleSheet.create({
   stageBadgeText: { color: colors.primaryButton, fontSize: 12, fontWeight: "700" },
   stageBadgeTextVideo: { color: colors.secondaryPressed },
   hero: { width: 196, maxWidth: "100%", height: 196, alignItems: "center", justifyContent: "center", marginTop: 8 },
+  waitingAudioParticipants: { width: "100%", maxWidth: 460, flexDirection: "row", alignItems: "center", justifyContent: "space-around", gap: 8, paddingVertical: 18, paddingHorizontal: 10, borderRadius: 22, borderWidth: 1, borderColor: colors.callStageBadgeBorder, backgroundColor: colors.callHeroHaloSurface },
+  waitingAudioPerson: { flex: 1, minWidth: 0, alignItems: "center", gap: 6 },
+  waitingAudioRole: { color: colors.primaryButton, fontSize: 10, fontWeight: "800", textAlign: "center" },
+  waitingAudioName: { maxWidth: "100%", color: colors.textPrimary, fontSize: 15, fontWeight: "800", textAlign: "center" },
+  waitingAudioStatus: { color: colors.textSecondary, fontSize: 13, fontWeight: "700" },
   heroHaloOuter: { position: "absolute", width: 190, maxWidth: "100%", height: 190, borderRadius: 95, borderWidth: 1, borderColor: colors.pinkBorderSoft, backgroundColor: colors.pinkSurfaceSoft },
   heroHaloOuterVideo: { borderColor: colors.blueBorder, backgroundColor: colors.blueSurface },
   heroHaloInner: { position: "absolute", width: 158, height: 158, borderRadius: 79, borderWidth: 1, borderColor: colors.pinkBorder, backgroundColor: colors.white },

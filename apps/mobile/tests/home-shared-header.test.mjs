@@ -29,6 +29,8 @@ test("Home, Connect, and UOkay use one wallet badge while Live Radio uses a plus
   assert.match(badge, /onPress=\{onRetryBalance\}/);
   assert.match(badge, /onPress=\{onOpenWallet\}/);
   assert.doesNotMatch(badge, /balance \?\? 0|>Demo UCoins</);
+  assert.match(app, /testID="home-open-updates"[^\n]*onPress=\{\(\) => setScreen\("notifications"\)\}/);
+  assert.match(app, /home-open-wallet[\s\S]*?home-open-updates[\s\S]*?accessibilityLabel="Settings"/);
 });
 test("premium Home Spin banner uses one theme-based motif and preserves real availability and click handling", () => {
   assert.match(app, /<HomeSpinBanner subtitle=\{spinBannerSubtitle\} actionLabel=\{spinBannerActionLabel\} onOpen=/);

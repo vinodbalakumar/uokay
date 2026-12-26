@@ -15,7 +15,7 @@ export function getUCoinHeaderMetrics(balance: number | null, loading: boolean, 
 
 export function getHomeCoinHeaderLayout(availableWidth: number, badgeWidth: number, compact: boolean) {
   const actionsGap = compact ? 8 : 12;
-  const controlsWidth = badgeWidth + 48 + actionsGap;
+  const controlsWidth = badgeWidth + 2 * 48 + 2 * actionsGap;
   // The right side uses its reserved natural width, never a measured (possibly
   // collapsed) slot. Keep the logo centered when both fixed slots fit; otherwise
   // give the avatar its own fixed width and the logo remaining space, or wrap.
