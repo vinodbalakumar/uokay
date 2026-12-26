@@ -7,6 +7,7 @@ import { AudioSession, AndroidAudioTypePresets } from "@livekit/react-native";
 import { RTCView, mediaDevices, type MediaStream } from "@livekit/react-native-webrtc";
 import type { CallFooterMediaControls } from "./LiveMediaCall";
 import { createP2pNativePeer } from "./p2p-native-peer.native";
+import { canStartP2pInitialMedia } from "./p2p-initial-media-policy";
 import { LocalizedPressable as Pressable, LocalizedText as Text } from "./localization";
 import { getP2pMediaConfig, readP2pSignals, sendP2pSignal } from "./services/api";
 import { useVideoFaceRenderGate } from "./use-video-face-render-gate";
@@ -16,11 +17,33 @@ import { colors } from "./theme";
 
 /** Selected only for the server-snapshotted P2P provider. Never fallback to
  * LiveKit, and never access sensors before explicit Start. */
-export function P2pMediaCall({ session, callId, mode, registerLocalStop, registerControls }: {
+type P2pMediaCallProps = {
   session: AuthSession; callId: string; mode: CallMode;
+  initialMicrophoneMuted?: boolean;
   registerLocalStop: (stop: () => Promise<void>) => () => void;
   registerControls: (callId: string, value: CallFooterMediaControls) => () => void;
-}) {
+};
+
+export function P2pMediaCall(props: P2pMediaCallProps) {
+  if (!canStartP2pInitialMedia(props.initialMicrophoneMuted)) {
+    // Do not mount the active peer or request permissions, configure audio,
+    // start signaling, enumerate devices, or access camera/mic on this path.
+    return <WaitingP2pMediaUnavailable callId={props.callId} registerControls={props.registerControls} />;
+  }
+  return <ActiveP2pMediaCall {...props} />;
+}
+
+function WaitingP2pMediaUnavailable({ callId, registerControls }: Pick<P2pMediaCallProps, "callId" | "registerControls">) {
+  useEffect(() => {
+    const noop = () => undefined;
+    return registerControls(callId, { disabled: true, microphoneEnabled: false, cameraEnabled: false,
+      speakerEnabled: false, cameraFlipAvailable: false, flipCamera: noop,
+      toggleMicrophone: noop, toggleCamera: noop, toggleSpeaker: noop });
+  }, [callId, registerControls]);
+  return <View style={styles.wrap}><Text accessibilityRole="alert" style={styles.notice}>Waiting room peer-to-peer media is unavailable. End this call and try again later.</Text></View>;
+}
+
+function ActiveP2pMediaCall({ session, callId, mode, initialMicrophoneMuted, registerLocalStop, registerControls }: P2pMediaCallProps) {
   const [local, setLocal] = useState<MediaStream | null>(null), [remote, setRemote] = useState<MediaStream | null>(null);
   const [connected, setConnected] = useState(false), [started, setStarted] = useState(false), [error, setError] = useState("");
   const [microphone, setMicrophone] = useState(false), [camera, setCamera] = useState(false), [speaker, setSpeaker] = useState(false);
@@ -53,7 +76,7 @@ export function P2pMediaCall({ session, callId, mode, registerLocalStop, registe
     return () => { sub.remove(); void stop(); };
   }, [stop]);
   async function start() {
-    if (busy.current || stopped.current || AppState.currentState !== "active") return;
+    if (!canStartP2pInitialMedia(initialMicrophoneMuted) || busy.current || stopped.current || AppState.currentState !== "active") return;
     busy.current = true; setStarted(true);
     try {
       const config = await getP2pMediaConfig(currentSession.current, callId);
@@ -69,7 +92,7 @@ export function P2pMediaCall({ session, callId, mode, registerLocalStop, registe
       })();
       await audioStart.current;
       if (stopped.current || AppState.currentState !== "active") { await stop(); return; }
-      transport.current = createP2pNativePeer({ role: config.role, video: mode === "VIDEO", iceServers: config.iceServers, relayOnly: config.relayOnly,
+      transport.current = createP2pNativePeer({ role: config.role, video: mode === "VIDEO", initialMicrophoneMuted: initialMicrophoneMuted === true, iceServers: config.iceServers, relayOnly: config.relayOnly,
         signaling: { send: signal => sendP2pSignal(currentSession.current, callId, signal), read: after => readP2pSignals(currentSession.current, callId, after) },
         onLocal: stream => { if (!stopped.current) { setLocal(stream); const facing = currentCameraFacing(stream.getVideoTracks()[0]); if (facing) setCameraFacing(facing); setMicrophone(stream.getAudioTracks().some(t => t.enabled)); setCamera(stream.getVideoTracks().some(t => t.enabled)); } },
         onRemote: stream => { if (!stopped.current) setRemote(stream); },

@@ -1,9 +1,10 @@
 import { RTCPeerConnection, RTCSessionDescription, RTCIceCandidate, MediaStream, mediaDevices, type MediaStreamTrack } from "@livekit/react-native-webrtc";
 import { P2pPeerEngine, type P2pDescription, type P2pIce, type SignalPort } from "./p2p-peer-engine";
 import { randomUUID } from "expo-crypto";
+import { canStartP2pInitialMedia } from "./p2p-initial-media-policy";
 
 export type P2pIceServer = { urls: string | string[]; username?: string; credential?: string };
-type MediaOptions = { role: "OFFERER" | "ANSWERER"; video: boolean; iceServers: P2pIceServer[]; relayOnly: boolean; signaling: SignalPort;
+type MediaOptions = { role: "OFFERER" | "ANSWERER"; video: boolean; initialMicrophoneMuted?: boolean; iceServers: P2pIceServer[]; relayOnly: boolean; signaling: SignalPort;
   onLocal: (stream: MediaStream) => void; onRemote: (stream: MediaStream) => void;
   onConnection: (connected: boolean) => void; onFailure: () => void };
 
@@ -30,6 +31,9 @@ export function createP2pNativePeer(options: MediaOptions) {
     if (!stopped && !connected) timer = setTimeout(() => void poll(), 750);
   }
   async function start() {
+    // Defense in depth: never negotiate/capture a waiting-origin muted call with the
+    // old transport. A disabled track would still acquire the microphone.
+    if (!canStartP2pInitialMedia(options.initialMicrophoneMuted)) throw new Error("Waiting-room P2P media is unavailable.");
     if (started || stopped) throw new Error("Call transport already closed or started");
     started = true;
     // A missing relay credential is never silently replaced with public STUN.
