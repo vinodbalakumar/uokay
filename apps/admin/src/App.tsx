@@ -225,11 +225,11 @@ function AdminApp({ session, onSignOut, onPasswordChanged, theme, onThemeChange 
     </aside>
     <button className="sidebar-backdrop" type="button" aria-label="Close navigation" hidden={sidebarCollapsed} onClick={() => setSidebarCollapsed(true)} />
 
-    <main className="console-main">
+    <main className="console-main" id="main-content" tabIndex={-1}>
       <header className="topbar">
         <div className="topbar-leading">
           <button className="mobile-nav-trigger icon-button" type="button" aria-label={sidebarCollapsed ? "Open navigation" : "Close navigation"} aria-pressed={!sidebarCollapsed} onClick={() => setSidebarCollapsed((value) => !value)}><Icon name="menu" size={20} /></button>
-          <div><div className="breadcrumbs"><span>Workspace</span><span className="crumb-sep">/</span><strong>{activeSection.label}</strong></div><small className="topbar-context">UOkay administrator workspace</small></div>
+          <div><div className="breadcrumbs"><span>{activeSection.group}</span><span className="crumb-sep">/</span><strong>{activeSection.label}</strong></div><small className="topbar-context">UOkay administrator workspace</small></div>
         </div>
         <form className="nav-search" role="search" onSubmit={(event) => { event.preventDefault(); const query = navSearch.trim().toLowerCase(); if (!query) return; const match = visibleSections.find((section) => section.label.toLowerCase().includes(query)); if (match) { setPage(1); setActive(match.id); setNavSearch(""); } }}>
           <Icon name="search" size={17} /><input aria-label="Search admin sections" list="admin-section-suggestions" value={navSearch} onChange={(event) => setNavSearch(event.target.value)} placeholder="Find a section…" /><datalist id="admin-section-suggestions">{visibleSections.map((section) => <option key={section.id} value={section.label} />)}</datalist><kbd>Enter</kbd>
@@ -253,36 +253,25 @@ function AdminApp({ session, onSignOut, onPasswordChanged, theme, onThemeChange 
 function Overview({ stats, loading, error, rows, visibleIds, onNavigate, generatedAt }: { stats: Record<string, unknown>; loading: boolean; error: string; rows: Record<string, unknown>[]; visibleIds: Set<SectionId>; onNavigate: (id: SectionId) => void; generatedAt?: string | undefined }) {
   const cards = getOverviewMetricCards(stats);
   const updated = generatedAt && Number.isFinite(Date.parse(generatedAt)) ? new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(new Date(generatedAt)) : null;
-  const unavailable = [
-    { title: "Revenue & payments", detail: "No payment provider or payment-order integration is configured." },
-    { title: "Ads & push", detail: "No ad event source or APNs/FCM delivery provider is connected." },
-    { title: "Retention & geography", detail: "No aggregated analytics endpoint is available for these trends." },
-    { title: "Feature flags & catalogs", detail: "No management API exists for flags, languages, or interests." },
+  const coverage = [
+    { title: "Revenue & payouts", detail: "Real-money totals are not available from this overview." },
+    { title: "Delivery & monetization", detail: "Production campaign billing and notification delivery are not verified here." },
+    { title: "Retention & geography", detail: "Historical and geographic trends are not returned." },
+    { title: "Live call review", detail: "Hidden listening and recording are not available." },
   ];
+  const shortcuts = sections.filter(item => ["users","reports","calls","rooms"].includes(item.id) && visibleIds.has(item.id));
   return <div className="overview-content">
-    <section className="overview-intro panel"><div className="overview-intro-copy"><span className="panel-kicker">EXECUTIVE SNAPSHOT</span><h2>Operations at a glance</h2><p>Current counts returned by the secured Admin API. No sample values are used.</p></div><div className="snapshot-meta"><span className={`snapshot-status ${error ? "is-unavailable" : loading ? "is-loading" : "is-live"}`}><span />{error ? "Snapshot unavailable" : loading ? "Refreshing snapshot" : "Live API snapshot"}</span><small>{updated ? `Updated ${updated}` : "Timestamp supplied by the API when available"}</small></div></section>
-    {error && <div className="notice notice-error" role="status"><span className="notice-icon">!</span><div><strong>Live data unavailable</strong><p>{error}</p></div></div>}
-    <div className="stats-grid">
-      {cards.map((card, index) => <article className={`stat-card stat-card-${index + 1}`} key={card.key}>
-        <div className="stat-top"><span>{card.label}</span><span className={`stat-mark stat-mark-${index + 1}`}><Icon name={card.icon} size={17} /></span></div>
-        <div className="stat-value">{loading ? <span className="skeleton skeleton-value" /> : displayValue(card.value, card.label)}</div>
-        <div className="stat-note">{error ? "Unavailable" : loading ? "Loading from API" : card.value === undefined || card.value === null ? "Metric not returned" : "Current API value"}</div>
-      </article>)}
-    </div>
-    <div className="dashboard-grid">
-      <section className="panel dashboard-panel">
-        <div className="panel-heading"><div><span className="panel-kicker">ACTIVITY</span><h2>Recent operational activity</h2><p>Shown only when the API returns event records.</p></div>{visibleIds.has("calls") ? <button className="text-button" onClick={() => onNavigate("calls")}>View calls <Icon name="arrow-right" size={15} /></button> : null}</div>
-        {loading ? <div className="loading-row"><span className="spinner spinner-dark" /> Loading activity…</div> : rows.length ? <DataTable rows={rows.slice(0, 6)} /> : <EmptyState title="No event feed available" detail={error ? "The current snapshot could not load." : "This overview endpoint currently provides counts only. Historical events and charts are not available yet."} icon="activity" />}
-      </section>
-      <section className="panel dashboard-panel safety-dashboard">
-        <div className="panel-heading"><div><span className="panel-kicker">TRUST & SAFETY</span><h2>Review queue</h2><p>Reports awaiting administrator review.</p></div><span className="panel-icon"><Icon name="shield" size={18} /></span></div>
-        <div className="safety-count"><strong>{loading ? "—" : displayValue(stats.pendingReports, "pendingReports")}</strong><span>open or in-review reports</span></div>
-        <p className="safety-note">Review actions are permission checked and recorded in the administrator audit log.</p>
-        {visibleIds.has("reports") ? <button className="button button-secondary full-width" onClick={() => onNavigate("reports")}>Open safety queue <Icon name="arrow-right" size={15} /></button> : null}
-      </section>
-    </div>
-    <section className="panel coverage-panel"><div className="panel-heading"><div><span className="panel-kicker">INTEGRATION STATUS</span><h2>Data and providers</h2><p>Unavailable metrics stay clearly marked until their source is connected.</p></div><span className="coverage-count">{unavailable.length} unavailable</span></div><div className="coverage-grid">{unavailable.map((item) => <article className="coverage-item" key={item.title}><span className="coverage-state"><span />Not connected</span><strong>{item.title}</strong><p>{item.detail}</p></article>)}</div><div className="coverage-footnote"><Icon name="shield" size={15} /> Real-money operations, payouts, hidden call monitoring, and unsupported features remain unavailable.</div></section>
-    <section className="panel quick-panel"><div className="panel-heading"><div><span className="panel-kicker">QUICK ACCESS</span><h2>Operations</h2><p>Open a section permitted for your administrator role.</p></div></div><div className="quick-links">{sections.filter((item) => item.id !== "overview" && visibleIds.has(item.id)).map((item) => <button className="quick-link" key={item.id} onClick={() => onNavigate(item.id)}><span className="quick-icon"><Icon name={item.icon} size={17} /></span><span><strong>{item.label}</strong><small>{item.description}</small></span><span className="quick-arrow"><Icon name="arrow-right" size={15} /></span></button>)}</div></section>
+    <section className="panel executive-board" aria-label="Current operational metrics">
+      <div className="executive-heading"><div><span className="panel-kicker">EXECUTIVE SNAPSHOT</span><h2>Operations at a glance</h2><p>Current operational data from the secured Admin API.</p></div><div className="snapshot-meta"><span className={`snapshot-status ${error ? "is-unavailable" : loading ? "is-loading" : "is-live"}`}><span />{error ? "Snapshot unavailable" : loading ? "Refreshing snapshot" : "Live API snapshot"}</span><small>{updated ? `Updated ${updated}` : "Timestamp not returned"}</small></div></div>
+      {error && <div className="notice notice-error" role="status"><span className="notice-icon">!</span><div><strong>Live data unavailable</strong><p>{error}</p></div></div>}
+      <dl className="metric-board">{cards.map((card,index)=><div className="metric-cell" key={card.key}><dt><span className={`stat-mark stat-mark-${index+1}`}><Icon name={card.icon} size={17}/></span>{card.label}</dt><dd>{loading?<span className="skeleton skeleton-value"/>:error?"—":displayValue(card.value,card.label)}</dd><small>{error?"Unavailable":loading?"Loading":card.value===undefined||card.value===null?"Metric not returned":"Current API value"}</small></div>)}</dl>
+    </section>
+    <section className="panel operations-board"><div className="panel-heading"><div><span className="panel-kicker">OPERATIONS</span><h2>Work queues</h2><p>Jump directly to the records you are permitted to review.</p></div></div>
+      <div className="operations-layout"><div className="operation-queue"><span className="panel-kicker">TRUST &amp; SAFETY</span><strong>{loading||error?"—":displayValue(stats.pendingReports,"pendingReports")}</strong><span>Reports open or in review</span>{visibleIds.has("reports")?<button className="button button-secondary" onClick={()=>onNavigate("reports")}>Open safety queue <Icon name="arrow-right" size={15}/></button>:null}</div>
+      <div className="operations-links">{shortcuts.map(item=><button className="operation-link" key={item.id} onClick={()=>onNavigate(item.id)}><span className="quick-icon"><Icon name={item.icon} size={18}/></span><span><strong>{item.label}</strong><small>{item.description}</small></span><Icon name="arrow-right" size={16}/></button>)}</div></div>
+      {rows.length>0&&!loading&&!error?<div className="activity-feed"><h3>Recent operational activity</h3><DataTable rows={rows.slice(0,6)}/></div>:<p className="board-note">{error?"Activity is unavailable while the snapshot cannot load.":"Historical activity and charts are not returned by the overview endpoint."}</p>}
+    </section>
+    <section className="panel coverage-panel"><div className="panel-heading"><div><span className="panel-kicker">DATA COVERAGE</span><h2>Integration readiness</h2><p>Unavailable data is not replaced with sample values.</p></div></div><div className="coverage-list">{coverage.map(item=><div key={item.title}><strong>{item.title}</strong><span>{item.detail}</span><span className="account-status account-neutral">Not available</span></div>)}</div></section>
   </div>;
 }
 function DataSection({ section, loading, error, rows, page, pageSize, total, totals, onPage, token, canReview, canManageSupport, memberFilters, onMemberFilters, onRefresh }: { section: Section; loading: boolean; error: string; rows: Record<string, unknown>[]; page: number; pageSize: number; total: number; totals: Record<string, unknown>; onPage: (page: number) => void; token: string; canReview: boolean; canManageSupport: boolean; memberFilters: AdminMemberFilters; onMemberFilters: (filters: AdminMemberFilters) => void; onRefresh: () => void }) {
@@ -292,7 +281,7 @@ function DataSection({ section, loading, error, rows, page, pageSize, total, tot
     {section.id === "finance" && <div className="notice data-error"><span className="notice-icon">i</span><div><strong>Local simulation · DEMO_UCOINS</strong><p>These ledger credits have no cash value. They cannot be purchased, redeemed, or paid out.</p></div></div>}
     {section.id === "finance" && Object.keys(totals).length > 0 && <div className="finance-summary">{Object.entries(totals).map(([key, value]) => <div className="finance-stat" key={key}><span>{key.replace(/([A-Z])/g, " $1").replace(/[_-]/g, " ")}</span><strong>{displayValue(value, key)}</strong><small>UCoins ledger · no cash value</small></div>)}</div>}
     {section.id === "users" ? <MemberSearchForm filters={memberFilters} onApply={onMemberFilters} /> : null}
-    {loading ? <div className="loading-large"><span className="spinner spinner-dark" /> Loading {section.label.toLowerCase()}…</div> : rows.length ? section.id === "users" ? <MembersQueue rows={rows} token={token} canReview={canReview} onRefresh={onRefresh} /> : section.id === "creators" ? <CreatorQueue rows={rows} token={token} canReview={canReview} onRefresh={onRefresh} /> : section.id === "reports" ? <ReportQueue rows={rows} token={token} canReview={canReview} onRefresh={onRefresh} /> : section.id === "contact" || section.id === "deletions" ? <PublicRequestQueue kind={section.id === "contact" ? "contact-inquiries" : "account-deletion-requests"} rows={rows} token={token} canManage={canManageSupport} onRefresh={onRefresh} /> : <DataTable rows={rows} /> : <EmptyState title={error ? "Endpoint not available" : `No ${section.label.toLowerCase()} yet`} detail={error ? "This view will populate after its admin API endpoint is implemented and authorized." : "When the API returns records, they will appear here."} icon={section.icon} />}
+    {loading ? <div className="loading-large"><span className="spinner spinner-dark" /> Loading {section.label.toLowerCase()}…</div> : rows.length ? section.id === "users" ? <MembersQueue rows={rows} token={token} canReview={canReview} onRefresh={onRefresh} /> : section.id === "creators" ? <CreatorQueue rows={rows} token={token} canReview={canReview} onRefresh={onRefresh} /> : section.id === "reports" ? <ReportQueue rows={rows} token={token} canReview={canReview} onRefresh={onRefresh} /> : section.id === "contact" || section.id === "deletions" ? <PublicRequestQueue kind={section.id === "contact" ? "contact-inquiries" : "account-deletion-requests"} rows={rows} token={token} canManage={canManageSupport} onRefresh={onRefresh} /> : <DataTable rows={rows} /> : <EmptyState title={error ? "Endpoint not available" : `No ${section.label.toLowerCase()} yet`} detail={error ? "The API could not provide records. Check connectivity or access and retry." : "When the API returns records, they will appear here."} icon={section.icon} />}
     {!loading && !error && total > pageSize && <div className="pagination"><span>Showing {((page - 1) * pageSize) + 1}–{Math.min(page * pageSize, total)} of {total}</span><div><button type="button" disabled={page <= 1} onClick={() => onPage(page - 1)}>Previous</button><span>Page {page} of {totalPages}</span><button type="button" disabled={page >= totalPages} onClick={() => onPage(page + 1)}>Next</button></div></div>}
   </section>;
 }
@@ -620,9 +609,18 @@ function MemberDetail({ detail }: { detail: Record<string, unknown> }) {
 }
 
 function DataTable({ rows }: { rows: Record<string, unknown>[] }) {
-  const columns = Array.from(new Set(rows.flatMap((row) => Object.keys(row)))).slice(0, 5);
+  const keys = Array.from(new Set(rows.flatMap(row=>Object.keys(row))));
+  const preferred = ["nickname","displayName","phoneMasked","status","action","mode","provider","category","title","language","createdAt","startedAt","endedAt","updatedAt","durationSeconds","connectedDurationSeconds","credits","amount","targetType","administratorRole","id"];
+  const safe = keys.filter(key=>!/password|secret|tokenHash|credential|rawPhone|phoneE164|privateKey|accessToken|refreshToken|otpCode|verificationCode/i.test(key));
+  const columns = [...preferred.filter(key=>safe.includes(key)), ...safe.filter(key=>!preferred.includes(key))].slice(0,10);
+  const heading=(key:string)=>key.replace(/([A-Z])/g," $1").replace(/[_-]/g," ").replace(/^./,char=>char.toUpperCase());
+  function cell(value:unknown,key:string) {
+    if (typeof value==="string" && /At$/.test(key) && Number.isFinite(Date.parse(value))) return new Intl.DateTimeFormat(undefined,{dateStyle:"medium",timeStyle:"short"}).format(new Date(value));
+    if (typeof value==="string" && key==="status") return <span className={`account-status ${value==="ACTIVE"||value==="LIVE"||value==="APPROVED"?"account-active":value==="SUSPENDED"||value==="REJECTED"?"account-suspended":"account-neutral"}`}>{value.replace(/_/g," ")}</span>;
+    return displayValue(value,key);
+  }
   if (!columns.length) return <EmptyState title="No fields returned" detail="The API returned records without displayable fields." icon="activity" />;
-  return <div className="table-scroll"><table><thead><tr>{columns.map((column) => <th key={column}>{column.replace(/([A-Z])/g, " $1").replace(/[_-]/g, " ")}</th>)}</tr></thead><tbody>{rows.map((row, index) => <tr key={String(row.id ?? row.userId ?? row.callId ?? index)}>{columns.map((column) => <td key={column}>{displayValue(row[column], column)}</td>)}</tr>)}</tbody></table></div>;
+  return <div className="table-scroll"><table><caption className="sr-only">Records returned by the secured Admin API</caption><thead><tr>{columns.map(column=><th scope="col" key={column}>{heading(column)}</th>)}</tr></thead><tbody>{rows.map((row,index)=><tr key={String(row.id??row.userId??row.callId??index)}>{columns.map(column=><td key={column}>{cell(row[column],column)}</td>)}</tr>)}</tbody></table></div>;
 }
 
 function EmptyState({ title, detail, icon }: { title: string; detail: string; icon: IconName }) {
