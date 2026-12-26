@@ -63,6 +63,12 @@ export const colors = {
     goldHighlight: "#F5D391",
   },
   radioStage: {
+    cafe: "#2E2028",
+    cafeWarm: "#53353D",
+    cafeGold: "#F2CB98",
+    cafeRose: "#DE9BAF",
+    cafeSeat: "#49343D",
+    cafeOutline: "#89616C",
     secondaryText: "#D7E1F2",
     badgeSurface: white + "17",
     statusSurface: white + "19",

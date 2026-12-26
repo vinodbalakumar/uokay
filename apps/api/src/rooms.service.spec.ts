@@ -5,7 +5,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { RoomServiceClient, TrackSource } from "livekit-server-sdk";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { RoomsService } from "./rooms.service.js";
+import { RoomsService, roomSpeakerCapacity } from "./rooms.service.js";
 import { configuration } from "./config.js";
 import type { PrismaService } from "./prisma.service.js";
 
@@ -413,6 +413,38 @@ describe("RoomsService", () => {
     };
     const service = new RoomsService(prisma as unknown as PrismaService);
     await expect(service.promote(hostId, roomId, listenerId)).rejects.toBeInstanceOf(ConflictException);
+  });
+
+  it("RADIO capacity permits six guest speakers including the next approved guest, while other rooms stay at six total", async()=>{
+    expect(roomSpeakerCapacity("RADIO")).toBe(7);
+    for(const category of ["CONNECT_ROOMS","CELEBRITY_LIVE","FLIRT_LOUNGE_18_PLUS"] as const) expect(roomSpeakerCapacity(category)).toBe(6);
+    const sentinel=new Error("simulated write boundary");
+    let count=6;
+    const updateMany=jest.fn(async()=>{throw sentinel;});
+    const tx={liveRoom:{findUnique:async()=>({hostUserId:hostId,status:"LIVE",category:"RADIO"})},roomParticipant:{count:async()=>count,updateMany}};
+    const transaction=jest.fn(async(callback:(t:typeof tx)=>Promise<unknown>,_options:unknown)=>callback(tx));
+    const prisma={user:{findFirst:async()=>({id:hostId})},liveRoom:{findUnique:async()=>({...room(6),category:"RADIO"})},userBlock:{findFirst:async()=>null},$transaction:transaction};
+    const service=new RoomsService(prisma as unknown as PrismaService);
+    await expect(service.promote(hostId,roomId,listenerId)).rejects.toBe(sentinel);
+    expect(updateMany).toHaveBeenCalledTimes(1);
+    expect(transaction).toHaveBeenLastCalledWith(expect.any(Function),{isolationLevel:"Serializable"});
+    count=7;
+    await expect(service.promote(hostId,roomId,listenerId)).rejects.toMatchObject({response:{code:"ROOM_SPEAKER_CAPACITY"}});
+    expect(updateMany).toHaveBeenCalledTimes(1);
+  });
+
+  it("RADIO waitlist approval uses the same seven-total capacity inside a serializable transaction",async()=>{
+    let count=6;const now=new Date();const sentinel=new Error("simulated write boundary");
+    const updateMany=jest.fn(async()=>{throw sentinel;});
+    const tx={liveRoom:{findUnique:async()=>({hostUserId:hostId,status:"LIVE",category:"RADIO"})},roomSpeakerRequest:{findFirst:async()=>({id:"request-id",roomId,userId:listenerId,status:"PENDING",createdAt:now,updatedAt:now,requester:user(listenerId)})},roomParticipant:{findMany:async()=>[{userId:hostId},{userId:listenerId}],findUnique:async()=>({role:"LISTENER",leftAt:null,user:{status:"ACTIVE"}}),count:async()=>count,updateMany},userBlock:{findFirst:async()=>null}};
+    const transaction=jest.fn(async(callback:(t:typeof tx)=>Promise<unknown>,_options:unknown)=>callback(tx));
+    const service=new RoomsService({user:{findFirst:async()=>({id:hostId})},$transaction:transaction} as unknown as PrismaService);
+    await expect(service.resolveSpeakerRequest(hostId,roomId,"request-id","accept")).rejects.toBe(sentinel);
+    expect(updateMany).toHaveBeenCalledTimes(1);
+    expect(transaction).toHaveBeenLastCalledWith(expect.any(Function),{isolationLevel:"Serializable"});
+    count=7;
+    await expect(service.resolveSpeakerRequest(hostId,roomId,"request-id","accept")).rejects.toMatchObject({response:{code:"ROOM_SPEAKER_CAPACITY"}});
+    expect(updateMany).toHaveBeenCalledTimes(1);
   });
 
   it("rejects speaker promotion by a non-host", async () => {

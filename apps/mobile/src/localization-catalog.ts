@@ -5,6 +5,13 @@ type Message = readonly [english: string, hindi: string, telugu: string];
 // Keep English as the source key so app copy stays readable and missing entries
 // safely fall back instead of rendering an empty label.
 const messages: readonly Message[] = [
+  ["Live", "लाइव", "లైవ్"],
+  ["Live Rooms", "लाइव रूम", "లైవ్ రూమ్స్"],
+  ["Join waitlist", "प्रतीक्षा सूची में जुड़ें", "వెయిట్‌లిస్ట్‌లో చేరండి"],
+  ["Speaker waitlist", "वक्ता प्रतीक्षा सूची", "స్పీకర్ వెయిట్‌లిస్ట్"],
+  ["Empty seat", "खाली सीट", "ఖాళీ సీటు"],
+  ["Back to Live Rooms", "लाइव रूम पर वापस जाएं", "లైవ్ రూమ్స్‌కు తిరిగి వెళ్లండి"],
+  ["Report host", "होस्ट की रिपोर्ट करें", "హోస్ట్‌ను రిపోర్ట్ చేయండి"],
   ["Every conversation starts with a hello.", "हर बातचीत एक नमस्ते से शुरू होती है।", "ప్రతి సంభాషణ ఒక పలకరింపుతో మొదలవుతుంది."],
   ["Unfollow this person?", "इस व्यक्ति को अनफ़ॉलो करें?", "ఈ వ్యక్తిని అన్‌ఫాలో చేయాలా?"],
   ["Conversation starters", "बातचीत की शुरुआत", "సంభాషణ ప్రారంభ ప్రశ్నలు"],

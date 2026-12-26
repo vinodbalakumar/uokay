@@ -115,7 +115,7 @@ const tabs: { key: Tab; label: string; icon: keyof typeof Ionicons.glyphMap }[] 
   { key: "home", label: "Home", icon: "home-outline" },
   { key: "discover", label: "Connect", icon: "compass-outline" },
   { key: "friends", label: "UOkay", icon: "heart-outline" },
-  { key: "rooms", label: "Group", icon: "people-circle-outline" },
+  { key: "rooms", label: "Live", icon: "radio-outline" },
   { key: "history", label: "Recents", icon: "time-outline" },
 ];
 const presencePriority: Record<UserProfile["presence"], number> = { AVAILABLE: 0, BUSY: 1, DO_NOT_DISTURB: 2, AWAY: 3, OFFLINE: 4, UNKNOWN: 5 };
@@ -330,6 +330,8 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
   const [hostLoading, setHostLoading] = useState(false);
   const [hostStatusUnavailable, setHostStatusUnavailable] = useState(false);
   const editProfileBackRef = useRef<() => void>(() => setScreen("profile"));
+  const radioInlineBackRef = useRef<(() => boolean) | null>(null);
+  const registerRadioInlineBack = useCallback((handler: () => boolean) => { radioInlineBackRef.current = handler; return () => { if (radioInlineBackRef.current === handler) radioInlineBackRef.current = null; }; }, []);
   const connectInlineBackRef = useRef<(() => boolean) | null>(null);
   const registerConnectInlineBack = useCallback((handler: () => boolean) => {
     connectInlineBackRef.current = handler;
@@ -792,6 +794,7 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
       if (action === "person-return") { setScreen(personReturnScreen); return true; }
       if (action === "close-room-create") { setRoomCreateOpen(false); return true; }
       if (action !== "existing") {
+        if (screen === "room" && action === "rooms" && radioInlineBackRef.current?.()) return true;
         if (screen === "discover" && action === "home" && connectInlineBackRef.current?.()) { connectInlineBackRef.current = null; return true; }
         if (action === "auth") setOtp("");
         if (action === "rooms") setRoomsError("");
@@ -2169,9 +2172,9 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
   </ScrollView>;
 
   const roomPage = <ScrollView contentContainerStyle={[s.page, centered]}>
-    <Pressable accessibilityRole="button" accessibilityLabel="Back to rooms" onPress={() => { setScreen(selectedRoomCategory === "FLIRT_LOUNGE_18_PLUS" ? "flirt-rooms" : "rooms"); setRoomsError(""); }} style={s.back}><Ionicons name="chevron-back" size={24} color={colors.textPrimary} /></Pressable>
+    {activeRoom?.category !== "RADIO" ? <Pressable accessibilityRole="button" accessibilityLabel="Back to rooms" onPress={() => { setScreen(selectedRoomCategory === "FLIRT_LOUNGE_18_PLUS" ? "flirt-rooms" : "rooms"); setRoomsError(""); }} style={s.back}><Ionicons name="chevron-back" size={24} color={colors.textPrimary} /></Pressable> : null}
     {roomsError ? <Notice text={roomsError} error /> : null}
-    {!activeRoom ? roomsError ? <Empty icon="alert-circle-outline" title="Room unavailable" body={roomsError} action="Back to rooms" onPress={() => { setRoomsError(""); setScreen(selectedRoomCategory === "FLIRT_LOUNGE_18_PLUS" ? "flirt-rooms" : "rooms"); }} /> : <Loading label="Loading room details…" /> : activeRoom.category === "RADIO" && session ? <RadioRoomDetail session={session} room={activeRoom} actionBusy={roomActionBusy} refreshing={roomsLoading} onJoin={() => void joinRoom()} onLeave={() => void leaveRoom()} onEnd={() => void endRoom()} onPromote={id => void promoteRoomListener(id)} onRevoke={id => void revokeRadioRoomSpeaker(id)} onRefresh={() => void refreshRoom(activeRoom.id)} onReport={startReport} /> : <>
+    {!activeRoom ? roomsError ? <Empty icon="alert-circle-outline" title="Room unavailable" body={roomsError} action="Back to rooms" onPress={() => { setRoomsError(""); setScreen(selectedRoomCategory === "FLIRT_LOUNGE_18_PLUS" ? "flirt-rooms" : "rooms"); }} /> : <Loading label="Loading room details…" /> : activeRoom.category === "RADIO" && session ? <RadioRoomDetail key={activeRoom.id+":"+session.user.id} registerInlineBack={registerRadioInlineBack} session={session} room={activeRoom} onBack={() => { setScreen("rooms"); setRoomsError(""); }} actionBusy={roomActionBusy} refreshing={roomsLoading} onJoin={() => void joinRoom()} onLeave={() => void leaveRoom()} onEnd={() => void endRoom()} onPromote={id => void promoteRoomListener(id)} onRevoke={id => void revokeRadioRoomSpeaker(id)} onRefresh={() => void refreshRoom(activeRoom.id)} onReport={startReport} /> : <>
       <View style={s.rowBetween}><View style={{ flex: 1 }}><Text style={s.eyebrow}>{activeRoom.provider === "LIVEKIT_LOCAL" ? activeRoom.category === "CELEBRITY_LIVE" ? `LIVE ${activeRoomMediaMode}` : "LIVE AUDIO" : "Room chat"}</Text><Text style={s.title}>{activeRoom.title}</Text></View><Text style={s.roomLive}>{activeRoom.status === "LIVE" ? activeRoom.provider === "LIVEKIT_LOCAL" ? "LIVE" : "OPEN" : "ENDED"}</Text></View>
       <Text style={s.small}>{activeRoom.language}</Text>
       {(() => {

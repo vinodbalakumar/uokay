@@ -42,7 +42,7 @@ export function GroupLiveRoom({ session, onOpen, ownedRoom, onEdit }: { session:
       <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.heroRim} />
       <View style={styles.heroCopy}>
         <View style={styles.heroBrand}><Ionicons name="radio-outline" size={15} color={colors.primaryPressed} /><Text style={styles.kicker}>UOkay Radio</Text></View>
-        <Text accessibilityRole="header" style={[styles.heroTitle, compact && styles.heroTitleCompact]}>Live Room</Text>
+        <Text accessibilityRole="header" style={[styles.heroTitle, compact && styles.heroTitleCompact]}>Live Rooms</Text>
         <Text style={styles.heroSubtitle}>Free audio · no gifts</Text>
       </View>
       <Image accessible={false} accessibilityIgnoresInvertColors source={require("../assets/rooms/live-radio.jpg")} style={[styles.artwork, compact && styles.artworkCompact]} />

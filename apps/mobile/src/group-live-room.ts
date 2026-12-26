@@ -25,3 +25,11 @@ export function liveRadioColumnCount(contentWidth: number, fontScale: number): 1
   return Number.isFinite(contentWidth) && contentWidth >= 660
     && Number.isFinite(fontScale) && fontScale > 0 && fontScale <= 1.2 ? 2 : 1;
 }
+
+/** The sixth guest seat is unavailable until the server explicitly advertises seven total speakers. */
+export function radioStageCapacity(capacity?: number): number { return capacity === 7 ? 7 : 6; }
+export function radioGuestSlots<T extends { role: string; user: { id: string }; joinedAt: string }>(speakers: readonly T[], hostId: string, capacity?: number) {
+  const guests = speakers.filter(p=>p.role === "SPEAKER" && p.user.id !== hostId).sort((a,b)=>a.joinedAt.localeCompare(b.joinedAt) || a.user.id.localeCompare(b.user.id));
+  return Array.from({length: 6}, (_, index)=>({ participant: guests[index] ?? null, available: index < radioStageCapacity(capacity)-1 }));
+}
+export function radioStageColumns(width: number, fontScale: number): 2 | 3 { return width < 290 || fontScale > 1.4 ? 2 : 3; }

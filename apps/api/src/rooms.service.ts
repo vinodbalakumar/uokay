@@ -276,11 +276,11 @@ export class RoomsService {
     }
     if (!target || target.role !== "LISTENER") throw new BadRequestException({ code: "ROOM_LISTENER_REQUIRED", message: "Only an active listener can be promoted." });
     await this.prisma.$transaction(async (tx) => {
-      const currentRoom = await tx.liveRoom.findUnique({ where: { id: roomId }, select: { hostUserId: true, status: true } });
+      const currentRoom = await tx.liveRoom.findUnique({ where: { id: roomId }, select: { hostUserId: true, status: true, category: true } });
       if (!currentRoom || currentRoom.status !== "LIVE") throw new ConflictException({ code: "ROOM_ENDED", message: "This room has ended." });
       if (currentRoom.hostUserId !== hostId) throw new ForbiddenException({ code: "ROOM_HOST_REQUIRED", message: "Only the room host can perform this action." });
       const speakers = await tx.roomParticipant.count({ where: { roomId, leftAt: null, role: { in: ["HOST", "SPEAKER"] }, user: { status: "ACTIVE" } } });
-      if (speakers >= 6) throw new ConflictException({ code: "ROOM_SPEAKER_CAPACITY", message: "The room already has six active speakers." });
+      if (speakers >= roomSpeakerCapacity(currentRoom.category)) throw new ConflictException({ code: "ROOM_SPEAKER_CAPACITY", message: "The room has reached its speaker capacity." });
       const promoted = await tx.roomParticipant.updateMany({ where: { id: target.id, role: "LISTENER", leftAt: null, user: { status: "ACTIVE" } }, data: { role: "SPEAKER" } });
       if (promoted.count !== 1) throw new BadRequestException({ code: "ROOM_LISTENER_REQUIRED", message: "Only an active listener can be promoted." });
     }, { isolationLevel: "Serializable" });
@@ -412,7 +412,7 @@ export class RoomsService {
     await this.assertActiveUser(hostId);
     try {
       const request = await this.prisma.$transaction(async (tx) => {
-        const room = await tx.liveRoom.findUnique({ where: { id: roomId }, select: { hostUserId: true, status: true } });
+        const room = await tx.liveRoom.findUnique({ where: { id: roomId }, select: { hostUserId: true, status: true, category: true } });
         if (!room) throw new NotFoundException({ code: "ROOM_NOT_FOUND", message: "The room was not found." });
         if (room.status !== "LIVE") throw new ConflictException({ code: "ROOM_ENDED", message: "This room has ended." });
         if (room.hostUserId !== hostId) throw new ForbiddenException({ code: "ROOM_HOST_REQUIRED", message: "Only the host can review speaking requests." });
@@ -429,7 +429,7 @@ export class RoomsService {
         const participant = await tx.roomParticipant.findUnique({ where: { roomId_userId: { roomId, userId: current.userId } }, select: { role: true, leftAt: true, user: { select: { status: true } } } });
         if (!participant || participant.leftAt || participant.role !== "LISTENER" || participant.user.status !== "ACTIVE") throw new ConflictException({ code: "ROOM_LISTENER_REQUIRED", message: "The requester is no longer an active listener." });
         const speakers = await tx.roomParticipant.count({ where: { roomId, leftAt: null, role: { in: ["HOST", "SPEAKER"] }, user: { status: "ACTIVE" } } });
-        if (speakers >= 6) throw new ConflictException({ code: "ROOM_SPEAKER_CAPACITY", message: "The room already has six active speakers." });
+        if (speakers >= roomSpeakerCapacity(room.category)) throw new ConflictException({ code: "ROOM_SPEAKER_CAPACITY", message: "The room has reached its speaker capacity." });
         const promoted = await tx.roomParticipant.updateMany({ where: { roomId, userId: current.userId, role: "LISTENER", leftAt: null, user: { status: "ACTIVE" } }, data: { role: "SPEAKER" } });
         if (promoted.count !== 1) throw new ConflictException({ code: "ROOM_LISTENER_REQUIRED", message: "The requester is no longer an active listener." });
         const accepted = await tx.roomSpeakerRequest.update({ where: { id: current.id }, data: { status: "ACCEPTED" }, include: { requester: true } });
@@ -530,7 +530,7 @@ export class RoomsService {
   }
 
   private toDetail(room: RoomRecord): LiveRoomDetail {
-    return { ...this.toSummary(room), participants: room.participants.filter((p) => p.user.status === "ACTIVE").map((p) => this.toParticipant(p)) };
+    return { ...this.toSummary(room), speakerCapacity: roomSpeakerCapacity(room.category), participants: room.participants.filter((p) => p.user.status === "ACTIVE").map((p) => this.toParticipant(p)) };
   }
 
   private toParticipant(participant: RoomRecord["participants"][number]): ParticipantView {
@@ -541,6 +541,8 @@ export class RoomsService {
     return { id: request.id, roomId: request.roomId, requester: toUserProfile(request.requester), status: request.status, createdAt: request.createdAt.toISOString(), updatedAt: request.updatedAt.toISOString() };
   }
 }
+
+export function roomSpeakerCapacity(category: RoomCategory): number { return category === "RADIO" ? 7 : 6; }
 
 function isMediaRoomCategory(category: RoomCategory): boolean {
   return category === "CELEBRITY_LIVE" || category === "RADIO" || category === "FLIRT_LOUNGE_18_PLUS";

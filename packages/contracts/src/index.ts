@@ -467,6 +467,8 @@ export interface LiveRoomSummary {
 }
 
 export interface LiveRoomDetail extends LiveRoomSummary {
+  /** Total stage capacity including the host; absent on older servers. */
+  speakerCapacity?: number;
   participants: RoomParticipant[];
 }
 

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { GROUP_LIVE_ROOM_CATEGORY, liveRadioRooms, liveRadioLanguages, liveRadioColumnCount } from "../src/group-live-room.ts";
+import { GROUP_LIVE_ROOM_CATEGORY, liveRadioRooms, liveRadioLanguages, liveRadioColumnCount, radioGuestSlots, radioStageCapacity, radioStageColumns } from "../src/group-live-room.ts";
 const radio = { id: "radio", category: "RADIO", status: "LIVE", provider: "LIVEKIT_LOCAL", language: "Telugu", listenerCount: 0 };
 const other = { ...radio, id: "other", category: "CONNECT_ROOMS", language: "Spanish" };
 const flirt = { ...radio, id: "flirt", category: "FLIRT_LOUNGE_18_PLUS", language: "French" };
@@ -22,6 +22,8 @@ test("Group route includes a single Live Room screen, original brand header and 
   assert.match(group, /GroupLiveRoom/); assert.match(group, /UOkayLogo/); assert.match(group, /group-radio-create/); assert.doesNotMatch(group, /UCoinHeaderBadge|groups-open-wallet/);
   assert.doesNotMatch(group, /FLIRT_LOUNGE|CONNECT_ROOMS/);
   assert.match(source, /rooms: roomsPage, "flirt-rooms": flirtRoomsPage/);
+  assert.match(source, /key: "rooms", label: "Live"/);
+  assert.match(ui, />Live Rooms<\/Text>/);
 });
 test("Live Room browse uses real service, genuine host and listener labels, and no automatic join or capture", () => {
   assert.match(ui, /getLiveRooms\(sessionRef\.current, language === "all" \? undefined : language, GROUP_LIVE_ROOM_CATEGORY\)/);
@@ -52,8 +54,9 @@ test("Radio-only room detail uses server roles, explicit mutations and audio-onl
   assert.match(detail, /!me && !mediaAvailable/);
   assert.match(detail, /roomLive && mediaAvailable && me \? <LiveMediaRoom[^>]*initialMode="AUDIO"/);
   assert.match(detail, /<RadioAction label="Join as listener"[^>]*onPress=\{onJoin\}/);
-  assert.match(detail, /<RadioAction label="End room"[^>]*onPress=\{onEnd\}/);
-  assert.match(detail, /<RadioAction label="Leave room"[^>]*onPress=\{onLeave\}/);
+  assert.match(detail, /<Modal visible=\{exitOpen\}/);
+  assert.match(source,/screen === "room" && action === "rooms" && radioInlineBackRef.current\?\.\(\)/);
+  assert.match(detail, /if\(isHost\)onEnd\(\);else onLeave\(\)/);
   assert.match(detail, /<RoomChat[^>]*isMember=\{Boolean\(me\)\}[^>]*roomLive=\{roomLive\}/);
   assert.match(detail, /room\.listenerCount/);
   assert.match(detail, /Free audio · no gifts/);
@@ -90,4 +93,27 @@ test("Radio host mute revokes actual publishing permission and allow never turns
   assert.match(media, /if \(local.isMicrophoneEnabled\) void local.setMicrophoneEnabled\(false\)/);
   assert.match(media, /if \(next && !\(moderatedAudio \? mayPublishMic.current : canPublishAudio\)\) return;/);
   assert.match(detail, /<RoomChat/);
+});
+
+test("Radio stage uses real roster and old-server capacity; exactly six visual slots without fake guests",()=>{
+  const host={role:"HOST",user:{id:"host"},joinedAt:"2026-12-26T00:00:00Z"};
+  const listener={role:"LISTENER",user:{id:"listener"},joinedAt:"2026-12-26T00:00:01Z"};
+  const guest={role:"SPEAKER",user:{id:"guest"},joinedAt:"2026-12-26T00:00:02Z"};
+  const legacy=radioGuestSlots([host,listener,guest],"host",undefined);
+  assert.equal(legacy.length,6);assert.equal(legacy[0].participant.user.id,"guest");
+  assert.equal(legacy[5].participant,null);assert.equal(legacy[5].available,false);
+  assert.equal(radioGuestSlots([host],"host",7)[5].available,true);
+  assert.equal(radioStageCapacity(undefined),6);assert.equal(radioStageCapacity(7),7);assert.equal(radioStageCapacity(100),6);
+  assert.equal(radioStageColumns(288,1),2);assert.equal(radioStageColumns(360,1),3);assert.equal(radioStageColumns(700,1.5),2);
+  const detail=readFileSync(new URL("../src/RadioRoomDetail.tsx",import.meta.url),"utf8");
+  const queue=readFileSync(new URL("../src/RoomSpeakerRequests.tsx",import.meta.url),"utf8");
+  assert.match(detail,/radioGuestSlots\(room.speakers,room.host.id,room.speakerCapacity\)/);
+  assert.match(detail,/seat.available\?"Empty seat":"Unavailable"/);
+  assert.match(detail,/roomLive&&mediaAvailable&&me\?<RoomSpeakerRequests[^>]*maxSpeakers=\{capacity\}/);
+  assert.match(queue,/speakerCount >= maxSpeakers/);
+  assert.match(queue,/mutation.current = true/);
+  assert.match(queue,/getRoomSpeakerRequests\(session, roomId\)/);
+  assert.match(queue,/getMyRoomSpeakerRequest\(session, roomId\)/);
+  assert.match(detail,/radio-host-follow/);assert.match(detail,/Report host/);
+  assert.doesNotMatch(detail,/Instant Call|RoomGifts|gift.*price|Unlock/i);
 });
