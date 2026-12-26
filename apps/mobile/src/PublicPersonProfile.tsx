@@ -1,4 +1,4 @@
-import React, {useEffect,useState} from "react";
+import React, {useEffect,useRef,useState} from "react";
 import { Ionicons } from "@expo/vector-icons";
 import type { AuthSession, CallMode, UserProfile } from "@uokay/contracts";
 import { ScrollView, StyleSheet, View, useWindowDimensions } from "react-native";
@@ -35,17 +35,31 @@ type Props = {
 export function PublicPersonProfile(props: Props) {
   const { width } = useWindowDimensions();
   const p = props.profile;
-  const [follow,setFollow]=useState<{id:string;following:boolean}|null>(null);
+  const [follow,setFollow]=useState<{id:string;accountId:string;following:boolean}|null>(null);
   const [working,setWorking]=useState(false);
   const [followError,setFollowError]=useState("");
-  useEffect(()=>{let active=true;setFollow(null);setFollowError("");if(props.session && p && !props.blocked){void getMemberFollow(props.session,p.id).then(r=>{if(active)setFollow({id:p.id,following:r.isFollowing});}).catch(()=>{if(active)setFollowError("Follow status unavailable.");});}return()=>{active=false;};},[props.session?.accessToken,p?.id,props.blocked]);
-  async function toggleFollow(){
-    if(!props.session||!p||follow?.id!==p.id||working||props.blocked)return;
-    const targetId=p.id;setWorking(true);setFollowError("");
-    try{const r=await setMemberFollow(props.session,targetId,!follow.following);setFollow({id:targetId,following:r.isFollowing});}
-    catch{setFollowError("Could not update follow. Try again.");}
-    finally{setWorking(false);}
+  const [confirmUnfollow,setConfirmUnfollow]=useState(false);
+  const scopeRef=useRef<{id:string;accountId:string;working:boolean}|null>(null);
+  useEffect(()=>{
+    setFollow(null);setFollowError("");setWorking(false);setConfirmUnfollow(false);
+    if(!props.session||!p||props.blocked){scopeRef.current=null;return;}
+    const scope={id:p.id,accountId:props.session.user.id,working:false};scopeRef.current=scope;
+    void getMemberFollow(props.session,scope.id).then(r=>{if(scopeRef.current===scope)setFollow({id:scope.id,accountId:scope.accountId,following:r.isFollowing});}).catch(()=>{if(scopeRef.current===scope)setFollowError("Follow status unavailable.");});
+    return()=>{if(scopeRef.current===scope)scopeRef.current=null;};
+  },[props.session?.accessToken,props.session?.user.id,p?.id,props.blocked]);
+  const ready=Boolean(p&&props.session&&follow?.id===p.id&&follow.accountId===props.session.user.id);
+  const following=ready&&follow?.following===true;
+  const followDisabled=!ready||working||props.busy||props.blocked;
+  async function updateFollow(next:boolean){
+    const scope=scopeRef.current;
+    if(!props.session||!p||!scope||scope.id!==p.id||scope.accountId!==props.session.user.id||scope.working||followDisabled||!follow||next===follow.following)return;
+    if(!next&&!confirmUnfollow)return;
+    scope.working=true;setWorking(true);setFollowError("");setConfirmUnfollow(false);
+    try{const r=await setMemberFollow(props.session,scope.id,next);if(scopeRef.current===scope)setFollow({id:scope.id,accountId:scope.accountId,following:r.isFollowing});}
+    catch{if(scopeRef.current===scope)setFollowError("Could not update follow. Try again.");}
+    finally{if(scopeRef.current===scope){scope.working=false;setWorking(false);}}
   }
+  function pressFollow(){if(followDisabled)return;if(following){setConfirmUnfollow(true);return;}void updateFollow(true);}
   const portraitSize = Math.max(88, Math.min(112, width - 96));
   const status = p ? publicProfileAvailability(p, props.fresh, props.blocked) : null;
   const location = p ? publicLocationPresentation(p.showLocation, p.locationName, false) : null;
@@ -87,7 +101,21 @@ export function PublicPersonProfile(props: Props) {
         {p.languages.length ? <><Text accessibilityRole="header" style={styles.sectionTitle}>Languages</Text><View style={styles.chips}>{p.languages.map((item,index)=><View key={`language-${index}`} style={[styles.chip,styles.language]}><Text translateContent={false} style={styles.chipText}>{item}</Text></View>)}</View></> : null}
         {p.interests.length ? <><Text accessibilityRole="header" style={styles.sectionTitle}>Interests</Text><View style={styles.chips}>{p.interests.map((item,index)=><View key={`interest-${index}`} style={[styles.chip,styles.interest]}><Text translateContent={false} style={styles.chipText}>{item}</Text></View>)}</View></> : null}
       </View> : null}
-      <View style={styles.section}>{rowAction(follow?.id!==p.id?"Follow":follow.following?"Following · Unfollow":"Follow",follow?.id===p.id&&follow.following?"person-remove-outline":"person-add-outline",()=>void toggleFollow(),working||props.busy||props.blocked||follow?.id!==p.id,false,follow?.id===p.id&&follow.following)}{followError?<Text accessibilityRole="alert" style={styles.dangerText}>{followError}</Text>:null}{props.alreadyFriend?<Text style={styles.detail}>Open Friends for your existing private conversations.</Text>:null}</View>
+      <View style={styles.section}>
+        <Pressable testID="public-person-follow" accessibilityRole="button" accessibilityLabel={following?"Following":"Follow"} accessibilityState={{disabled:followDisabled,selected:following,expanded:following&&confirmUnfollow,busy:working}} disabled={followDisabled} onPress={pressFollow} style={[styles.rowAction,styles.followAction,following&&styles.followingAction,followDisabled&&styles.disabled]}>
+          {!following?<Ionicons name="person-add-outline" color={colors.primaryButton} size={19}/>:null}
+          <Text style={[styles.followButtonLabel,following&&styles.followingLabel]}>{following?"Following":"Follow"}</Text>
+          {following?<Ionicons name="checkmark" color={colors.primaryButton} size={19}/>:null}
+        </Pressable>
+        {confirmUnfollow&&following&&!props.blocked?<View testID="public-person-unfollow-confirmation" style={styles.unfollowPanel}>
+          <Text style={styles.detail}>Unfollow this person?</Text>
+          <View style={styles.unfollowActions}>
+            <Pressable testID="public-person-unfollow-cancel" accessibilityRole="button" onPress={()=>setConfirmUnfollow(false)} style={styles.unfollowChoice}><Text style={styles.actionLabel}>Cancel</Text></Pressable>
+            <Pressable testID="public-person-unfollow-confirm" accessibilityRole="button" accessibilityState={{disabled:followDisabled}} disabled={followDisabled} onPress={()=>void updateFollow(false)} style={[styles.unfollowChoice,followDisabled&&styles.disabled]}><Text style={[styles.actionLabel,styles.dangerText]}>Unfollow</Text></Pressable>
+          </View>
+        </View>:null}
+        {followError?<Text accessibilityRole="alert" style={styles.dangerText}>{followError}</Text>:null}{props.alreadyFriend?<Text style={styles.detail}>Open Friends for your existing private conversations.</Text>:null}
+      </View>
       {props.notice ? <Text accessibilityLiveRegion="polite" accessibilityRole={props.noticeError?"alert":undefined} style={[styles.notice,props.noticeError&&styles.dangerText]}>{props.notice}</Text> : null}
       <View style={styles.section}><Text accessibilityRole="header" style={styles.sectionTitle}>Safety</Text>{rowAction("Report this person","flag-outline",props.onReport)}{rowAction("Block this person","ban-outline",props.onBlock,props.blocked,true)}</View>
     </> : <View style={styles.section}><Text accessibilityRole="header" style={styles.sectionTitle}>Profile unavailable</Text><Text style={styles.detail}>This profile is no longer available.</Text></View>}
@@ -126,6 +154,13 @@ const styles=StyleSheet.create({
   language:{backgroundColor:colors.blueSurface},interest:{backgroundColor:colors.pinkSurface},
   chipText:{color:colors.textPrimary,fontSize:12,fontWeight:"600"},
   rowAction:{minHeight:sizes.touchTarget,flexDirection:"row",alignItems:"center",gap:9,paddingHorizontal:5},
+  followAction:{justifyContent:"center",alignSelf:"center",minWidth:120,paddingHorizontal:12},
+  followButtonLabel:{color:colors.textPrimary,fontSize:13,fontWeight:"700",flexShrink:1},
+  followingAction:{borderRadius:radius.pill,backgroundColor:colors.pinkSurface,paddingHorizontal:12},
+  followingLabel:{color:colors.primaryButton},
+  unfollowPanel:{gap:6,padding:10,borderRadius:12,borderWidth:1,borderColor:colors.border},
+  unfollowActions:{flexDirection:"row",flexWrap:"wrap",gap:8,justifyContent:"flex-end"},
+  unfollowChoice:{minHeight:sizes.touchTarget,minWidth:sizes.touchTarget,paddingHorizontal:12,justifyContent:"center"},
   actionLabel:{flex:1,color:colors.textPrimary,fontSize:13,fontWeight:"700"},
   dangerText:{color:colors.error},
   notice:{color:colors.textSecondary,fontSize:13,lineHeight:19,padding:8}

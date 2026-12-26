@@ -1957,7 +1957,6 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
     onMatch={mode => void match(mode)}
     onCancelMatch={cancelMatching}
     onOpenWaitingRoom={() => setWaitingSheetOwner(session.user.id)}
-    onOpenConversationStarters={() => setScreen("games")}
     registerInlineBack={registerConnectInlineBack}
   /> : welcome;
 

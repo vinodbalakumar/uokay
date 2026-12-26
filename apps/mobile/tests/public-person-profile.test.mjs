@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { publicProfileAvailability, publicProfileCallEnabled } from "../src/connect-profile-state.ts";
+import { translateMessage } from "../src/localization-catalog.ts";
 
 const online={presence:"AVAILABLE",online:true,audioCallsEnabled:true,videoCallsEnabled:false};
 
@@ -66,4 +67,28 @@ test("Celebrity stamp is exact explicit server classification only, not creator 
   assert.match(screen,/p.celebrityApproved === true \|\| p.featuredCelebrity === true\) && props.fresh && !props.blocked/);
   assert.match(screen,/accessibilityLabel="Celebrity"/);
   assert.doesNotMatch(screen,/checkmark-circle|verified celebrity|identity verified|creatorApplication|qaTemporary/i);
+});
+
+test("One confirmed Following control uses a check; only explicit Unfollow confirmation mutates the server",()=>{
+  const screen=readFileSync(new URL("../src/PublicPersonProfile.tsx",import.meta.url),"utf8");
+  const app=readFileSync(new URL("../App.tsx",import.meta.url),"utf8");
+  assert.equal((screen.match(/testID="public-person-follow"/g)??[]).length,1);
+  assert.doesNotMatch(screen,/Following[^"\n]*Unfollow"|person-remove-outline/);
+  assert.match(screen,/accessibilityLabel=\{following\?"Following":"Follow"\}/);
+  assert.match(screen,/following\?<Ionicons name="checkmark"/);
+  assert.match(screen,/function pressFollow\(\)\{if\(followDisabled\)return;if\(following\)\{setConfirmUnfollow\(true\);return;\}void updateFollow\(true\);\}/);
+  assert.match(screen,/confirmUnfollow&&following&&!props.blocked\?<View testID="public-person-unfollow-confirmation"/);
+  assert.match(screen,/testID="public-person-unfollow-cancel"[^\n]*onPress=\{\(\)=>setConfirmUnfollow\(false\)\}/);
+  assert.match(screen,/testID="public-person-unfollow-confirm"[^\n]*onPress=\{\(\)=>void updateFollow\(false\)\}/);
+  assert.match(screen,/if\(!next&&!confirmUnfollow\)return;/);
+  assert.match(screen,/scope\.working\|\|followDisabled/);
+  assert.match(screen,/await setMemberFollow\(props.session,scope.id,next\);if\(scopeRef.current===scope\)setFollow\(\{id:scope.id,accountId:scope.accountId,following:r.isFollowing\}\)/);
+  assert.match(screen,/catch\{if\(scopeRef.current===scope\)setFollowError\("Could not update follow. Try again."\);\}/);
+  assert.match(screen,/unfollowChoice:\{minHeight:sizes.touchTarget,minWidth:sizes.touchTarget/);
+  assert.match(app,/onProfile=\{profile => openPerson\(profile,"history",sessionsInitialTab==="favourites"\)\}/);
+  assert.match(app,/const personPage = <PublicPersonProfile/);
+  for(const key of ["Following","Follow","Unfollow","Cancel","Unfollow this person?"]){
+    assert.match(translateMessage(key,"hi"),/[\u0900-\u097f]/);
+    assert.match(translateMessage(key,"te"),/[\u0c00-\u0c7f]/);
+  }
 });

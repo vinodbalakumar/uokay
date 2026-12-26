@@ -97,7 +97,7 @@ test("Connect keeps the original logo centered across narrow, large-font and tab
   assert.match(connect,/customize: \{ width: sizes.touchTarget, minHeight: sizes.touchTarget/);
   assert.match(connect,/centeredHeader\.actionsBelow \? null : headerActions/);
   assert.match(connect,/centeredHeader\.actionsBelow \? <View style=\{styles.wrappedHeaderActions\}>\{headerActions\}/);
-  assert.match(connect,/testID="connect-conversation-starters"[^\n]*onPress=\{props.onOpenConversationStarters\}/);
+  assert.doesNotMatch(connect,/connect-conversation-starters|onOpenConversationStarters|conversationEntry/);
 });
 
 test("Connect profile interests separate and wrap while compact call visuals keep full touch targets",()=>{
