@@ -29,6 +29,8 @@ import type {
   CreateLiveRoom,
   FriendRequestView,
   FriendsOverview,
+  FollowSummary,
+  FollowDirection,
   NotificationView,
   LiveRoomDetail,
   LiveRoomSummary,
@@ -989,6 +991,13 @@ export function unblockUser(session: AuthSession, userId: string) {
   return request<{ unblocked: true }>(API_ROUTES.block(userId), { method: "DELETE" }, accessToken(session));
 }
 
+export function getFollowSummary(session:AuthSession){
+  return request<FollowSummary>(`${API_ROUTES.friends}/follow-summary`,{},accessToken(session));
+}
+
+export function getFollowList(session:AuthSession,direction:FollowDirection,page=1,limit=25){
+ return request<PaginatedResponse<UserProfile>>(`${API_ROUTES.friends}/follow-list?direction=${encodeURIComponent(direction)}&page=${page}&limit=${limit}`,{},accessToken(session));
+}
 export function getFriends(session: AuthSession) {
   return request<FriendsOverview>(API_ROUTES.friends, {}, accessToken(session));
 }

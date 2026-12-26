@@ -18,7 +18,7 @@ export type ProfileRoute = (typeof PROFILE_ROUTE_BY_ACTION)[ProfileAction];
 export const PROFILE_CHILD_ROUTES = [
   "edit-profile", "photo", "gender-settings", "discovery-settings", "language-settings",
   "location-settings", "interest-settings", "call-settings", "avatar-selection", "wallet", "host", "privacy",
-  "settings", "notifications", "blocked", "help", "release-notes",
+  "settings", "notifications", "blocked", "help", "release-notes", "following", "followers",
 ] as const;
 
 export function routeForProfileAction(action: ProfileAction): ProfileRoute {

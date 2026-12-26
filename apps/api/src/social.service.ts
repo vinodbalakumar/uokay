@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
-import type { ChatMessage, ConversationSummary, FriendRequestView, FriendsOverview, PaginatedResponse } from "@uokay/contracts";
+import type { ChatMessage, ConversationSummary, FriendRequestView, FriendsOverview,FollowDirection,FollowSummary,UserProfile, PaginatedResponse } from "@uokay/contracts";
 import { FriendRequestStatus, Prisma } from "@prisma/client";
 import { PrismaService } from "./prisma.service.js";
 import { toUserProfile } from "./users.js";
@@ -14,9 +14,53 @@ const userSelect = {
   receivedCalls: { where: { status: { in: ["QUEUED", "RINGING", "ACTIVE"] } }, select: { id: true } },
 } satisfies Prisma.UserSelect;
 
+// Existing public-profile presentation fields only. Don't read phone, country, private location or auth metadata.
+const followProfileSelect={
+ id:true,dateOfBirth:true,nickname:true,avatarUrl:true,bio:true,languages:true,interests:true,lastSeenAt:true,offlineSinceAt:true,
+ callAvailability:true,gender:true,audioCallsEnabled:true,videoCallsEnabled:true,defaultAvatarId:true,celebrityApproved:true,
+ presencePreference:true,presencePreferenceStartsAt:true,presencePreferenceExpiresAt:true,
+ defaultAvatar:{select:{id:true,avatarCode:true,genderCategory:true,assetKey:true,displayName:true}},
+ initiatedCalls:{where:{status:{in:["QUEUED","RINGING","ACTIVE"]}},select:{id:true}},
+ receivedCalls:{where:{status:{in:["QUEUED","RINGING","ACTIVE"]}},select:{id:true}},
+} satisfies Prisma.UserSelect;
+
 @Injectable()
 export class SocialService {
   constructor(private readonly prisma: PrismaService) {}
+
+  private async followScope(tx:Prisma.TransactionClient,userId:string){
+    const owner=await tx.user.findFirst({where:{id:userId,status:"ACTIVE"},select:{id:true}});
+    if(!owner)throw new ForbiddenException({code:"ACCOUNT_UNAVAILABLE",message:"An active account is required."});
+    const blocks=await tx.userBlock.findMany({where:{OR:[{blockerId:userId},{blockedId:userId}]},select:{blockerId:true,blockedId:true}});
+    const excluded=[...new Set([userId,...blocks.flatMap(row=>[row.blockerId,row.blockedId])])];
+    return {
+      following:{followerId:userId,creatorId:{notIn:excluded},creator:{status:"ACTIVE"}} satisfies Prisma.CreatorFollowWhereInput,
+      followers:{creatorId:userId,followerId:{notIn:excluded},follower:{status:"ACTIVE"}} satisfies Prisma.CreatorFollowWhereInput,
+    };
+  }
+
+  async followSummary(userId:string):Promise<FollowSummary>{
+    return this.prisma.$transaction(async tx=>{
+      const scope=await this.followScope(tx,userId);
+      const [following,followers]=await Promise.all([tx.creatorFollow.count({where:scope.following}),tx.creatorFollow.count({where:scope.followers})]);
+      return {following,followers};
+    },{isolationLevel:"RepeatableRead"});
+  }
+
+  async followList(userId:string,direction:FollowDirection,page:number,pageSize:number):Promise<PaginatedResponse<UserProfile>>{
+    if(direction!=="following"&&direction!=="followers")throw new BadRequestException({code:"FOLLOW_DIRECTION_INVALID",message:"Choose following or followers."});
+    if(!Number.isSafeInteger(page)||page<1||page>1000||!Number.isSafeInteger(pageSize)||pageSize<1||pageSize>50)throw new BadRequestException({code:"FOLLOW_PAGE_INVALID",message:"Invalid follow list page."});
+    return this.prisma.$transaction(async tx=>{
+      const scope=await this.followScope(tx,userId);
+      const where=scope[direction];
+      const pagination={where,orderBy:[{createdAt:"desc" as const},{followerId:"asc" as const},{creatorId:"asc" as const}],skip:(page-1)*pageSize,take:pageSize};
+      const items=direction==="following"
+        ? (await tx.creatorFollow.findMany({...pagination,select:{creator:{select:followProfileSelect}}})).map(row=>toUserProfile(row.creator))
+        : (await tx.creatorFollow.findMany({...pagination,select:{follower:{select:followProfileSelect}}})).map(row=>toUserProfile(row.follower));
+      const total=await tx.creatorFollow.count({where});
+      return {items,page,pageSize,total};
+    },{isolationLevel:"RepeatableRead"});
+  }
 
   async followStatus(userId:string,targetId:string) {
     await this.ensureDistinct(userId,targetId);await this.ensureActivePair(userId,targetId);await this.ensureNotBlocked(userId,targetId);

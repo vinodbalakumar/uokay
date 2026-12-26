@@ -33,6 +33,7 @@ import { RoomTriviaGame } from "./src/RoomTriviaGame";
 import { RoomChat } from "./src/RoomChat";
 import { RoomSpeakerRequests } from "./src/RoomSpeakerRequests";
 import { RoomGifts, WalletPanel } from "./src/WalletAndGifts";
+import { FollowListScreen } from "./src/FollowListScreen";
 import { CreatorApplicationPanel } from "./src/CreatorApplication";
 import { AccountPrivacy } from "./src/AccountPrivacy";
 import { NotificationsInbox } from "./src/NotificationsInbox";
@@ -92,7 +93,7 @@ import { prepareActiveCallOverlay, stopWaitingOverlay } from "./src/waiting-over
 import { callHangupAction, stopMediaBeforeCallSignal, withCallSignalDeadline } from "./src/call-hangup";
 import { DEFAULT_LANGUAGE_PREFERENCES, UI_LANGUAGE_OPTIONS, CONVERSATION_LANGUAGE_OPTIONS, getSettingsCopy, mergeConversationLanguage, type LanguagePreferences, type UiLanguage } from "./src/language-preferences";
 import { loadLanguagePreferences, saveLanguagePreferences } from "./src/language-preference-storage";
-import { acceptCall, ApiRequestError, blockUser, cancelCall, claimSpinReward, clearSession, confirmSessionSwitch, consumeSessionReplacedNotice, createConversation, createLiveRoom, disconnectPresence, endCall, endLiveRoom, getBlockedAccounts, getCall, getCurrentCall, getConversationMessages, getConversations, getCreatorApplication, getCreatorDiscovery, getDemoWallet, getFriends, getCurrentHostedRoom, getLiveRoom, getLiveRooms, getNotifications, getOnboardingStatus, getRandomConnectPricing, getRecommended, getSpinHistory, getSpinStatus, joinLiveRoom, joinLiveRoomWithConsent, leaveLiveRoom, markAllNotificationsRead as markAllNotificationsReadApi, markNotificationRead, promoteLiveRoomSpeaker, revokeLiveRoomSpeaker, refreshPresence, revalidateSession, requestOtp, restoreSession, sendConversationMessage, startDirectCall, startMatch, submitReport, subscribeSessionInvalidated, unblockUser, updateProfile, verifyOtp } from "./src/services/api";
+import { acceptCall, ApiRequestError, blockUser, cancelCall, claimSpinReward, clearSession, confirmSessionSwitch, consumeSessionReplacedNotice, createConversation, createLiveRoom, disconnectPresence, endCall, endLiveRoom, getBlockedAccounts, getCall, getCurrentCall, getConversationMessages, getConversations, getCreatorApplication, getCreatorDiscovery, getDemoWallet, getFollowSummary, getFriends, getCurrentHostedRoom, getLiveRoom, getLiveRooms, getNotifications, getOnboardingStatus, getRandomConnectPricing, getRecommended, getSpinHistory, getSpinStatus, joinLiveRoom, joinLiveRoomWithConsent, leaveLiveRoom, markAllNotificationsRead as markAllNotificationsReadApi, markNotificationRead, promoteLiveRoomSpeaker, revokeLiveRoomSpeaker, refreshPresence, revalidateSession, requestOtp, restoreSession, sendConversationMessage, startDirectCall, startMatch, submitReport, subscribeSessionInvalidated, unblockUser, updateProfile, verifyOtp } from "./src/services/api";
 import { colors, radius, roomCategorySurfaces, sizes } from "./src/theme";
 import { needsProfileOnboarding } from "./src/onboarding";
 import { scheduleSplashCompletion } from "./src/splash-layout";
@@ -103,7 +104,7 @@ import { refreshForegroundApproximateLocation } from "./src/device-location";
 
 void SplashScreen.preventAutoHideAsync().catch(() => undefined);
 
-type Screen = "welcome" | "about" | "auth" | "verify" | "onboarding" | "home" | "discover" | "creator-connect" | "spotlight" | "friends" | "rooms" | "flirt-rooms" | "room-category" | "room" | "games" | "history" | "spin" | "spin-history" | "spin-rules" | "profile" | "edit-profile" | "photo" | "gender-settings" | "discovery-settings" | "language-settings" | "location-settings" | "interest-settings" | "call-settings" | "avatar-selection" | "wallet" | "host" | "privacy" | "person" | "call" | "chat" | "report" | "settings" | "notifications" | "blocked" | "release-notes" | "help";
+type Screen = "welcome" | "about" | "auth" | "verify" | "onboarding" | "home" | "discover" | "creator-connect" | "spotlight" | "friends" | "rooms" | "flirt-rooms" | "room-category" | "room" | "games" | "history" | "spin" | "spin-history" | "spin-rules" | "profile" | "edit-profile" | "photo" | "gender-settings" | "discovery-settings" | "language-settings" | "location-settings" | "interest-settings" | "call-settings" | "avatar-selection" | "wallet" | "host" | "privacy" | "person" | "call" | "chat" | "report" | "settings" | "notifications" | "blocked" | "release-notes" | "help" | "following" | "followers";
 type Tab = Extract<Screen, "home" | "discover" | "friends" | "rooms" | "history">;
 type PendingAuth = { countryCode: string; phoneNumber: string };
 const API_BOOTSTRAP_TIMEOUT_MS = 3_500;
@@ -484,6 +485,19 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
     return () => { if (callMediaStopRef.current === stop) callMediaStopRef.current = null; };
   }, []);
   const [friendsOverview, setFriendsOverview] = useState<FriendsOverview | null>(null);
+  const [followSnapshot,setFollowSnapshot]=useState<{userId:string;following:number;followers:number}|null>(null);
+  const [followLoading,setFollowLoading]=useState(false);
+  useEffect(()=>{
+    if(!session||screen!=="profile"||!appIsForeground)return;
+    let active=true;const target=session;
+    setFollowSnapshot(null);setFollowLoading(true);
+    void getFollowSummary(target).then(result=>{
+      if(!active||sessionRef.current?.user.id!==target.user.id)return;
+      if(Number.isSafeInteger(result?.following)&&result.following>=0&&Number.isSafeInteger(result?.followers)&&result.followers>=0)setFollowSnapshot({userId:target.user.id,following:result.following,followers:result.followers});
+    }).catch(()=>undefined).finally(()=>{if(active)setFollowLoading(false);});
+    return()=>{active=false;};
+  },[session?.user.id,screen,appIsForeground]);
+  const followCounts=followSnapshot?.userId===session?.user.id?followSnapshot:null;
   const [conversations, setConversations] = useState<ConversationSummary[]>([]);
   const [socialLoading, setSocialLoading] = useState(false);
   const [socialError, setSocialError] = useState("");
@@ -792,6 +806,7 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
       else if (screen === "avatar-selection") setScreen("photo");
       else if (screen === "photo") setScreen(photoReturnScreen);
       else if (screen === "edit-profile") editProfileBackRef.current();
+      else if (screen==="following"||screen==="followers")setScreen("profile");
       else if (accountChildBack(screen)) setScreen(accountChildBack(screen)!);
       else if (screen === "settings") setScreen(settingsReturnScreen);
       else if (screen === "wallet") setScreen(walletReturnScreen);
@@ -2253,10 +2268,11 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
       <View style={profileStyles.identity}><Text numberOfLines={1} style={profileStyles.name}>{session?.user.nickname}</Text><Text style={profileStyles.copy}>Your UOkay profile</Text><View style={referenceScreenStyles.profileOnlineChip}><View style={[referenceScreenStyles.profileOnlineDot, { backgroundColor: currentPresenceColor }]} /><Text style={[profileStyles.onlineStatus, { color: currentPresenceColor }]}>{presenceLabel(currentPresence)}</Text></View></View>
       <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
     </Pressable>
-    <View style={referenceScreenStyles.profileStatsRow}>
-      <Pressable accessibilityRole="button" accessibilityLabel="Open UCoin balance" onPress={() => openProfileRoute("demoWallet")} style={referenceScreenStyles.profileMetric}><View style={referenceScreenStyles.profileMetricIcon}><UCoinIcon size={20} /></View><Text style={referenceScreenStyles.profileMetricValue}>{demoBalance === null ? balanceLoading ? "…" : "—" : demoBalance.toLocaleString()}</Text><Text style={referenceScreenStyles.profileMetricLabel}>UCoins</Text></Pressable>
-      <Pressable accessibilityRole="button" accessibilityLabel="Open friends" onPress={() => setScreen("friends")} style={referenceScreenStyles.profileMetric}><View style={referenceScreenStyles.profileMetricIcon}><Ionicons name="people-outline" size={17} color={colors.primaryButton} /></View><Text style={referenceScreenStyles.profileMetricValue}>{friendsOverview ? friendsOverview.friends.length : socialLoading ? "…" : "—"}</Text><Text style={referenceScreenStyles.profileMetricLabel}>Friends</Text></Pressable>
-      <Pressable accessibilityRole="button" accessibilityLabel="Edit language preferences" onPress={() => openProfileRoute("languages")} style={referenceScreenStyles.profileMetric}><View style={referenceScreenStyles.profileMetricIcon}><Ionicons name="globe-outline" size={17} color={colors.primaryButton} /></View><Text style={referenceScreenStyles.profileMetricValue}>{session?.user.languages.length ?? 0}</Text><Text style={referenceScreenStyles.profileMetricLabel}>Languages</Text></Pressable>
+    <View style={[referenceScreenStyles.profileStatsRow,(width<360||fontScale>=1.3)&&referenceScreenStyles.profileStatsRoomy]}>
+      <Pressable accessibilityRole="button" accessibilityLabel="Open UCoin balance" onPress={() => openProfileRoute("demoWallet")} style={[referenceScreenStyles.profileMetric,(width<360||fontScale>=1.3)&&referenceScreenStyles.profileMetricRoomy]}><View style={referenceScreenStyles.profileMetricIcon}><UCoinIcon size={20} /></View><Text style={referenceScreenStyles.profileMetricValue}>{demoBalance === null ? balanceLoading ? "…" : "—" : demoBalance.toLocaleString()}</Text><Text style={referenceScreenStyles.profileMetricLabel}>UCoins</Text></Pressable>
+      {(["following","followers"] as const).map(direction=><Pressable key={direction} testID={`profile-${direction}-count`} accessibilityRole="button" onPress={()=>setScreen(direction)} accessibilityLabel={`${direction==="following"?"Following":"Followers"}: ${followCounts?followCounts[direction]:followLoading?"Loading":"Unavailable"}`} style={[referenceScreenStyles.profileMetric,(width<360||fontScale>=1.3)&&referenceScreenStyles.profileMetricRoomy]}><View style={referenceScreenStyles.profileMetricIcon}><Ionicons name={direction==="following"?"person-add-outline":"people-outline"} size={17} color={direction==="following"?colors.secondary:colors.primaryButton}/></View><Text style={referenceScreenStyles.profileMetricValue}>{followCounts?followCounts[direction].toLocaleString():followLoading?"…":"—"}</Text><Text style={referenceScreenStyles.profileMetricLabel}>{direction==="following"?"Following":"Followers"}</Text></Pressable>)}
+
+      <Pressable accessibilityRole="button" accessibilityLabel="Edit language preferences" onPress={() => openProfileRoute("languages")} style={[referenceScreenStyles.profileMetric,(width<360||fontScale>=1.3)&&referenceScreenStyles.profileMetricRoomy]}><View style={referenceScreenStyles.profileMetricIcon}><Ionicons name="globe-outline" size={17} color={colors.primaryButton} /></View><Text style={referenceScreenStyles.profileMetricValue}>{session?.user.languages.length ?? 0}</Text><Text style={referenceScreenStyles.profileMetricLabel}>Languages</Text></Pressable>
     </View>
     <Pressable accessibilityRole="button" accessibilityLabel={`Manage presence. Current status ${presenceLabel(currentPresence)}`} onPress={() => { setPresenceError(""); setPresenceSheetOpen(true); }} style={profileStyles.presenceCard}>
       <View style={[profileStyles.presenceIcon, { backgroundColor: `${currentPresenceColor}1A` }]}><View style={[profileStyles.presenceDot, { backgroundColor: currentPresenceColor }]} /></View>
@@ -2482,7 +2498,8 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
 
   const blockedAccountsPage = <ScrollView contentContainerStyle={[s.page, centered]}><Pressable accessibilityRole="button" accessibilityLabel="Back to Privacy & Safety" onPress={() => setScreen("privacy")} style={s.back}><Ionicons name="chevron-back" size={24} color={colors.textPrimary} /></Pressable><Text style={s.eyebrow}>PRIVACY & SAFETY</Text><Text style={s.title}>Blocked accounts</Text>{message ? <Notice text={message} error={error} /> : null}<BlockedAccounts accounts={blockedAccounts} loading={blockedAccountsLoading} error={blockedAccountsError} unblockingId={blockedAccountsUpdatingId} onRefresh={() => void refreshBlockedAccounts()} onUnblock={(account) => void unblockAccount(account)} /></ScrollView>;
 
-  const page = ({ welcome, about, auth, verify, onboarding, home, discover, "creator-connect": session ? <CelebrityConnectScreen session={session} onBack={() => setScreen("home")} onJoinRoom={(roomId, mediaMode) => void openCreatorRoom(roomId, mediaMode)} onCall={(creator: CreatorDiscoveryProfile, mode) => void callProfile(creator, mode)} /> : welcome, spotlight: session ? <CreatorSpotlightScreen session={session} onBack={() => setScreen("home")} onRequestIntro={(creator, mode) => callProfile(creator, mode)} onReport={startReport} onBlock={block} /> : welcome, friends: friendsPage, rooms: roomsPage, "flirt-rooms": flirtRoomsPage, "room-category": roomCategoryPage, room: roomPage, games: session ? <ConversationGames onBack={() => setScreen("discover")} /> : welcome, chat: chatScreen, history: historyPage, spin: spinPage, "spin-history": spinHistoryPage, "spin-rules": spinRulesPage, profile, "edit-profile": profileEdit, photo: profilePhoto, "gender-settings": profileSettingsPage, "discovery-settings": profileSettingsPage, "language-settings": profileSettingsPage, "location-settings": profileSettingsPage, "interest-settings": profileSettingsPage, "call-settings": profileSettingsPage, "avatar-selection": avatarSelectionPage, wallet: walletPage, host: hostPage, privacy: privacyPage, person: personPage, call: null, report: reportPage, settings, help: helpPage, "release-notes": <ReleaseNotesScreen onBack={() => setScreen("settings")} />, notifications: notificationsPage, blocked: blockedAccountsPage } as const)[screen];
+  const followListPage=session&&(screen==="following"||screen==="followers")?<ScrollView contentContainerStyle={[s.page,centered]}><FollowListScreen key={session.user.id+":"+screen} session={session} direction={screen} onBack={()=>setScreen("profile")} onOpen={profile=>openPerson(profile,screen)}/></ScrollView>:welcome;
+  const page = ({ welcome, about, auth, verify, onboarding, home, discover, "creator-connect": session ? <CelebrityConnectScreen session={session} onBack={() => setScreen("home")} onJoinRoom={(roomId, mediaMode) => void openCreatorRoom(roomId, mediaMode)} onCall={(creator: CreatorDiscoveryProfile, mode) => void callProfile(creator, mode)} /> : welcome, spotlight: session ? <CreatorSpotlightScreen session={session} onBack={() => setScreen("home")} onRequestIntro={(creator, mode) => callProfile(creator, mode)} onReport={startReport} onBlock={block} /> : welcome, friends: friendsPage, rooms: roomsPage, "flirt-rooms": flirtRoomsPage, "room-category": roomCategoryPage, room: roomPage, games: session ? <ConversationGames onBack={() => setScreen("discover")} /> : welcome, chat: chatScreen, history: historyPage, spin: spinPage, "spin-history": spinHistoryPage, "spin-rules": spinRulesPage, profile, "edit-profile": profileEdit, photo: profilePhoto, "gender-settings": profileSettingsPage, "discovery-settings": profileSettingsPage, "language-settings": profileSettingsPage, "location-settings": profileSettingsPage, "interest-settings": profileSettingsPage, "call-settings": profileSettingsPage, "avatar-selection": avatarSelectionPage, wallet: walletPage, host: hostPage, privacy: privacyPage, person: personPage, call: null, report: reportPage, settings, help: helpPage, "release-notes": <ReleaseNotesScreen onBack={() => setScreen("settings")} />, notifications: notificationsPage, blocked: blockedAccountsPage, following:followListPage,followers:followListPage } as const)[screen];
   const activeTabKey: Tab = screen === "games" ? "discover" : screen === "creator-connect" || screen === "profile" ? "friends" : screen as Tab;
   const showTabBar = tabs.some(tab => tab.key === screen) || screen === "creator-connect" || screen === "profile" || screen === "games";
   const tabBar = session && showTabBar ? <View style={[s.tabs, wide && s.rail]}>{wide ? <View style={{ paddingHorizontal: 12, paddingBottom: 22 }}><Brand /></View> : null}{tabs.map(tab => <Pressable key={tab.key} testID={`tab-${tab.key}`} accessibilityRole="tab" accessibilityState={{ selected: activeTabKey === tab.key }} onPress={() => { setScreen(tab.key); setMessage(""); }} style={[s.tab, wide && s.tabWide, activeTabKey === tab.key && s.tabActive]}><Ionicons name={tab.icon} size={21} color={activeTabKey === tab.key ? colors.primaryButton : colors.textMuted} /><Text style={[s.tabLabel, activeTabKey === tab.key && s.tabLabelActive]}>{tab.label}</Text></Pressable>)}</View> : null;
@@ -2498,6 +2515,7 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
       else if (screen === "avatar-selection") setScreen("photo");
       else if (screen === "photo") setScreen(photoReturnScreen);
       else if (screen === "edit-profile") editProfileBackRef.current();
+      else if (screen==="following"||screen==="followers")setScreen("profile");
       else if (accountChildBack(screen)) setScreen(accountChildBack(screen)!);
       else if (screen === "settings") setScreen(settingsReturnScreen);
       else if (screen === "wallet") setScreen(walletReturnScreen);
@@ -2642,6 +2660,8 @@ const referenceScreenStyles = StyleSheet.create({
   profileOnlineChip: { alignSelf: "flex-start", flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 9, paddingVertical: 5, borderRadius: 20, backgroundColor: colors.white },
   profileOnlineDot: { width: 7, height: 7, borderRadius: 4 },
   profileStatsRow: { flexDirection: "row", gap: 8 },
+  profileStatsRoomy:{flexWrap:"wrap"},
+  profileMetricRoomy:{flexBasis:"45%"},
   profileMetric: { flex: 1, minWidth: 0, minHeight: 91, alignItems: "center", justifyContent: "center", gap: 3, paddingHorizontal: 5, paddingVertical: 9, borderRadius: 16, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white },
   profileMetricIcon: { width: 28, height: 28, alignItems: "center", justifyContent: "center", borderRadius: 10, backgroundColor: colors.pinkSurface },
   profileMetricValue: { color: colors.textPrimary, fontSize: 14, fontWeight: "900" },

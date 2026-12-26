@@ -393,6 +393,9 @@ export interface NotificationView {
   readAt: string | null;
 }
 
+export type FollowDirection = "following" | "followers";
+export interface FollowSummary { following:number; followers:number }
+
 export interface FriendsOverview {
   friends: UserProfile[];
   incoming: FriendRequestView[];

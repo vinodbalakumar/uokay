@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Post, Query, UseGuards } from "@nestjs/common";
+import { BadRequestException, Body, Controller, Delete, Get, Header, HttpCode, HttpStatus, Param, ParseUUIDPipe, Post, Query, UseGuards } from "@nestjs/common";
 import type { ChatMessage, ConversationSummary, FriendRequestView, FriendsOverview, PaginatedResponse } from "@uokay/contracts";
 import { CurrentUser, type UserClaims } from "./current-user.decorator.js";
 import { CreateConversationDto, CreateFriendRequestDto, SendChatMessageDto } from "./dto.js";
@@ -14,6 +14,17 @@ export class FriendsController {
   @Get()
   async overview(@CurrentUser() user: UserClaims): Promise<{ data: FriendsOverview }> {
     return data(await this.social.friends(user.sub));
+  }
+
+  @Get("follow-summary")
+  @Header("Cache-Control","private, no-store")
+  async followSummary(@CurrentUser() user:UserClaims){return data(await this.social.followSummary(user.sub));}
+
+  @Get("follow-list")
+  @Header("Cache-Control","private, no-store")
+  async followList(@CurrentUser() user:UserClaims,@Query("direction") direction?:string,@Query("page") rawPage?:string,@Query("limit") rawLimit?:string){
+    if(direction!=="following"&&direction!=="followers")throw new BadRequestException({code:"FOLLOW_DIRECTION_INVALID",message:"Choose following or followers."});
+    return data(await this.social.followList(user.sub,direction,clampInt(rawPage,1,1000,1),clampInt(rawLimit,1,50,25)));
   }
 
   @Get("following/:id")
