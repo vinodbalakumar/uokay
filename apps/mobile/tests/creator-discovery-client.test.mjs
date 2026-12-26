@@ -23,7 +23,19 @@ test("mobile creator discovery uses the typed authenticated endpoint and bounds 
   assert.match(apiSource, /CreatorDiscoveryProfile/);
   assert.match(apiSource, /export function getCreatorDiscovery\(session: AuthSession, limit = 20\)/);
   assert.match(apiSource, /request<CreatorDiscoveryProfile\[]>\(`\$\{API_ROUTES\.creatorDiscovery\}\$\{query\}`/);
-  assert.match(apiSource, /Math\.max\(1, Math\.min\(50, Math\.floor\(limit\)\)\)/);
+  assert.match(apiSource, /Math\.max\(1, Math\.min\(25, Math\.floor\(limit\)\)\)/);
+});
+
+test("Spotlight and all creator discovery callers respect the server limit", async () => {
+  const server = await readFile(new URL("../../api/src/discovery-query.ts", import.meta.url), "utf8");
+  const controller = await readFile(new URL("../../api/src/creators.controller.ts", import.meta.url), "utf8");
+  const spotlight = await readFile(new URL("../src/CreatorSpotlightScreen.tsx", import.meta.url), "utf8");
+  const max = Number(server.match(/MAX_DISCOVERY_PAGE_SIZE = (\d+)/)?.[1]);
+  const clientMax = Number(apiSource.match(/Math\.max\(1, Math\.min\((\d+), Math\.floor\(limit\)\)\)/)?.[1]);
+  const spotlightLimit = Number(spotlight.match(/getCreatorDiscovery\(session, (\d+)\)/)?.[1]);
+  assert.match(controller, /discover\(user.sub, parseDiscoveryLimit\(limit\)\)/);
+  assert.equal(clientMax, max);
+  assert.ok(spotlightLimit >= 1 && spotlightLimit <= max);
 });
 
 test("creator application approval is not presented as identity verification", () => {

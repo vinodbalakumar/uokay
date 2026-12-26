@@ -564,7 +564,7 @@ export function withdrawCreatorApplication(session: AuthSession) {
 }
 
 export function getCreatorDiscovery(session: AuthSession, limit = 20) {
-  const query = `?limit=${encodeURIComponent(Math.max(1, Math.min(50, Math.floor(limit))))}`;
+  const query = `?limit=${encodeURIComponent(Math.max(1, Math.min(25, Math.floor(limit))))}`;
   return request<CreatorDiscoveryProfile[]>(`${API_ROUTES.creatorDiscovery}${query}`, {}, accessToken(session));
 }
 

@@ -49,7 +49,7 @@ test("Home's two real destinations and both screen heroes share original categor
 });
 
 test("Spotlight remains creator introductions, not live broadcasting or financial services", () => {
-  assert.match(spotlight, /getCreatorDiscovery\(session, 50\)/);
+  assert.match(spotlight, /getCreatorDiscovery\(session, 25\)/);
   assert.match(spotlight, /<ProfileAvatar imageUri=\{item.avatarUrl\} fallbackImageUri=\{item.defaultAvatar\?\.assetKey\}/);
   assert.match(spotlight, /item.bio\?\.trim\(\)/);
   assert.match(spotlight, /No creator introduction provided/);

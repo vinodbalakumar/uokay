@@ -37,7 +37,7 @@ export function CreatorSpotlightScreen({ session, onBack, onRequestIntro, onRepo
 
   const refresh = useCallback(async (pull = false) => {
     if (pull) setRefreshing(true); else setLoading(true);
-    try { setCreators(await getCreatorDiscovery(session, 50)); setError(""); }
+    try { setCreators(await getCreatorDiscovery(session, 25)); setError(""); }
     catch (cause) { setError(cause instanceof ApiRequestError ? cause.message : "Spotlight creator discovery is unavailable right now."); }
     finally { setLoading(false); setRefreshing(false); }
   }, [session]);
