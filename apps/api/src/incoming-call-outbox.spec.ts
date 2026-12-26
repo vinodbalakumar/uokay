@@ -4,6 +4,7 @@ import type { PrismaService } from "./prisma.service.js";
 import type { Prisma } from "@prisma/client";
 import { configuration } from "./config.js";
 import { enqueueDirectRingPush, processDirectRingPush } from "./incoming-call-outbox.js";
+import { InvalidNativePushTokenError } from "./native-push.service.js";
 import { grantBackgroundLease } from "./background-call-lease.service.js";
 
 describe("durable direct incoming alert", () => {
@@ -49,22 +50,23 @@ describe("durable direct ringing worker", () => {
   const originalPush = configuration.nativeIncomingCallPushEnabled;
   beforeEach(() => { configuration.nativeIncomingCallPushEnabled = true; configuration.durableDirectIncomingCallPushEnabled = true; });
   afterEach(() => { configuration.durableDirectIncomingCallPushEnabled = original; configuration.nativeIncomingCallPushEnabled = originalPush; });
-  const fixture = (opts: { blocked?: boolean; expired?: boolean; revoked?: boolean; ringEnded?: boolean; rotated?: boolean } = {}) => {
+  const fixture = (opts: { blocked?: boolean; expired?: boolean; revoked?: boolean; ringEnded?: boolean; rotated?: boolean; providerInvalid?:boolean; rotatedDuringSend?:boolean; providerFailure?:boolean } = {}) => {
     const user = { status: "ACTIVE", presencePreference: "ONLINE", dateOfBirth: new Date("1990-01-01"), audioCallsEnabled: true, videoCallsEnabled: true };
     const reg = { id: "reg", userId: "receiver", installationId: "install", sessionId: "sid", tokenHash: "hash", provider: "FCM", environment: "DEVELOPMENT", authorizedEvents: ["INCOMING_CALL"], session: { userId: "receiver", revokedAt: opts.revoked ? new Date() : null, expiresAt: null }, user };
     const row = { id: "delivery", registration: reg, recipientUserId: "receiver", sessionId: "sid", installationId: "install", expiresAt: new Date(Date.now() + (opts.expired ? -1000 : 25_000)), idempotencyKey: "incoming:ring:reg", call: { id: "ring", status: "RINGING", receiverId: "receiver", initiatorId: "caller", initiator: user, mode: "AUDIO" } };
     const updateMany = jest.fn(async (_args: unknown) => ({ count: 1 }));
+    const deleteMany=jest.fn(async (_args:unknown)=>({count:opts.rotatedDuringSend?0:1}));
     const findFirstCall = jest.fn(async ({ where }: { where: { id: string | object } }) => typeof where.id === "object" || opts.ringEnded ? null : { id: "ring" });
     const prisma = {
       incomingCallPushDelivery: { updateMany, findUnique: async () => row },
       $transaction: async (fn: (tx: unknown) => Promise<unknown>) => fn({ $queryRaw: async () => [{ id: "delivery" }] }),
       userBlock: { findFirst: async () => opts.blocked ? { id: "block" } : null },
       callSession: { findFirst: findFirstCall },
-      nativePushRegistration: { findFirst: async () => opts.rotated ? null : { id: "reg" } },
+      nativePushRegistration: { findFirst: async () => opts.rotated ? null : { id: "reg" }, deleteMany },
     } as unknown as PrismaService;
-    const send = jest.fn(async (_input: unknown) => undefined);
+    const send = jest.fn(async (_input: unknown) => {if(opts.providerInvalid)throw new InvalidNativePushTokenError();if(opts.providerFailure)throw new Error("provider failure");});
     const provider = { supports: () => true, send };
-    return { prisma, send, provider, updateMany, expiresAt: row.expiresAt };
+    return { prisma, send, provider, updateMany, deleteMany, expiresAt: row.expiresAt };
   };
   it("sends one bounded generic alert for the exact authorized current ring", async () => {
     const f = fixture();
@@ -72,6 +74,19 @@ describe("durable direct ringing worker", () => {
     expect(f.send).toHaveBeenCalledTimes(1);
     expect(f.send).toHaveBeenCalledWith(expect.objectContaining({ event: "INCOMING_CALL", payload: { route: "call", callId: "ring" }, expiresAt: f.expiresAt, idempotencyKey: "incoming:ring:reg" }));
     expect(f.updateMany).toHaveBeenLastCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: "DELIVERED" }) }));
+  });
+  it.each([false,true])("revokes only the rejected binding, preserving a token rotated during send: %s", async rotatedDuringSend=>{
+    const f=fixture({providerInvalid:true,rotatedDuringSend});
+    await processDirectRingPush(f.prisma,f.provider,()=>"mock-token");
+    expect(f.deleteMany).toHaveBeenCalledTimes(1);
+    expect(f.deleteMany).toHaveBeenCalledWith({where:{id:"reg",userId:"receiver",sessionId:"sid",installationId:"install",tokenHash:"hash"}});
+    expect(f.updateMany).toHaveBeenLastCalledWith(expect.objectContaining({data:expect.objectContaining({status:"CANCELLED"})}));
+  });
+  it("does not delete a valid token for ambiguous provider failure",async()=>{
+    const f=fixture({providerFailure:true});
+    await processDirectRingPush(f.prisma,f.provider,()=>"mock-token");
+    expect(f.deleteMany).not.toHaveBeenCalled();
+    expect(f.updateMany).toHaveBeenLastCalledWith(expect.objectContaining({data:expect.objectContaining({status:"FAILED"})}));
   });
   it.each([{ blocked: true }, { revoked: true }, { ringEnded: true }, { rotated: true }, { expired: true }])("does not send on invalidated delivery %j", async opts => {
     const f = fixture(opts);

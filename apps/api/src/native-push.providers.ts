@@ -85,7 +85,7 @@ export class DirectNativePushProvider implements NativePushProvider {
         grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
         assertion,
       });
-      const result = await this.request("https://oauth2.googleapis.com/token", { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body });
+      const result = await this.request("https://oauth2.googleapis.com/token", { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, signal: AbortSignal.timeout(10_000), body });
       return { status: result.status, body: await result.text(), retryAfter: result.headers.get("retry-after") };
     });
     if (response.status < 200 || response.status >= 300) throw new Error("FCM authentication failed.");

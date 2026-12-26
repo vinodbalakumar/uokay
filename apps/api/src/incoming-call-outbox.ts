@@ -1,5 +1,5 @@
 import { Prisma } from "@prisma/client";
-import type { NativePushProvider } from "./native-push.service.js";
+import { exactPushTokenBinding, InvalidNativePushTokenError, type NativePushProvider } from "./native-push.service.js";
 import type { PrismaService } from "./prisma.service.js";
 import { readBackgroundWaiting } from "./background-waiting.service.js";
 import { configuration } from "./config.js";
@@ -49,6 +49,7 @@ export async function processDirectRingPush(prisma: PrismaService, provider: Nat
       await prisma.incomingCallPushDelivery.updateMany({ where: { id, status: "PROCESSING", leaseUntil: claimUntil },
         data: { status, leaseUntil: null, ...(status === "DELIVERED" ? { sentAt: new Date() } : {}) } });
     };
+    let sentBinding:ReturnType<typeof exactPushTokenBinding>|null=null;
     try {
       const current = new Date();
       const row = await prisma.incomingCallPushDelivery.findUnique({ where: { id }, include: {
@@ -87,11 +88,19 @@ export async function processDirectRingPush(prisma: PrismaService, provider: Nat
         const last = await readBackgroundWaiting(prisma, r.id, call.mode, (p, e) => provider.supports(p, e), new Date());
         if (!last || last.waitingLeaseId !== call.receiverWaitingLeaseId || last.sessionId !== row.sessionId || last.installationId !== row.installationId) { await finish("CANCELLED"); continue; }
       }
+      sentBinding=exactPushTokenBinding(r);
       await provider.send({ provider: r.provider, environment: r.environment, token: decrypt(r), event: "INCOMING_CALL", payload: { route: "call", callId: call.id }, idempotencyKey: row.idempotencyKey, expiresAt: row.expiresAt });
       await finish("DELIVERED");
-    } catch {
-      // Bounded at-most-one worker send attempt. Do not retry an ambiguous send.
-      await finish("FAILED");
+    } catch(error) {
+      if(error instanceof InvalidNativePushTokenError&&sentBinding){
+        // The provider rejected precisely this token. A concurrent rotation or
+        // session replacement must not lose the newer registration.
+        await prisma.nativePushRegistration.deleteMany({where:sentBinding});
+        await finish("CANCELLED");
+      } else {
+        // Bounded at-most-one worker send attempt. Do not retry an ambiguous send.
+        await finish("FAILED");
+      }
     }
   }
 }

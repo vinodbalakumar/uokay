@@ -78,6 +78,7 @@ import { createAccessTokenFamily, createSessionGeneration, createSingleFlight, h
 import { fetchWithSessionRefresh } from "../session-http";
 import { afterSessionSwitchProtocol, SessionSwitchCapabilityUnavailableError, SessionSwitchUnsupportedError, type SessionSwitchCapabilities } from "../session-switch-compat";
 import { currentInstallationId } from "../installation-identity-platform";
+import { nativePushRegistrationReceipt, type NativePushRegistrationReceipt } from "../incoming-call-push-policy";
 import { BACKGROUND_WAITING_LEASE_INTEGRATED, acceptBackgroundWaitingAdmission, type BackgroundWaitingLease } from "../background-waiting-overlay";
 import { installationSessionDecision } from "../session-install-binding";
 import { fetch as expoFetch } from "expo/fetch";
@@ -835,8 +836,8 @@ export function renewCallWaitingRoom(session: AuthSession, id: string) {
 }
 
 /** A real install-bound background admission may be obtained only after explicit
- * opt-in and verified push registration. The current registration API does not
- * expose the server registration ID; do not invent one. Disabled until proof. */
+ * opt-in and verified push registration. Older registration servers do not
+ * return a row ID; do not invent one. Disabled until delivery proof. */
 export async function admitBackgroundWaitingOverlay(session: AuthSession, lease: CallWaitingLease,
   registration: {installationId: string; registrationId: string}, optedIn: boolean): Promise<BackgroundWaitingLease | null> {
   if (!BACKGROUND_WAITING_LEASE_INTEGRATED || !optedIn || !registration.registrationId || !lease.id ||
@@ -946,12 +947,15 @@ export type NativePushDeviceEnvironment = "DEVELOPMENT" | "PRODUCTION";
 export async function registerNativePushDevice(
   session: AuthSession,
   input: { provider: NativePushDeviceProvider; environment: NativePushDeviceEnvironment; token: string; authorizedEvents: NativePushEvent[] },
-): Promise<{ registered: true }> {
+): Promise<NativePushRegistrationReceipt> {
   const installationId = await currentInstallationId();
-  return request(`/api/v1/notifications/devices/${encodeURIComponent(installationId)}`, {
+  const result=await request<unknown>(`/api/v1/notifications/devices/${encodeURIComponent(installationId)}`, {
     method: "PUT",
     body: JSON.stringify(input),
   }, accessToken(session));
+  const receipt=nativePushRegistrationReceipt(result,installationId);
+  if(!receipt)throw new Error("Device registration could not be verified.");
+  return receipt;
 }
 
 /** Explicitly revoke this account's token on the current install. Sign-out also revokes it server-side. */

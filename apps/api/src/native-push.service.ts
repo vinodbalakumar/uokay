@@ -17,6 +17,11 @@ export class InvalidNativePushTokenError extends Error {
   constructor() { super("The provider rejected a device token."); this.name = "InvalidNativePushTokenError"; }
 }
 
+/** A late invalid-token response must not revoke a newly rotated token/session. */
+export function exactPushTokenBinding(row:{id:string;userId:string;sessionId:string;installationId:string;tokenHash:string}) {
+  return {id:row.id,userId:row.userId,sessionId:row.sessionId,installationId:row.installationId,tokenHash:row.tokenHash};
+}
+
 export type NativePushRegistrationInput = {
   provider: ProviderName;
   environment: NativePushEnvironment;
@@ -237,7 +242,7 @@ export class NativePushDispatcher implements OnModuleInit, OnModuleDestroy {
       await this.prisma.nativePushDelivery.update({ where: { id }, data: { status: "DELIVERED", sentAt: now, leaseUntil: null, lastErrorCode: null } });
     } catch (error) {
       if (error instanceof InvalidNativePushTokenError) {
-        await this.prisma.nativePushRegistration.deleteMany({ where: { id: registration.id } });
+        await this.prisma.nativePushRegistration.deleteMany({ where: exactPushTokenBinding(registration) });
         await this.finishDelivery(id, "CANCELLED", now, "INVALID_TOKEN");
       } else {
         await this.retryDelivery(id, delivery.attempts, now, "PROVIDER_RETRYABLE");
@@ -289,7 +294,7 @@ export class NativePushDispatcher implements OnModuleInit, OnModuleDestroy {
         ...(sessionId ? { sessionId } : {}),
         session: { revokedAt: null, OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] },
       },
-      select: { id: true, provider: true, environment: true, tokenCiphertext: true, tokenNonce: true, tokenTag: true, encryptionVersion: true },
+      select: { id: true, userId: true, sessionId: true, installationId: true, tokenHash: true, provider: true, environment: true, tokenCiphertext: true, tokenNonce: true, tokenTag: true, encryptionVersion: true },
     });
     if (!rows.length) return { status: "NOT_AUTHORIZED", delivered: 0, removed: 0, failed: 0 };
 
@@ -303,7 +308,7 @@ export class NativePushDispatcher implements OnModuleInit, OnModuleDestroy {
         delivered++;
       } catch (error) {
         if (error instanceof InvalidNativePushTokenError) {
-          const result = await this.prisma.nativePushRegistration.deleteMany({ where: { id: row.id, userId } });
+          const result = await this.prisma.nativePushRegistration.deleteMany({ where: exactPushTokenBinding(row) });
           removed += result.count;
           failed++;
         } else failed++;

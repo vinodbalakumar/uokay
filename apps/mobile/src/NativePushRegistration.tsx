@@ -6,7 +6,7 @@ import type { AuthSession } from "@uokay/contracts";
 import { createForegroundNotificationHandler, opensFavouriteNotification, QUIET_FOREGROUND_BEHAVIOR } from "./foreground-notification-policy";
 import { nativeNotificationPermissionDecision } from "./native-notification-permission";
 import { registerNativePushDevice, unregisterNativePushDevice } from "./services/api";
-import { authorizedNativePushEvents, incomingCallNotificationId } from "./incoming-call-push-policy";
+import { authorizedNativePushEvents, createNotificationResponseGate, incomingCallNotificationId } from "./incoming-call-push-policy";
 import { colors } from "./theme";
 
 const PERMISSION_PROMPTED_KEY = "uokay.native-push-permission-prompted";
@@ -54,7 +54,7 @@ async function requestPermissionAfterUserChoice(): Promise<boolean> {
 async function registerToken(session: AuthSession, token: string, favourite: boolean, incoming: boolean) {
   const provider = providerForCurrentPlatform();
   if (!provider) return;
-  await registerNativePushDevice(session, {
+  return registerNativePushDevice(session, {
     provider,
     environment: environmentForCurrentBuild(),
     token,
@@ -106,6 +106,7 @@ export function NativePushRegistration({ session, favouriteAlertsEnabled, onOpen
   onOpenFavourites: () => void;
   onOpenIncomingCall: (id: string, userId: string) => void;
 }) {
+  const responseGate=useRef(createNotificationResponseGate()).current;
   const foregroundState = useRef({ userId: session?.user.id ?? null, favouriteAlertsEnabled });
   foregroundState.current = { userId: session?.user.id ?? null, favouriteAlertsEnabled };
   useEffect(() => {
@@ -126,24 +127,28 @@ export function NativePushRegistration({ session, favouriteAlertsEnabled, onOpen
   }, [session, favouriteAlertsEnabled]);
 
   useEffect(() => {
+    const ticket=responseGate.enter(session?.user.id??null);
+    // Do not clear a legitimate initial cold-start tap before session restore.
+    if(ticket.clearStored)void Notifications.clearLastNotificationResponseAsync().catch(()=>undefined);
+    if(!session)return()=>responseGate.leave(ticket);
+    const isCurrent=()=>responseGate.current(ticket)&&foregroundState.current.userId===session.user.id;
     const open = (response: Notifications.NotificationResponse | null) => {
-      if (!response || !session) return;
-      if (response.actionIdentifier === Notifications.DEFAULT_ACTION_IDENTIFIER) {
-        if (favouriteAlertsEnabled && opensFavouriteNotification(response.notification)) onOpenFavourites();
-        const id = incomingCallNotificationId(response.notification);
-        if (id && INCOMING_CALL_PUSH_QA) {
-          const requestedUserId = session.user.id;
-          void readIncomingChoice(session).then(allowed => {
-            if (allowed && foregroundState.current.userId === requestedUserId) onOpenIncomingCall(id, requestedUserId);
-          }).catch(() => undefined);
-        }
+      if (!response || !isCurrent() || response.actionIdentifier!==Notifications.DEFAULT_ACTION_IDENTIFIER) return;
+      if(!responseGate.claim(ticket,response.notification.request.identifier))return;
+      if (favouriteAlertsEnabled && foregroundState.current.favouriteAlertsEnabled && opensFavouriteNotification(response.notification)) onOpenFavourites();
+      const id = incomingCallNotificationId(response.notification);
+      if (id && INCOMING_CALL_PUSH_QA) {
+        const requestedUserId = session.user.id;
+        void readIncomingChoice(session).then(allowed => {
+          if (allowed && isCurrent()) onOpenIncomingCall(id, requestedUserId);
+        }).catch(() => undefined);
       }
-      void Notifications.clearLastNotificationResponseAsync().catch(() => undefined);
+      if(isCurrent())void Notifications.clearLastNotificationResponseAsync().catch(() => undefined);
     };
     const subscription = Notifications.addNotificationResponseReceivedListener(open);
-    void Notifications.getLastNotificationResponseAsync().then(open).catch(() => undefined);
-    return () => subscription.remove();
-  }, [session, favouriteAlertsEnabled, onOpenFavourites, onOpenIncomingCall]);
+    if(ticket.readStored)void Notifications.getLastNotificationResponseAsync().then(open).catch(() => undefined);
+    return () => {responseGate.leave(ticket);subscription.remove();};
+  }, [session, favouriteAlertsEnabled, onOpenFavourites, onOpenIncomingCall,responseGate]);
 
   return null;
 }

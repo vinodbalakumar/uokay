@@ -17,6 +17,8 @@ describe("DirectNativePushProvider", () => {
     expect(provider.supports("APNS", "DEVELOPMENT")).toBe(false);
     await expect(provider.send({ provider: "FCM", environment: "DEVELOPMENT", token: `fcm-${"a".repeat(48)}`, event: "FAVOURITE_AVAILABLE", payload: { route: "favourites" }, idempotencyKey: "synthetic-event" })).resolves.toBeUndefined();
     expect(request).toHaveBeenCalledTimes(2);
+    expect(request.mock.calls[0]?.[1]?.signal).toBeInstanceOf(AbortSignal);
+    expect(request.mock.calls[0]?.[1]?.signal?.aborted).toBe(false);
     const sendRequest = request.mock.calls[1]?.[1];
     expect(sendRequest?.headers).toMatchObject({ authorization: "Bearer synthetic-oauth-access-token" });
     const sent = JSON.parse(String(sendRequest?.body)) as { message: { notification: { body: string }; data: Record<string, string>; android: { ttl: string; collapse_key: string } } };
@@ -24,6 +26,16 @@ describe("DirectNativePushProvider", () => {
     expect(sent.message.data).toEqual({ event: "FAVOURITE_AVAILABLE", route: "favourites" });
     expect(sent.message.android.ttl).toBe("3600s");
     expect(sent.message.android.collapse_key).toHaveLength(32);
+  });
+
+  it("fails closed if the bounded OAuth request aborts, without sending a notification", async()=>{
+    const request=jest.fn<typeof fetch>().mockImplementationOnce(async(_url,init)=>{
+      expect(init?.signal).toBeInstanceOf(AbortSignal);
+      throw new DOMException("Aborted","AbortError");
+    });
+    const provider=new DirectNativePushProvider({fcm:fcmConfig,request});
+    await expect(provider.send({provider:"FCM",environment:"DEVELOPMENT",token:"mock-token",event:"INCOMING_CALL",payload:{route:"call"},idempotencyKey:"aborted"})).rejects.toMatchObject({name:"AbortError"});
+    expect(request).toHaveBeenCalledTimes(1);
   });
 
   it("retries FCM throttling with bounded delay and then succeeds", async () => {
