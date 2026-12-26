@@ -587,6 +587,7 @@ export interface QaSpinStatus {
 }
 export interface SpinStatus {
   eligible: boolean;
+  unavailableReason?: "CONFIGURATION_UNAVAILABLE" | "BUDGET_NOT_CONFIGURED" | "DAILY_BUDGET_REACHED" | "COOLDOWN" | null;
   rewardedAd?: SpinRewardedAdStatus;
   nextSpinAt: string | null;
   /** Current free-spin cooldown configured by the active campaign, or null when unavailable. */

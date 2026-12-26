@@ -6,6 +6,7 @@ import { configuration } from "./config.js";
 import { eligibleQaDemoAccount, qaDemoEnabled } from "./qa-demo-eligibility.js";
 import { PrismaService } from "./prisma.service.js";
 import { recordQaAdAttempt } from "./qa-ad-analytics.js";
+import { SPIN_REWARD_BUDGET_WINDOW_MS, spinBudgetDecision } from "./spin-budget.js";
 import { AD_ATTEMPT_MS, AD_VIEW_LIMIT, AD_WINDOW_MS, ADMOB_TEST_UNITS, hasQaAdPlayback, sameAdUnit, type AdMobVerifiedReceipt, type RewardedAdPlatform } from "./spin-admob-ssv.js";
 
 const SPIN_CONFIG_ID = "default";
@@ -284,7 +285,8 @@ export class SpinService {
       await this.lockUser(tx, userId);
       await this.assertActiveUser(tx, userId);
       await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
-        SELECT "id" FROM "spin_reward_configs" WHERE "id" = ${SPIN_CONFIG_ID} FOR SHARE
+        -- Exclusive row lock serializes budget checks across every API worker.
+        SELECT "id" FROM "spin_reward_configs" WHERE "id" = ${SPIN_CONFIG_ID} FOR UPDATE
       `);
       const replay = await tx.spinClaim.findUnique({ where: { userId_idempotencyKey: { userId, idempotencyKey } } });
       const [config, latestFree] = await Promise.all([this.getConfig(tx), this.latestFreeClaim(tx, userId)]);
@@ -306,6 +308,21 @@ export class SpinService {
         if (!grant) throw new ConflictException({ code: "SPIN_AD_GRANT_UNAVAILABLE", message: "No verified ad spin is available yet." });
         grantId = grant.id;
       } else throw unavailableAd();
+
+      // Budget accounting and award creation share this transaction and the
+      // exclusive singleton config lock above. A verified ad entitlement is
+      // consumed only after the claim is admitted and written.
+      const budgetDecision = spinBudgetDecision(
+        await this.dailyRewardCreditsUsed(tx, now),
+        Math.max(...config.rewards.map((reward) => reward.credits)),
+        configuration.spinDailyRewardBudgetCredits,
+      );
+      if (budgetDecision === "disabled") {
+        throw new ConflictException({ code: "SPIN_BUDGET_NOT_CONFIGURED", message: "Spin rewards are temporarily unavailable." });
+      }
+      if (budgetDecision === "reached") {
+        throw new ConflictException({ code: "SPIN_DAILY_BUDGET_REACHED", message: "Spin rewards are temporarily unavailable. Please try again later." });
+      }
       const reward = chooseReward(config.rewards);
       const claim = await tx.spinClaim.create({ data: {
         userId, idempotencyKey, credits: reward.credits, rewardId: reward.id,
@@ -315,7 +332,7 @@ export class SpinService {
       if (reward.credits > 0) await tx.ledgerEntry.create({ data: { userId, direction: "CREDIT", credits: reward.credits, reason: "SPIN_REWARD", referenceId: claim.id } });
       return this.toStatus(tx, userId, config, source === "DAILY_FREE" ? claim : latestFree,
         { ...claim, source, replayed: false }, now);
-    });
+    }, { isolationLevel: "ReadCommitted" });
   }
 
   private async getConfig(tx: Prisma.TransactionClient) {
@@ -323,6 +340,13 @@ export class SpinService {
   }
   private async latestFreeClaim(tx: Prisma.TransactionClient, userId: string) {
     return tx.spinClaim.findFirst({ where: { userId, source: "DAILY_FREE" }, orderBy: [{ claimedAt: "desc" }, { id: "desc" }] });
+  }
+  private async dailyRewardCreditsUsed(tx: Prisma.TransactionClient, now: Date): Promise<number> {
+    const aggregate = await tx.spinClaim.aggregate({
+      where: { claimedAt: { gte: new Date(now.getTime() - SPIN_REWARD_BUDGET_WINDOW_MS) } },
+      _sum: { credits: true },
+    });
+    return aggregate._sum.credits ?? 0;
   }
   private async lockUser(tx: Prisma.TransactionClient, userId: string) {
     await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`SELECT "id" FROM "users" WHERE "id" = ${userId}::uuid FOR UPDATE`);
@@ -372,17 +396,29 @@ export class SpinService {
     tx: Prisma.TransactionClient, userId: string, config: SpinConfig,
     latestClaim: { claimedAt: Date } | null, claim: Claim | null, now: Date,
   ): Promise<SpinStatus> {
-    const [credits, debits, rewardedAd] = await Promise.all([
+    const [credits, debits, rewardedAd, usedRewardCredits] = await Promise.all([
       tx.ledgerEntry.aggregate({ where: { userId, direction: "CREDIT" }, _sum: { credits: true } }),
       tx.ledgerEntry.aggregate({ where: { userId, direction: "DEBIT" }, _sum: { credits: true } }),
       this.adStatus(tx, userId, now),
+      this.dailyRewardCreditsUsed(tx, now),
     ]);
     const usableConfig = config && isUsableConfig(config) ? config : null;
     const cooldownEndsAt = usableConfig && latestClaim ? new Date(latestClaim.claimedAt.getTime() + usableConfig.cooldownHours * 60 * 60 * 1000) : null;
-    const eligible = Boolean(usableConfig) && (!cooldownEndsAt || now >= cooldownEndsAt);
+    const budgetDecision = usableConfig ? spinBudgetDecision(usedRewardCredits, Math.max(...usableConfig.rewards.map((reward) => reward.credits)), configuration.spinDailyRewardBudgetCredits) : "reached";
+    const cooldownReady = !cooldownEndsAt || now >= cooldownEndsAt;
+    const eligible = Boolean(usableConfig) && budgetDecision === "available" && cooldownReady;
+    const unavailableReason = !usableConfig ? "CONFIGURATION_UNAVAILABLE"
+      : budgetDecision === "disabled" ? "BUDGET_NOT_CONFIGURED"
+        : budgetDecision === "reached" ? "DAILY_BUDGET_REACHED"
+          : !cooldownReady ? "COOLDOWN" : null;
     return {
-      eligible, rewardedAd: { ...rewardedAd, available: rewardedAd.available && Boolean(usableConfig), spinsAvailable: usableConfig ? rewardedAd.spinsAvailable : 0 },
-      nextSpinAt: usableConfig && !eligible ? cooldownEndsAt?.toISOString() ?? null : null,
+      eligible, rewardedAd: {
+        ...rewardedAd,
+        available: rewardedAd.available && Boolean(usableConfig) && budgetDecision === "available",
+        spinsAvailable: budgetDecision === "available" ? rewardedAd.spinsAvailable : 0,
+      },
+      unavailableReason,
+      nextSpinAt: usableConfig && !cooldownReady ? cooldownEndsAt?.toISOString() ?? null : null,
       cooldownHours: usableConfig?.cooldownHours ?? null, configurationVersion: config?.configVersion ?? 0,
       rewards: usableConfig ? usableConfig.rewards.map(({ id, credits: rewardCredits, weightBasisPoints, displayName, color, sortOrder }) => ({ id, credits: rewardCredits, weightBasisPoints, displayName, color, sortOrder })) : [],
       claim: claim ? { id: claim.id, credits: claim.credits, rewardId: claim.rewardId, configurationVersion: claim.configurationVersion,

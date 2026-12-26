@@ -48,13 +48,15 @@ test("result overlay uses true receipt, positive and calm zero outcomes and pres
   assert.match(screen, /HOORAY!/);
   assert.match(screen, /Better Luck Next Time/);
   assert.match(screen, /\{receipt\.credits\} UCoins/);
-  assert.match(screen, /Your next free spin is coming soon/);
+  assert.match(screen, /No reward this time\. No UCoins were added/);
   assert.match(screen, /Updated balance/);
+  assert.match(screen, /Current balance/);
   assert.match(screen, /Daily free spin/);
   assert.match(screen, /Earned video spin/);
   assert.match(screen, /spin remaining/);
   assert.match(screen, /dailyRemaining=\{status\?\.eligible \? 1 : 0\}/);
   assert.match(screen, /earnedRemaining=\{adSpins\}/);
+  assert.match(screen, /DAILY SPINS ARE FREE/);
   assert.doesNotMatch(screen, /adSpins \+ counts.qaSpins/);
   assert.match(screen, /CONTINUE/);
   assert.doesNotMatch(screen, /onNext=\{[^\n]*spinNext\(/);
@@ -111,4 +113,5 @@ test("ready count contains actionable regular and explicitly marked QA video spi
   assert.match(screen, /accessibilityRole="progressbar"/);
   assert.match(screen, /qaCompleted = counts\.qaCompleted/);
   assert.doesNotMatch(screen, /Win UCoins every day/);
+  assert.match(screen, /status\.unavailableReason/);
 });

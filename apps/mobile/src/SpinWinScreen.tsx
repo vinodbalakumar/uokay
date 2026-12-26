@@ -298,7 +298,7 @@ export function SpinWinScreen({ status, receipt, stage, loading, submitting, err
     <View style={styles.hero}>
       <View style={styles.eyebrow}><Ionicons name="sparkles" color={colors.spinWinScreen.accentGold} size={15} /><Text style={styles.eyebrowText}>DAILY REWARDS</Text></View>
       <Text accessibilityRole="header" style={styles.title}>Spin &amp; Win</Text>
-      <Text style={styles.subtitle}>A little luck. A little delight. Try for UCoins every day.</Text>
+      <Text style={styles.subtitle}>A free spin may be available once per day.</Text>
     </View>
     {status && error ? <ErrorNotice message={error} onRetry={onRetry} /> : null}
     {loading && !status ? <View style={styles.stateCard}><ActivityIndicator color={colors.primaryButton} /><Text style={styles.stateTitle}>Checking your spin…</Text></View> : null}
@@ -310,6 +310,11 @@ export function SpinWinScreen({ status, receipt, stage, loading, submitting, err
         <View style={styles.summaryDivider} />
         <View style={styles.summaryColumn}><Text style={styles.summaryLabel}>VIDEO SPINS</Text><Text style={styles.summaryValue}>{`${adSpins} available`}</Text></View>
       </View>
+      {status.unavailableReason && status.unavailableReason !== "COOLDOWN" ? <Text accessibilityLiveRegion="polite" style={styles.hint}>
+        {status.unavailableReason === "DAILY_BUDGET_REACHED"
+          ? "Spin rewards are temporarily unavailable. Please try again later."
+          : "Spin rewards are temporarily unavailable right now."}
+      </Text> : null}
       {usePrivateQa ? <Text style={styles.hint}>{qaRemaining === null ? "Simulation spin availability is being checked." : `Private simulation spins: ${counts.qaSpins} available. They do not add UCoins.`}</Text> : null}
       {qaClaimError ? <Text accessibilityRole="alert" style={styles.hint}>{qaClaimError}</Text> : null}
       <View style={styles.wheelStage}>
@@ -333,7 +338,7 @@ export function SpinWinScreen({ status, receipt, stage, loading, submitting, err
       {adMessage ? <Text accessibilityLiveRegion="polite" style={styles.hint}>{adMessage}</Text> : null}
       {onAddCoins ? <Pressable accessibilityRole="button" disabled={busy} onPress={onAddCoins} style={styles.rulesCard}><Ionicons name="add-circle-outline" color={colors.primaryButton} size={23}/><View style={styles.adCopy}><Text style={styles.cardTitle}>Add UCoins</Text><Text style={styles.cardDetail}>Recharge is currently unavailable.</Text></View><Ionicons name="chevron-forward" color={colors.primaryButton} size={20}/></Pressable> : null}
       <Pressable accessibilityRole="button" onPress={onRules} style={styles.rulesCard}><Ionicons name="information-circle-outline" color={colors.primaryButton} size={23}/><View style={styles.adCopy}><Text style={styles.cardTitle}>Prizes &amp; Rules</Text><Text style={styles.cardDetail}>See reward chances, free spin timing and ad eligibility.</Text></View><Ionicons name="chevron-forward" color={colors.primaryButton} size={20}/></Pressable>
-      <Text style={styles.disclosure}>UCOINS · NO CASH VALUE</Text>
+      <Text style={styles.disclosure}>UCOINS: NO CASH VALUE</Text><Text style={styles.disclosure}>DAILY SPINS ARE FREE</Text>
     </> : null}
 
     {videoSource && session && videoAttempt ? <QaSpinVideoPlayer key={videoAttempt} source={videoSource} saving={videoPhase === "completing" || videoPhase === "cancelling"} completionFailed={videoPhase === "completionFailed"} error={videoError} onComplete={()=>void finishVideo()} onRetryCompletion={()=>void finishVideo(true)} onCancel={reason=>void cancelVideo(reason)} />:null}
@@ -371,8 +376,8 @@ function SpinResultModal({ receipt, qaResult, balance, readySpins, dailyRemainin
         <View style={[styles.resultArt, !won && styles.noWinArt]}>{won ? <SpinGiftCoins /> : <Ionicons name="sparkles-outline" size={52} color={colors.spinWinScreen.noWinLavender} />}{won && !reducedMotion ? <View pointerEvents="none" style={StyleSheet.absoluteFill}>{Array.from({ length: 12 }, (_, index) => <Animated.View key={index} style={{ position: "absolute", left: 8 + (index * 31) % 104, top: 30 + (index * 17) % 50, width: index % 2 ? 6 : 4, height: index % 2 ? 9 : 4, borderRadius: 2, backgroundColor: [colors.spinWinScreen.celebrationGold, colors.spinWinScreen.celebrationPink, colors.spinWinScreen.celebrationBlue, colors.spinWinScreen.celebrationLavender][index % 4], opacity: celebration.interpolate({ inputRange: [0, 0.3, 1], outputRange: [0, 1, 0.15] }), transform: [{ translateY: celebration.interpolate({ inputRange: [0, 1], outputRange: [-40, 8] }) }, { rotate: `${index * 29}deg` }] }} />)}</View> : null}</View>
         <Text accessibilityRole="header" style={styles.resultTitle}>{qaResult ? "Better Luck Next Time" : won ? "HOORAY!" : "Better Luck Next Time"}</Text>
         {qaResult ? <Text style={styles.resultAmountText}>No UCoins added</Text> : won && receipt ? <Text style={styles.resultAmountText}>{receipt.credits} UCoins</Text> : <Text style={styles.resultAmountText}>0 UCoins</Text>}
-        <Text style={styles.resultCopy}>{qaResult ? "Private simulation only. Your balance is unchanged." : won ? "Your reward is already added to your UCoin balance." : "You didn't win this time. Your next free spin is coming soon."}</Text>
-        {!qaResult && balance !== undefined ? <View style={styles.resultBalanceBox}><Ionicons name="checkmark-circle" size={19} color={colors.spinWinScreen.balanceGold}/><Text style={styles.resultBalance}>Updated balance · {balance.toLocaleString()} UCoins</Text></View> : null}
+        <Text style={styles.resultCopy}>{qaResult ? "Private simulation only. Your balance is unchanged." : won ? "Your reward is already added to your UCoin balance." : "No reward this time. No UCoins were added."}</Text>
+        {!qaResult && balance !== undefined ? <View style={styles.resultBalanceBox}><Ionicons name="checkmark-circle" size={19} color={colors.spinWinScreen.balanceGold}/><Text style={styles.resultBalance}>{won ? "Updated balance" : "Current balance"} · {balance.toLocaleString()} UCoins</Text></View> : null}
         <Text style={styles.resultCopy}>{qaResult ? "Simulation spin" : receipt?.source === "REWARDED_AD" ? "Earned video spin" : "Daily free spin"}</Text>
         <Text style={styles.resultCopy}>{readySpins} {readySpins === 1 ? "spin remaining" : "spins remaining"}</Text>
         <Text style={styles.resultCopy}>{dailyRemaining} free · {earnedRemaining} earned video{simulationRemaining == null ? "" : ` · ${simulationRemaining} simulation video`}</Text>

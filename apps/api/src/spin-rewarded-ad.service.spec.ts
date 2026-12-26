@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { SpinService } from "./spin.service.js";
 import type { PrismaService } from "./prisma.service.js";
 import { ADMOB_TEST_UNITS } from "./spin-admob-ssv.js";
+import { configuration } from "./config.js";
 
 const userId = "d5192b92-d6d8-4f1b-a693-1fc13bb8b5a7";
 const other = "b317fca2-17d1-48a0-8940-dd7887aa4684";
@@ -49,6 +50,7 @@ function fixture() {
     spinClaim: {
       findUnique: async ({ where }: { where: { userId_idempotencyKey: { userId: string; idempotencyKey: string } } }) => claims.find(c => c.userId === where.userId_idempotencyKey.userId && c.idempotencyKey === where.userId_idempotencyKey.idempotencyKey) ?? null,
       findFirst: async ({ where }: { where: { userId: string; source: string } }) => claims.filter(c => c.userId === where.userId && c.source === where.source).at(-1) ?? null,
+      aggregate: async ({ where }: { where: { claimedAt: { gte: Date } } }) => ({ _sum: { credits: claims.filter(c => c.claimedAt >= where.claimedAt.gte).reduce((sum, c) => sum + c.credits, 0) } }),
       create: createClaim,
     },
     ledgerEntry: {
@@ -73,8 +75,8 @@ function signedReceipt(attemptId: string, eventId = randomUUID().replaceAll("-",
 }
 const initial = process.env.SPIN_ADMOB_QA_ENABLED;
 const initialNodeEnv = process.env.NODE_ENV;
-beforeEach(() => { process.env.SPIN_ADMOB_QA_ENABLED = "true"; process.env.NODE_ENV = "development"; });
-afterEach(() => { if (initialNodeEnv === undefined) delete process.env.NODE_ENV; else process.env.NODE_ENV = initialNodeEnv; if (initial === undefined) delete process.env.SPIN_ADMOB_QA_ENABLED; else process.env.SPIN_ADMOB_QA_ENABLED = initial; });
+beforeEach(() => { process.env.SPIN_ADMOB_QA_ENABLED = "true"; process.env.NODE_ENV = "development"; configuration.spinDailyRewardBudgetCredits = 1000; });
+afterEach(() => { configuration.spinDailyRewardBudgetCredits = 0; if (initialNodeEnv === undefined) delete process.env.NODE_ENV; else process.env.NODE_ENV = initialNodeEnv; if (initial === undefined) delete process.env.SPIN_ADMOB_QA_ENABLED; else process.env.SPIN_ADMOB_QA_ENABLED = initial; });
 
 describe("server-verified rewarded ad spins", () => {
   it("requires enabled QA, cannot spend an unverified completion, and does not affect free cooldown", async () => {
@@ -104,6 +106,22 @@ describe("server-verified rewarded ad spins", () => {
     expect(replay.claim?.replayed).toBe(true);
     expect(ledger).toHaveLength(1);
     await expect(service.claim(userId, "ad-spin-000000003", "REWARDED_AD")).rejects.toMatchObject({ response: { code: "SPIN_AD_GRANT_UNAVAILABLE" } });
+  });
+
+  it("keeps a verified one-use ad entitlement unconsumed when the global budget is closed", async () => {
+    configuration.spinDailyRewardBudgetCredits = 0;
+    const { service, grants, claims, ledger } = fixture();
+    const attempt = await service.startRewardedAd(userId, "android", "ad-budget-attempt-01");
+    const grant = grants.find((item) => item.id === attempt.id)!;
+    const receipt = signedReceipt(attempt.id, "budget-gate-event-0001");
+    await service.acceptVerifiedAd(receipt);
+
+    await expect(service.claim(userId, "ad-budget-claim-0001", "REWARDED_AD")).rejects.toMatchObject({
+      response: { code: "SPIN_BUDGET_NOT_CONFIGURED" },
+    });
+    expect(grant.consumedAt).toBeNull();
+    expect(claims).toHaveLength(0);
+    expect(ledger).toHaveLength(0);
   });
 
   it("rejects wrong ad unit, expired and cancelled attempts, and binds grant owner", async () => {

@@ -66,6 +66,11 @@ export const configuration = {
   livekitControlUrl: process.env.LIVEKIT_CONTROL_URL?.trim(),
   livekitApiKey: process.env.LIVEKIT_API_KEY?.trim(),
   livekitApiSecret: process.env.LIVEKIT_API_SECRET,
+  // Reward issuance is closed unless an operator supplies an explicit daily
+  // non-cash UCoin budget. Zero is intentionally the safe default.
+  spinDailyRewardBudgetCredits: process.env.SPIN_DAILY_REWARD_BUDGET_UCOINS === undefined
+    ? 0
+    : Number(process.env.SPIN_DAILY_REWARD_BUDGET_UCOINS),
   livekitPublicMediaReady: process.env.LIVEKIT_PUBLIC_MEDIA_READY?.trim().toLowerCase() === "true",
 };
 
@@ -78,6 +83,12 @@ export function assertDevelopmentOnlyConfiguration(): void {
 
   if (!Number.isInteger(configuration.port) || configuration.port < 1 || configuration.port > 65535) {
     throw new Error("API_PORT must be a valid TCP port.");
+  }
+
+  if (!Number.isSafeInteger(configuration.spinDailyRewardBudgetCredits)
+    || configuration.spinDailyRewardBudgetCredits < 0
+    || configuration.spinDailyRewardBudgetCredits > 2_000_000_000) {
+    throw new Error("SPIN_DAILY_REWARD_BUDGET_UCOINS must be an integer from 0 through 2000000000.");
   }
 
   if (configuredSecret && configuredSecret !== DEVELOPMENT_PLACEHOLDER && configuredSecret.length < 32) {
