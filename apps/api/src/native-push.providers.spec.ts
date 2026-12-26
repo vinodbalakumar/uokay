@@ -60,6 +60,15 @@ describe("DirectNativePushProvider", () => {
     expect(JSON.parse(sent.payload)).toMatchObject({ aps: { alert: { title: "UOkay security update" } }, route: "login" });
   });
 
+  it("caps APNs expiry at the ring deadline and refuses stale retries", async () => {
+    let now = 1_800_000_000_000;
+    const requestApns = jest.fn(async (_input: { expiration: number }) => ({ status: 429, body: "", retryAfter: "2" }));
+    const provider = new DirectNativePushProvider({ apns: apnsConfig, requestApns, now: () => now, sleep: async () => { now += 2000; } });
+    await expect(provider.send({ provider: "APNS", environment: "DEVELOPMENT", token: "a".repeat(64), event: "INCOMING_CALL", payload: { route: "call", callId: "11111111-1111-4111-8111-111111111111" }, idempotencyKey: "deadline", expiresAt: new Date(now + 1500) })).rejects.toThrow("Push delivery expired.");
+    expect(requestApns).toHaveBeenCalledTimes(1);
+    expect(requestApns.mock.calls[0]?.[0].expiration).toBe(1_800_000_001);
+  });
+
   it("rejects incomplete provider configuration without making a request", async () => {
     const request = jest.fn<typeof fetch>();
     const provider = new DirectNativePushProvider({ fcm: { projectId: "uokay-test-project", clientEmail: "", privateKey: "" }, request });

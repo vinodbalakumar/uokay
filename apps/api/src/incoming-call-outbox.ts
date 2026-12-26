@@ -65,7 +65,7 @@ export async function processDirectRingPush(prisma: PrismaService, provider: Nat
           call.receiverId !== row.recipientUserId || call.status !== "RINGING" ||
           call.initiator.status !== "ACTIVE" || !call.initiator.dateOfBirth || call.initiator.dateOfBirth > adultCutoff ||
           call.initiator.presencePreference !== "ONLINE" || !provider.supports(r.provider, r.environment)) { await finish("CANCELLED"); continue; }
-      const parties = [call.initiatorId, row.recipientUserId];
+      const parties: [string, string] = [call.initiatorId, row.recipientUserId];
       const [blocked, busy, stillRinging, exact] = await Promise.all([
         prisma.userBlock.findFirst({ where: { OR: [{ blockerId: parties[0], blockedId: parties[1] }, { blockerId: parties[1], blockedId: parties[0] }] }, select: { id: true } }),
         prisma.callSession.findFirst({ where: { id: { not: call.id }, status: { in: ["QUEUED", "RINGING", "ACTIVE"] }, OR: [{ initiatorId: { in: parties } }, { receiverId: { in: parties } }] }, select: { id: true } }),
