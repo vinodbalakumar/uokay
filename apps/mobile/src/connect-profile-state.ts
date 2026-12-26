@@ -36,7 +36,7 @@ export function profileMetadataSlotHeight(lineHeight: number, lines: number, fon
 
 /** Presentation only: do not persist the default or replace a member's own biography. */
 export function publicProfileAbout(bio: string | null | undefined): string {
-  return bio?.trim() || "Hey, what's up";
+  return bio?.trim() || "Every conversation starts with a hello.";
 }
 
 /** A public location is an opted-in place label, not a detected coordinate or placeholder. */

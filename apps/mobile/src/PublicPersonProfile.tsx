@@ -96,7 +96,7 @@ export function PublicPersonProfile(props: Props) {
           <Ionicons name={props.favourite?"heart":"heart-outline"} color={colors.primaryButton} size={20}/><Text style={styles.favouriteText}>{props.favourite?"Favourited":"Favourite"}</Text>
         </Pressable>
       </View>
-      <View style={styles.section}><Text accessibilityRole="header" style={styles.sectionTitle}>About</Text><Text translateContent={false} style={styles.bio}>{publicProfileAbout(p.bio)}</Text></View>
+      <View style={styles.section}><Text accessibilityRole="header" style={styles.sectionTitle}>About</Text><Text translateContent={!p.bio?.trim()} style={styles.bio}>{publicProfileAbout(p.bio)}</Text></View>
       {p.languages.length || p.interests.length ? <View style={styles.section}>
         {p.languages.length ? <><Text accessibilityRole="header" style={styles.sectionTitle}>Languages</Text><View style={styles.chips}>{p.languages.map((item,index)=><View key={`language-${index}`} style={[styles.chip,styles.language]}><Text translateContent={false} style={styles.chipText}>{item}</Text></View>)}</View></> : null}
         {p.interests.length ? <><Text accessibilityRole="header" style={styles.sectionTitle}>Interests</Text><View style={styles.chips}>{p.interests.map((item,index)=><View key={`interest-${index}`} style={[styles.chip,styles.interest]}><Text translateContent={false} style={styles.chipText}>{item}</Text></View>)}</View></> : null}

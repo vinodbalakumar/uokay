@@ -45,12 +45,14 @@ test("Public person UI uses real profile, original logo, consistent accessible a
 });
 
 test("Blank public About uses the exact display-only fallback and preserves custom member content",()=>{
-  for(const value of [null, undefined, "", "   ", "\t\n", "\u00a0"]) assert.equal(publicProfileAbout(value), "Hey, what's up");
+  for(const value of [null, undefined, "", "   ", "\t\n", "\u00a0"]) assert.equal(publicProfileAbout(value), "Every conversation starts with a hello.");
   assert.equal(publicProfileAbout("  I enjoy music and cooking.  "), "I enjoy music and cooking.");
+  assert.match(translateMessage(publicProfileAbout(null), "hi"), /[\u0900-\u097f]/);
+  assert.match(translateMessage(publicProfileAbout(null), "te"), /[\u0c00-\u0c7f]/);
   assert.equal(publicProfileAbout("తెలుగు మాట్లాడుతాను"), "తెలుగు మాట్లాడుతాను");
   const screen=readFileSync(new URL("../src/PublicPersonProfile.tsx",import.meta.url),"utf8");
   const app=readFileSync(new URL("../App.tsx",import.meta.url),"utf8");
-  assert.match(screen, /<Text accessibilityRole="header" style=\{styles.sectionTitle\}>About<\/Text><Text translateContent=\{false\} style=\{styles.bio\}>\{publicProfileAbout\(p.bio\)\}<\/Text>/);
+  assert.match(screen, /<Text accessibilityRole="header" style=\{styles.sectionTitle\}>About<\/Text><Text translateContent=\{!p.bio\?\.trim\(\)\} style=\{styles.bio\}>\{publicProfileAbout\(p.bio\)\}<\/Text>/);
   assert.doesNotMatch(screen,/updateProfile|patch.bio/);
   assert.doesNotMatch(app,/publicProfileAbout/);
   assert.match(app,/patch.bio = bio.trim\(\) \|\| null/);
