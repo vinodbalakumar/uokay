@@ -1,6 +1,15 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { parseMobileNumber, sanitizePhoneInput } from "../src/phone-input.ts";
+import { isSupportedPhoneVerificationRegion, parseMobileNumber, sanitizePhoneInput } from "../src/phone-input.ts";
+
+test("phone verification policy allows India and actual US regions, not other +1 countries", () => {
+  assert.equal(isSupportedPhoneVerificationRegion("IN"), true);
+  assert.equal(isSupportedPhoneVerificationRegion("US"), true);
+  assert.equal(isSupportedPhoneVerificationRegion("CA"), false);
+  assert.equal(isSupportedPhoneVerificationRegion("PR"), false);
+  assert.equal(isSupportedPhoneVerificationRegion("GB"), false);
+  assert.equal(isSupportedPhoneVerificationRegion(undefined), false);
+});
 
 test("parses valid US and Indian national numbers into E.164", () => {
   assert.equal(parseMobileNumber("(202) 555-0123", "US")?.e164, "+12025550123");

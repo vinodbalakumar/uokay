@@ -3,6 +3,7 @@ import React, { useEffect, useState } from "react";
 import { Keyboard, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View, useWindowDimensions } from "react-native";
 import Svg, { Circle, Ellipse, Path, Rect } from "react-native-svg";
 import { CountryCodePicker, getCountryOption, isSupportedCountryRegion, type CountryCodeOption } from "./CountryCodePicker";
+import { isSupportedPhoneVerificationRegion } from "./phone-input";
 import { canRequestOtp, createFieldInteractionState, getVisibleFieldError, markFieldDirty, markFieldTouched } from "./form-validation";
 import { LocalizedPressable as Pressable, LocalizedText as Text } from "./localization";
 import type { LegalDocument } from "./LegalDocumentSheet";
@@ -96,16 +97,21 @@ export function LoginScreen({
 
   const selectedCountryIsValid = isSupportedCountryRegion(regionCode);
   const parsedPhone = parseMobileNumber(phone, regionCode);
+  const phoneRegionMatchesSelection = Boolean(parsedPhone
+    && isSupportedPhoneVerificationRegion(parsedPhone.regionCode)
+    && parsedPhone.regionCode === regionCode.toUpperCase());
   const canSubmit = canRequestOtp({
     countryValid: selectedCountryIsValid,
-    phoneValid: Boolean(parsedPhone),
+    phoneValid: phoneRegionMatchesSelection,
     ageConfirmed,
     legalConsentValid: termsAccepted && privacyAccepted,
     submitting: loading,
   });
   const countryError = getVisibleFieldError(selectedCountryIsValid ? null : "Select your country code.", countryField, submitAttempted);
   const phoneError = getVisibleFieldError(
-    !phone.trim() ? "Enter your mobile number." : !parsedPhone ? "Enter a valid mobile number." : null,
+    !phone.trim() ? "Enter your mobile number." : !parsedPhone ? "Enter a valid mobile number."
+      : !isSupportedPhoneVerificationRegion(parsedPhone.regionCode) ? "Phone sign-in is currently available only for United States and India numbers."
+        : parsedPhone.regionCode !== regionCode.toUpperCase() ? "Choose the country that matches this phone number." : null,
     phoneField,
     submitAttempted,
   );
@@ -178,7 +184,7 @@ export function LoginScreen({
           <View style={styles.headingBlock}>
             <Text style={styles.sectionLabel}>CREATE YOUR ACCOUNT</Text>
             <Text style={styles.title}>Start with a hello.</Text>
-            <Text style={styles.description}>We’ll text a code to confirm it’s really you.</Text>
+            <Text style={styles.description}>Phone sign-in is limited to United States and India numbers. SMS delivery and Google sign-in are not configured in this build. Approved development test accounts can use private verification.</Text>
           </View>
 
           <View style={styles.formCard} onLayout={event => { const measured = Math.floor(event.nativeEvent.layout.width); setFormCardWidth(previous => previous === measured ? previous : measured); }}>

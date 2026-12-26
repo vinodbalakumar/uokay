@@ -100,7 +100,7 @@ import { acceptCall, ApiRequestError, blockUser, cancelCall, claimSpinReward, cl
 import { colors, radius, roomCategorySurfaces, sizes } from "./src/theme";
 import { needsProfileOnboarding } from "./src/onboarding";
 import { scheduleSplashCompletion } from "./src/splash-layout";
-import { parseMobileNumber } from "./src/phone-input";
+import { isSupportedPhoneVerificationRegion, parseMobileNumber } from "./src/phone-input";
 import { sessionSwitchPrompt } from "./src/session-switch-copy";
 import { shouldRequestContextualPermission } from "./src/contextual-permission";
 import { refreshForegroundApproximateLocation } from "./src/device-location";
@@ -1384,6 +1384,8 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
     if (otpRequestInFlight.current) return;
     const parsed = parseMobileNumber(phone, regionCode);
     if (!parsed) return notify("Enter a valid mobile number for the selected country.", true);
+    if (!isSupportedPhoneVerificationRegion(parsed.regionCode)) return notify("Phone sign-in is currently available only for United States and India numbers.", true);
+    if (parsed.regionCode !== regionCode.toUpperCase()) return notify("Choose the country that matches this phone number.", true);
     if (!ageOK) return notify("Confirm that you are at least 18 years old.", true);
     if (!termsOK || !privacyOK) return notify("Agree to the Terms of Use and Privacy Policy to continue.", true);
     otpRequestInFlight.current = true;

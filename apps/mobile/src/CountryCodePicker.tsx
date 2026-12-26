@@ -4,6 +4,7 @@ import React, { useMemo, useState } from "react";
 import { FlatList, Modal, Pressable, StyleSheet, Text as NativeText, TextInput, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { resolveDeviceRegionCode } from "./device-region";
+import { isSupportedPhoneVerificationRegion } from "./phone-input";
 import { countryEnglishName, countryLocalizedSearchNames, searchCountryOptions } from "./country-search";
 import { LocalizedText as Text } from "./localization";
 import { colors, sizes } from "./theme";
@@ -26,6 +27,7 @@ function flagForRegion(regionCode: string) {
 }
 
 const countryOptions: CountryCodeOption[] = getCountries()
+  .filter((regionCode) => isSupportedPhoneVerificationRegion(regionCode))
   .map((regionCode) => ({
     regionCode,
     name: countryEnglishName(regionCode),
@@ -46,7 +48,7 @@ export function getDeviceRegionCode() {
 }
 
 export function isSupportedCountryRegion(regionCode: string) {
-  return countryOptions.some((country) => country.regionCode === regionCode.toUpperCase());
+  return isSupportedPhoneVerificationRegion(regionCode);
 }
 
 export function getCountryOption(regionCode: string | undefined) {
@@ -98,7 +100,7 @@ export function CountryCodePicker({ regionCode, onSelect, disabled = false }: Co
               <View style={styles.headerCopy}>
                 <Text style={styles.kicker}>PHONE NUMBER</Text>
                 <Text style={styles.title}>Choose your country</Text>
-                <Text style={styles.subtitle}>Suggested from your device timezone when it maps to one country. You can change it anytime.</Text>
+                <Text style={styles.subtitle}>Phone verification is available for United States and India numbers. You can change your selection anytime.</Text>
               </View>
               <Pressable accessibilityRole="button" accessibilityLabel="Close country list" onPress={close} style={styles.closeButton}>
                 <Ionicons name="close" size={21} color={colors.textPrimary} />

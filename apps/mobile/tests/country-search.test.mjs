@@ -62,6 +62,7 @@ test("offline index is comprehensive search metadata and never invents region or
 test("picker retains authoritative libphonenumber list, flags, ISO/dial display and explicit selection", () => {
   const picker = readFileSync(new URL("../src/CountryCodePicker.tsx", import.meta.url), "utf8");
   assert.match(picker, /getCountries\(\)[\s\S]*?getCountryCallingCode\(regionCode\)/);
+  assert.match(picker, /filter\(\(regionCode\) => isSupportedPhoneVerificationRegion\(regionCode\)\)/);
   assert.match(picker, /searchCountryOptions\(countryOptions, query, localizedNames\)/);
   assert.match(picker, /<NativeText[^>]*>\{selected\.flag\}<\/NativeText>/);
   assert.match(picker, /selected\?\.callingCode \?\? "Select"/);

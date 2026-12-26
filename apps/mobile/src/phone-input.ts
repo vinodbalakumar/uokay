@@ -1,5 +1,11 @@
 import { parsePhoneNumber, type CountryCode } from "libphonenumber-js";
 
+const PHONE_VERIFICATION_REGIONS = new Set(["IN", "US"]);
+
+export function isSupportedPhoneVerificationRegion(regionCode: string | undefined): boolean {
+  return Boolean(regionCode && PHONE_VERIFICATION_REGIONS.has(regionCode.toUpperCase()));
+}
+
 export type ParsedMobileNumber = {
   e164: string;
   countryCode: string;

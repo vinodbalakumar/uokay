@@ -57,4 +57,7 @@ test("layout-only change keeps country selection, validation and consent fail-cl
   assert.match(login, /if \(canSubmit\) onRequestOtp\(\)/);
   assert.match(login, /disabled=\{!canSubmit\}/);
   assert.match(picker, /resolveDeviceRegionCode\(/);
+  assert.match(login, /SMS delivery and Google sign-in are not configured in this build/);
+  assert.match(login, /phoneValid: phoneRegionMatchesSelection/);
+  assert.doesNotMatch(login, /Continue with Google|Sign in with Google/);
 });

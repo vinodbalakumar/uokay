@@ -24,6 +24,17 @@ function requestPrisma(userLookup: (...args: never[]) => Promise<unknown>, findA
 afterAll(() => removeSyntheticQaCredentials());
 
 describe("AuthService", () => {
+  it("rejects a Canadian +1 number before QA lookup or challenge creation", async () => {
+    const lookup = jest.fn(async () => ({ id: "should-not-be-read", status: "ACTIVE", qaTestAccount: true }));
+    const create = jest.fn(async () => ({ id: "should-not-be-created" }));
+    const service = new AuthService(requestPrisma(lookup, jest.fn(async () => null), create) as never, { signAsync: jest.fn(async () => "access-token") } as never);
+
+    await expect(service.requestOtp({ countryCode: "+1", phoneNumber: "4165550123" }, "127.0.0.1"))
+      .rejects.toMatchObject({ response: { code: "PHONE_INVALID" } });
+    expect(lookup).not.toHaveBeenCalled();
+    expect(create).not.toHaveBeenCalled();
+  });
+
   it("returns no code and creates a challenge only for the explicitly bound synthetic QA account", async () => {
     const create = jest.fn(async (_input: unknown) => ({ id: "synthetic-challenge" }));
     const prisma = requestPrisma(jest.fn(async () => ({ id: syntheticQaUserId, status: "ACTIVE", qaTestAccount: true })), jest.fn(async () => null), create);
