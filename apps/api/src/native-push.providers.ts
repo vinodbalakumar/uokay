@@ -48,7 +48,7 @@ export class DirectNativePushProvider implements NativePushProvider {
           method: "POST",
           headers: { authorization: `Bearer ${accessToken}`, "content-type": "application/json" },
           signal: AbortSignal.timeout(10_000),
-          body: JSON.stringify({ message: { token: input.token, notification: content, data, android: { priority: input.event === "INCOMING_CALL" ? "high" : "normal", ttl: `${ttl}s`, collapse_key: collapseId }, apns: { headers: { "apns-expiration": String(Math.floor(this.now() / 1000) + ttl), "apns-collapse-id": collapseId } } } }),
+          body: JSON.stringify({ message: { token: input.token, notification: content, data, android: { priority: input.event === "INCOMING_CALL" ? "high" : "normal", ttl: `${ttl}s`, collapse_key: collapseId, ...(input.event === "INCOMING_CALL" ? { notification: { channel_id: "uokay-incoming-calls" } } : {}) }, apns: { headers: { "apns-expiration": String(Math.floor(this.now() / 1000) + ttl), "apns-collapse-id": collapseId } } } }),
         });
         return { status: response.status, body: await response.text(), retryAfter: response.headers.get("retry-after") };
       });

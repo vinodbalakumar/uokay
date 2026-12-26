@@ -65,7 +65,8 @@ import { SpinHistoryScreen } from "./src/SpinHistoryScreen";
 import { SpinRulesScreen } from "./src/SpinRulesScreen";
 import { SpinWinScreen, type SpinStage } from "./src/SpinWinScreen";
 import { SessionsScreen } from "./src/SessionsScreen";
-import { NativePushRegistration } from "./src/NativePushRegistration";
+import { IncomingCallPushControl, NativePushRegistration } from "./src/NativePushRegistration";
+import { canOpenIncomingCall } from "./src/incoming-call-push-policy";
 import { ProfilePhotoManager } from "./src/ProfilePhotoManager";
 import { AvatarSelectionScreen } from "./src/AvatarSelectionScreen";
 import { ReleaseNotesScreen } from "./src/ReleaseNotesScreen";
@@ -522,6 +523,15 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
       return null;
     } finally { clearTimeout(timeout); if (request === callRecoveryRequestRef.current) setCallRecoveryLoading(false); }
   }, []);
+
+  const openIncomingCallFromPush = useCallback((callId: string, userId: string) => {
+    const active = sessionRef.current;
+    if (!active || active.user.id !== userId) return;
+    // The push is only a wake-up hint. Never auto-answer or trust stale data.
+    void reconcileCurrentCall(active).then(current => {
+      if (canOpenIncomingCall(callId, userId, sessionRef.current?.user.id, current)) setScreen("call");
+    });
+  }, [reconcileCurrentCall]);
 
   useEffect(() => {
     void setAudioModeAsync({ playsInSilentMode: true }).catch(() => undefined);
@@ -2354,7 +2364,7 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
     <ProfileNavigationRow icon="ban-outline" label="Blocked accounts" onPress={() => setScreen("blocked")} />
   </ScrollView> : welcome;
 
-  const notificationsPage = <ScrollView contentContainerStyle={[s.page, centered]}><Pressable accessibilityRole="button" onPress={() => setScreen("settings")} style={s.back}><Ionicons name="chevron-back" size={24} color={colors.textPrimary} /></Pressable><Text style={s.eyebrow}>YOUR ACCOUNT</Text><Text style={s.title}>Updates</Text><NotificationsInbox notifications={notifications} loading={notificationsLoading} updating={notificationsUpdating} error={notificationsError} onRefresh={() => void refreshNotifications()} onMarkRead={(id) => void markOneNotificationRead(id)} onMarkAllRead={() => void markAllNotificationsRead()} onOpen={(item) => { if (item.kind !== "FAVOURITE_AVAILABLE") return; if (item.readAt === null) void markOneNotificationRead(item.id); setSessionsInitialTab("favourites"); setScreen("history"); }} /><Notice text="In-app friend and favourite updates. Remote push delivery is not configured." /></ScrollView>;
+  const notificationsPage = <ScrollView contentContainerStyle={[s.page, centered]}><Pressable accessibilityRole="button" onPress={() => setScreen("settings")} style={s.back}><Ionicons name="chevron-back" size={24} color={colors.textPrimary} /></Pressable><Text style={s.eyebrow}>YOUR ACCOUNT</Text><Text style={s.title}>Updates</Text>{session ? <IncomingCallPushControl session={session} favouriteAlertsEnabled={favouritesState.notifyWhenOnline} /> : null}<NotificationsInbox notifications={notifications} loading={notificationsLoading} updating={notificationsUpdating} error={notificationsError} onRefresh={() => void refreshNotifications()} onMarkRead={(id) => void markOneNotificationRead(id)} onMarkAllRead={() => void markAllNotificationsRead()} onOpen={(item) => { if (item.kind !== "FAVOURITE_AVAILABLE") return; if (item.readAt === null) void markOneNotificationRead(item.id); setSessionsInitialTab("favourites"); setScreen("history"); }} /><Notice text="In-app friend and favourite updates. Remote push delivery is not configured." /></ScrollView>;
 
   const blockedAccountsPage = <ScrollView contentContainerStyle={[s.page, centered]}><Pressable accessibilityRole="button" accessibilityLabel="Back to Settings" onPress={() => setScreen("settings")} style={s.back}><Ionicons name="chevron-back" size={24} color={colors.textPrimary} /></Pressable><Text style={s.eyebrow}>PRIVACY & SAFETY</Text><Text style={s.title}>Blocked accounts</Text>{message ? <Notice text={message} error={error} /> : null}<BlockedAccounts accounts={blockedAccounts} loading={blockedAccountsLoading} error={blockedAccountsError} unblockingId={blockedAccountsUpdatingId} onRefresh={() => void refreshBlockedAccounts()} onUnblock={(account) => void unblockAccount(account)} /></ScrollView>;
 
@@ -2379,7 +2389,7 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
       else if (screen === "wallet") setScreen(walletReturnScreen);
       else closeProfileChild();
     }}
-  ><StatusBar style="dark" />{session && wide && tabBar ? <View style={s.wideShell}>{tabBar}<View style={s.wideContent}>{page}</View></View> : <View style={{ flex: 1 }}>{page}{!wide && tabBar}</View>}<LegalDocumentSheet visible={legalDocument !== null} document={legalDocument ?? "terms"} onClose={() => setLegalDocument(null)} /><RandomCallTypeSheet visible={randomSheetOpen} choices={randomCallModeChoices} pricing={randomPricing} pricingError={randomPricingError} onClose={() => setRandomSheetOpen(false)} onMatch={(mode) => { setRandomSheetOpen(false); void match(mode); }} onOpenCallSettings={() => { setRandomSheetOpen(false); openProfileRoute("callAvailability"); }} /></SafeAreaView>}<NativePushRegistration session={session} favouriteAlertsEnabled={favouritesState.notifyWhenOnline} onOpenFavourites={openFavouritesFromPush} /></SafeAreaProvider></LanguageProvider>;
+  ><StatusBar style="dark" />{session && wide && tabBar ? <View style={s.wideShell}>{tabBar}<View style={s.wideContent}>{page}</View></View> : <View style={{ flex: 1 }}>{page}{!wide && tabBar}</View>}<LegalDocumentSheet visible={legalDocument !== null} document={legalDocument ?? "terms"} onClose={() => setLegalDocument(null)} /><RandomCallTypeSheet visible={randomSheetOpen} choices={randomCallModeChoices} pricing={randomPricing} pricingError={randomPricingError} onClose={() => setRandomSheetOpen(false)} onMatch={(mode) => { setRandomSheetOpen(false); void match(mode); }} onOpenCallSettings={() => { setRandomSheetOpen(false); openProfileRoute("callAvailability"); }} /></SafeAreaView>}<NativePushRegistration session={session} favouriteAlertsEnabled={favouritesState.notifyWhenOnline} onOpenFavourites={openFavouritesFromPush} onOpenIncomingCall={openIncomingCallFromPush} /></SafeAreaProvider></LanguageProvider>;
 }
 
 function Loading({ label }: { label: string }) { return <View style={s.loading}><ActivityIndicator color={colors.primaryButton} /><Text style={s.small}>{label}</Text></View>; }
