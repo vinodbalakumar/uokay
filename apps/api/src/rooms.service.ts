@@ -147,6 +147,12 @@ export class RoomsService {
     const mediaService = this.liveKitRoomService();
     if (needsPublicMedia && !mediaService) throw new ServiceUnavailableException({ code: "ROOM_MEDIA_UNAVAILABLE", message: "Public live audio is unavailable until LiveKit DNS and TURN connectivity have been verified." });
     const room = await this.prisma.$transaction(async (tx) => {
+      // Serialize every create for this host, across room categories and API processes.
+      // The LIVE check must run after the lock under ReadCommitted.
+      const locked = await tx.$queryRaw<Array<{ id: string }>>`SELECT "id" FROM "users" WHERE "id" = ${userId}::uuid AND "status" = 'ACTIVE' FOR UPDATE`;
+      if (!locked.length) throw new ForbiddenException({ code: "ACCOUNT_UNAVAILABLE", message: "An active account is required for this room action." });
+      const existing = await tx.liveRoom.findFirst({ where: { hostUserId: userId, status: "LIVE" }, select: { id: true } });
+      if (existing) throw new ConflictException({ code: "ROOM_ALREADY_LIVE", message: "End your active room before starting another.", roomId: existing.id });
       const created = await tx.liveRoom.create({ data: {
         hostUserId: userId,
         title: input.title.trim(),
@@ -156,7 +162,7 @@ export class RoomsService {
       } });
       await tx.roomParticipant.create({ data: { roomId: created.id, userId, role: "HOST" } });
       return tx.liveRoom.findUniqueOrThrow({ where: { id: created.id }, include: includeRoom });
-    });
+    }, { isolationLevel: "ReadCommitted" });
     if (needsPublicMedia) {
       try {
         await mediaService!.createRoom({ name: room.id, metadata: JSON.stringify({ category, mediaMode: input.mediaMode ?? "AUDIO" }) });
@@ -229,6 +235,10 @@ export class RoomsService {
     await this.assertActiveUser(targetId);
     await this.assertNoBlockBetween(hostId, [targetId]);
     const target = room.participants.find((p) => p.userId === targetId);
+    if (target?.role === "SPEAKER" && room.category === "RADIO") {
+      await this.syncRadioSpeakerPermission(roomId, targetId, true);
+      return this.get(hostId, roomId);
+    }
     if (!target || target.role !== "LISTENER") throw new BadRequestException({ code: "ROOM_LISTENER_REQUIRED", message: "Only an active listener can be promoted." });
     await this.prisma.$transaction(async (tx) => {
       const currentRoom = await tx.liveRoom.findUnique({ where: { id: roomId }, select: { hostUserId: true, status: true } });
@@ -239,6 +249,57 @@ export class RoomsService {
       const promoted = await tx.roomParticipant.updateMany({ where: { id: target.id, role: "LISTENER", leftAt: null, user: { status: "ACTIVE" } }, data: { role: "SPEAKER" } });
       if (promoted.count !== 1) throw new BadRequestException({ code: "ROOM_LISTENER_REQUIRED", message: "Only an active listener can be promoted." });
     }, { isolationLevel: "Serializable" });
+    if (room.category === "RADIO") await this.syncRadioSpeakerPermission(roomId, targetId, true);
+    return this.get(hostId, roomId);
+  }
+
+  private async syncRadioSpeakerPermission(roomId: string, targetId: string, allow: boolean): Promise<void> {
+    const media = this.liveKitRoomService();
+    if (!media) throw new ServiceUnavailableException({ code: "ROOM_MEDIA_UNAVAILABLE", message: "Live microphone moderation is unavailable." });
+    try {
+      await this.prisma.$transaction(async tx => {
+        // Serialize provider synchronization with role writes via the participant row.
+        const locked = await tx.$queryRaw<Array<{ role: string }>>`SELECT "role" FROM "room_participants" WHERE "roomId" = ${roomId}::uuid AND "userId" = ${targetId}::uuid AND "leftAt" IS NULL FOR UPDATE`;
+        if (locked[0]?.role !== (allow ? "SPEAKER" : "LISTENER")) throw new ConflictException({ code: "ROOM_CHANGED", message: "Speaking permission changed. Refresh the room." });
+        const currentRoom = await tx.liveRoom.findUnique({ where: { id: roomId }, select: { status: true, category: true } });
+        if (currentRoom?.status !== "LIVE" || currentRoom.category !== "RADIO") throw new ConflictException({ code: "ROOM_ENDED", message: "The room has ended." });
+        const current = (await media.listParticipants(roomId)).find(p => p.identity === targetId);
+        if (!current) return; // Next token is generated from the persisted role.
+        if (!allow) {
+          for (const track of current.tracks.filter(t => t.source === TrackSource.MICROPHONE && !t.muted)) {
+            await media.mutePublishedTrack(roomId, targetId, track.sid, true);
+          }
+        }
+        // Allow publishing capability only; never publish a track or remotely unmute.
+        await media.updateParticipant(roomId, targetId, { permission: { canPublish: allow, canSubscribe: true, canPublishData: false, canPublishSources: allow ? [TrackSource.MICROPHONE] : [] } });
+      }, { isolationLevel: "ReadCommitted", timeout: 10000 });
+    } catch (error) {
+      if (error instanceof ConflictException) throw error;
+      throw new ServiceUnavailableException({ code: "ROOM_MODERATION_UNCONFIRMED", message: "The saved speaking permission changed; live microphone moderation was not confirmed. Retry." });
+    }
+  }
+
+  async revokeSpeaker(hostId: string, roomId: string, targetId: string): Promise<LiveRoomDetail> {
+    await this.assertActiveUser(hostId);
+    const room = await this.findRoom(roomId);
+    this.assertLive(room);
+    this.assertHost(room, hostId);
+    if (room.category !== "RADIO") throw new BadRequestException({ code: "RADIO_ROOM_REQUIRED", message: "Microphone moderation is available in Radio rooms." });
+    if (targetId === hostId) throw new BadRequestException({ code: "ROOM_HOST_REQUIRED", message: "The host controls their own microphone." });
+    const target = room.participants.find(p => p.userId === targetId);
+    if (!target || (target.role !== "SPEAKER" && target.role !== "LISTENER")) throw new BadRequestException({ code: "ROOM_MEMBER_REQUIRED", message: "Only an active participant can be muted." });
+    if (!this.liveKitRoomService()) throw new ServiceUnavailableException({ code: "ROOM_MEDIA_UNAVAILABLE", message: "Could not confirm microphone moderation." });
+    // Persist listener role before external revoke. A failed provider call is retryable;
+    // no fresh publishing token can be issued and no false success is returned.
+    await this.prisma.$transaction(async tx => {
+      const current = await tx.liveRoom.findUnique({ where: { id: roomId }, select: { status: true, hostUserId: true } });
+      if (!current || current.status !== "LIVE") throw new ConflictException({ code: "ROOM_ENDED", message: "This room has ended." });
+      if (current.hostUserId !== hostId) throw new ForbiddenException({ code: "ROOM_HOST_REQUIRED", message: "Only the host can moderate microphones." });
+      const demoted = await tx.roomParticipant.updateMany({ where: { roomId, userId: targetId, leftAt: null, role: { in: ["SPEAKER","LISTENER"] } }, data: { role: "LISTENER" } });
+      if (demoted.count !== 1) throw new ConflictException({ code: "ROOM_MEMBER_REQUIRED", message: "The participant is no longer in this room." });
+      await tx.roomSpeakerRequest.updateMany({ where: { roomId, userId: targetId, status: { in: ["PENDING", "ACCEPTED"] } }, data: { status: "CANCELLED" } });
+    }, { isolationLevel: "Serializable" });
+    await this.syncRadioSpeakerPermission(roomId, targetId, false);
     return this.get(hostId, roomId);
   }
 
@@ -339,6 +400,10 @@ export class RoomsService {
         const accepted = await tx.roomSpeakerRequest.update({ where: { id: current.id }, data: { status: "ACCEPTED" }, include: { requester: true } });
         return accepted;
       }, { isolationLevel: "Serializable" });
+      if (decision === "accept") {
+        const currentRoom = await this.prisma.liveRoom.findUnique({ where: { id: roomId }, select: { category: true } });
+        if (currentRoom?.category === "RADIO") await this.syncRadioSpeakerPermission(roomId, request.userId, true);
+      }
       return this.toSpeakerRequest(request);
     } catch (error) {
       if (isSerializationError(error)) throw new ConflictException({ code: "ROOM_CHANGED", message: "The room changed while this request was being reviewed. Refresh and try again." });

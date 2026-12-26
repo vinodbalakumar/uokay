@@ -123,7 +123,8 @@ describe("RoomsService", () => {
       return { id: roomId };
     };
     const tx = {
-      liveRoom: { create, findUniqueOrThrow: async () => createdRoom },
+      $queryRaw: async () => [{ id: hostId }],
+      liveRoom: { findFirst: async () => null, create, findUniqueOrThrow: async () => createdRoom },
       roomParticipant: { create: async () => ({}) },
     };
     const prisma = {
@@ -134,6 +135,52 @@ describe("RoomsService", () => {
 
     await expect(service.create(hostId, { title: " A watch room ", language: " Hindi ", category: "WATCH_TOGETHER" }))
       .resolves.toMatchObject({ category: "WATCH_TOGETHER" });
+  });
+
+  it("checks the locked host's existing live room before creating another, regardless of category", async () => {
+    const create = jest.fn();
+    const locked = jest.fn(async (..._args: unknown[]) => [{ id: hostId }]);
+    const findFirst = jest.fn(async (..._args: unknown[]) => ({ id: roomId }));
+    const tx = { $queryRaw: locked, liveRoom: { findFirst, create } };
+    const prisma = { user: { findFirst: async () => ({ id: hostId }) },
+      $transaction: async (callback: (transaction: typeof tx) => Promise<unknown>) => callback(tx) };
+    const service = new RoomsService(prisma as unknown as PrismaService);
+    await expect(service.create(hostId, { title: "Second", language: "English" })).rejects.toMatchObject({ response: { code: "ROOM_ALREADY_LIVE", roomId } });
+    expect(String(locked.mock.calls[0]?.[0])).toContain("FOR UPDATE");
+    expect(findFirst).toHaveBeenCalledWith({where:{hostUserId:hostId,status:"LIVE"},select:{id:true}});
+    expect(locked.mock.invocationCallOrder[0]).toBeLessThan(findFirst.mock.invocationCallOrder[0]!);
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it("non-host cannot revoke speaking permission for another member", async () => {
+    const found = {...room(),category:"RADIO"};
+    const tx = jest.fn();
+    const prisma={user:{findFirst:async()=>({id:hostId})},liveRoom:{findUnique:async()=>found},$transaction:tx};
+    const service=new RoomsService(prisma as unknown as PrismaService);
+    await expect(service.revokeSpeaker(listenerId,roomId,hostId)).rejects.toBeInstanceOf(ForbiddenException);
+    expect(tx).not.toHaveBeenCalled();
+  });
+
+  it("Radio allow grants mic publishing entitlement without unmuting; revoke mutes and removes entitlement", async () => {
+    Object.assign(configuration, { rtcProvider: "livekit-local", livekitUrl: "wss://rtc.local", livekitApiKey: "local-key", livekitApiSecret: "local-secret", livekitPublicMediaReady: true });
+    const list = jest.spyOn(RoomServiceClient.prototype, "listParticipants").mockResolvedValue([{identity:listenerId,tracks:[{source:TrackSource.MICROPHONE,sid:"track",muted:false}]}] as never);
+    const mute = jest.spyOn(RoomServiceClient.prototype,"mutePublishedTrack").mockResolvedValue({} as never);
+    const permissions = jest.spyOn(RoomServiceClient.prototype,"updateParticipant").mockResolvedValue({} as never);
+    const found = {...room(),category:"RADIO"};
+    let role="LISTENER";
+    const tx={liveRoom:{findUnique:async()=>({status:"LIVE",hostUserId:hostId,category:"RADIO"})},
+      $queryRaw:async()=>[{role}], roomParticipant:{count:async()=>1,updateMany:async(args:{data:{role:string}})=>{role=args.data.role;return {count:1}}},roomSpeakerRequest:{updateMany:async()=>({count:1})}};
+    const prisma={user:{findFirst:async()=>({id:hostId})},liveRoom:{findUnique:async()=>({...found,participants:found.participants.map(p=>p.userId===listenerId?{...p,role}:p)})},
+      userBlock:{findFirst:async()=>null},$transaction:async(fn:(t:typeof tx)=>Promise<unknown>)=>fn(tx)};
+    const service=new RoomsService(prisma as unknown as PrismaService);
+    jest.spyOn(service,"get").mockResolvedValue({id:roomId} as never);
+    await service.promote(hostId,roomId,listenerId);
+    expect(permissions).toHaveBeenLastCalledWith(roomId,listenerId,{permission:{canPublish:true,canSubscribe:true,canPublishData:false,canPublishSources:[TrackSource.MICROPHONE]}});
+    expect(mute).not.toHaveBeenCalled();
+    await service.revokeSpeaker(hostId,roomId,listenerId);
+    expect(mute).toHaveBeenCalledWith(roomId,listenerId,"track",true);
+    expect(permissions).toHaveBeenLastCalledWith(roomId,listenerId,{permission:{canPublish:false,canSubscribe:true,canPublishData:false,canPublishSources:[]}});
+    expect(list).toHaveBeenCalledTimes(2);
   });
 
   it("does not let an unapproved account create a celebrity live room through the general room endpoint", async () => {

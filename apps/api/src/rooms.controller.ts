@@ -53,6 +53,12 @@ export class RoomsController {
     return data(await this.rooms.promote(user.sub, id, targetId));
   }
 
+  @Delete(":id/speakers/:userId")
+  @HttpCode(HttpStatus.OK)
+  async revokeSpeaker(@CurrentUser() user: UserClaims, @Param("id") id: string, @Param("userId") targetId: string): Promise<{ data: LiveRoomDetail }> {
+    return data(await this.rooms.revokeSpeaker(user.sub, id, targetId));
+  }
+
   @Post(":id/end")
   @HttpCode(HttpStatus.OK)
   async end(@CurrentUser() user: UserClaims, @Param("id") id: string): Promise<{ data: LiveRoomDetail }> {

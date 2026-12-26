@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable } from "@nestjs/common";
+import { BadRequestException, ConflictException, ForbiddenException, HttpException, HttpStatus, Injectable } from "@nestjs/common";
 import type { RoomMessage } from "@uokay/contracts";
 import type { Prisma } from "@prisma/client";
 import { PrismaService } from "./prisma.service.js";
@@ -16,7 +16,7 @@ export class RoomChatService {
   async list(userId: string, roomId: string): Promise<RoomMessage[]> {
     await this.assertMember(userId, roomId);
     const messages = await this.prisma.roomMessage.findMany({
-      where: { roomId },
+      where: { roomId, sender: { status: "ACTIVE", blocksMade: { none: { blockedId: userId } }, blocksReceived: { none: { blockerId: userId } } } },
       include: { sender: { include: userPresenceInclude } },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       take: 50,
@@ -38,6 +38,9 @@ export class RoomChatService {
     try {
       return await this.prisma.$transaction(async (tx) => {
         const membership = await this.assertMember(userId, roomId, tx);
+        // Serializable range-read + insert rejects concurrent writers racing the limit.
+        const recent = await tx.roomMessage.count({ where: { roomId, senderId: userId, createdAt: { gte: new Date(Date.now() - 60_000) } } });
+        if (recent >= 20) throw new HttpException({ code: "ROOM_MESSAGE_RATE_LIMIT", message: "Please wait before sending more room messages." }, HttpStatus.TOO_MANY_REQUESTS);
         const message = await tx.roomMessage.create({ data: { roomId, senderId: userId, body: normalizedBody } });
         return {
           id: message.id,
