@@ -69,6 +69,8 @@ import { STORE_PURCHASE_VERIFIER, UnavailableStorePurchaseVerifier } from "./sto
 import { NativePushController } from "./native-push.controller.js";
 import { NATIVE_PUSH_PROVIDER, NativePushDispatcher, NativePushService } from "./native-push.service.js";
 import { DirectNativePushProvider } from "./native-push.providers.js";
+import { QaNativePushController } from "./qa-native-push.controller.js";
+import { QaNativePushService } from "./qa-native-push.service.js";
 import { CallRecordingConsentController, CallRecordingReadinessController } from "./call-recording-consent.controller.js";
 import { AdminCallListenAuditController, ParticipantCallListenAuditController } from "./call-listen-audit.controller.js";
 import { CallListenAuditService } from "./call-listen-audit.service.js";
@@ -118,6 +120,7 @@ import { CallRecordingConsentService } from "./call-recording-consent.service.js
     AdminReleaseNotesController,
     QaOtpAdminController,
     NativePushController,
+    QaNativePushController,
     CallRecordingConsentController,
     CallRecordingReadinessController,
     AdminCallListenAuditController,
@@ -159,6 +162,7 @@ import { CallRecordingConsentService } from "./call-recording-consent.service.js
     {
       provide: NATIVE_PUSH_PROVIDER,
       useFactory: () => {
+        if (!configuration.nativePushDeliveryEnabled) return undefined;
         const adapterConfig = {
           ...(configuration.nativePushFcmProjectId && configuration.nativePushFcmClientEmail && configuration.nativePushFcmPrivateKey
             ? { fcm: { projectId: configuration.nativePushFcmProjectId, clientEmail: configuration.nativePushFcmClientEmail, privateKey: configuration.nativePushFcmPrivateKey } }
@@ -171,8 +175,33 @@ import { CallRecordingConsentService } from "./call-recording-consent.service.js
         return provider.supports("FCM", "DEVELOPMENT") || provider.supports("APNS", "DEVELOPMENT") ? provider : undefined;
       },
     },
+    {
+      provide: "QA_NATIVE_PUSH_PROVIDER",
+      useFactory: () => {
+        if (!configuration.qaNativePushEnabled || configuration.nodeEnv !== "development" || configuration.nativePushFcmProjectId !== "uokay-qa" ||
+          !configuration.nativePushFcmClientEmail || !configuration.nativePushFcmPrivateKey) return undefined;
+        const provider = new DirectNativePushProvider({ fcm: {
+          projectId: configuration.nativePushFcmProjectId,
+          clientEmail: configuration.nativePushFcmClientEmail,
+          privateKey: configuration.nativePushFcmPrivateKey,
+        } });
+        return provider.supports("FCM", "DEVELOPMENT") ? provider : undefined;
+      },
+    },
+    {
+      provide: "QA_NATIVE_PUSH_SETTINGS",
+      useValue: {
+        nodeEnv: configuration.nodeEnv,
+        enabled: configuration.qaNativePushEnabled,
+        ownerAdminId: configuration.qaNativePushOwnerAdminId,
+        targetUserId: configuration.qaNativePushTargetUserId,
+        targetInstallationId: configuration.qaNativePushTargetInstallationId,
+        fcmProjectId: configuration.nativePushFcmProjectId,
+      },
+    },
     NativePushService,
     NativePushDispatcher,
+    QaNativePushService,
     CallRecordingConsentService,
     CallListenAuditService,
     UserAuthGuard,

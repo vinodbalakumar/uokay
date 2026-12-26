@@ -13,6 +13,9 @@ export type NativePushAdapterConfig = {
   maxAttempts?: number;
 };
 
+/** QA_TEST is deliberately transport-only and is never persisted as a user event. */
+export type NativePushSendEvent = NativePushEvent | "QA_TEST";
+
 type ProviderResponse = { status: number; body: string; retryAfter?: string | null };
 
 /** Direct FCM HTTP v1 and APNs adapter. It has no credential defaults and never logs tokens or payloads. */
@@ -34,7 +37,7 @@ export class DirectNativePushProvider implements NativePushProvider {
     return provider === "FCM" ? isFcmConfigured(this.config.fcm) : isApnsConfigured(this.config.apns);
   }
 
-  async send(input: { provider: ProviderName; environment: NativePushEnvironment; token: string; event: NativePushEvent; payload: Readonly<Record<string, string>>; idempotencyKey: string; expiresAt?: Date }): Promise<void> {
+  async send(input: { provider: ProviderName; environment: NativePushEnvironment; token: string; event: NativePushSendEvent; payload: Readonly<Record<string, string>>; idempotencyKey: string; expiresAt?: Date }): Promise<void> {
     if (!this.supports(input.provider, input.environment)) throw new Error("Push provider is not configured.");
     const content = eventContent(input.event);
     const data = { event: input.event, ...input.payload };
@@ -142,13 +145,15 @@ function makeApnsAuthorization(config: NonNullable<NativePushAdapterConfig["apns
 
 function base64url(value: string): string { return Buffer.from(value).toString("base64url"); }
 
-function eventContent(event: NativePushEvent): { title: string; body: string } {
+function eventContent(event: NativePushSendEvent): { title: string; body: string } {
   if (event === "FAVOURITE_AVAILABLE") return { title: "A favourite is available", body: "Someone you favourited is back online." };
   if (event === "INCOMING_CALL") return { title: "Incoming UOkay call", body: "Open UOkay to answer." };
+  if (event === "QA_TEST") return { title: "UOkay QA notification test", body: "Notifications are working on this test device." };
   return { title: "UOkay security update", body: "Your account sign-in changed." };
 }
 
-function eventTtlSeconds(event: NativePushEvent): number {
+function eventTtlSeconds(event: NativePushSendEvent): number {
+  if (event === "QA_TEST") return 60;
   if (event === "INCOMING_CALL") return 30;
   if (event === "SESSION_REPLACED") return 15 * 60;
   return 60 * 60;

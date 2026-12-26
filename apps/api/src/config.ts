@@ -29,9 +29,17 @@ export const configuration = {
   backgroundIncomingCallLeaseEnabled: process.env.BACKGROUND_INCOMING_CALL_LEASE_ENABLED?.trim().toLowerCase() === "true",
   nativeIncomingCallPushEnabled: process.env.NATIVE_INCOMING_CALL_PUSH_ENABLED?.trim().toLowerCase() === "true",
   nativePushTokenEncryptionKey: process.env.NATIVE_PUSH_TOKEN_ENCRYPTION_KEY?.trim() || null,
+  // General user delivery stays inert until an operator explicitly enables it.
+  nativePushDeliveryEnabled: process.env.NATIVE_PUSH_DELIVERY_ENABLED?.trim().toLowerCase() === "true",
   nativePushFcmProjectId: process.env.NATIVE_PUSH_FCM_PROJECT_ID?.trim() || null,
   nativePushFcmClientEmail: process.env.NATIVE_PUSH_FCM_CLIENT_EMAIL?.trim() || null,
   nativePushFcmPrivateKey: process.env.NATIVE_PUSH_FCM_PRIVATE_KEY?.trim() || null,
+  // A single-installation QA push is opt-in only. The endpoint remains inert
+  // unless all three exact bindings are supplied by protected dev config.
+  qaNativePushEnabled: process.env.QA_NATIVE_PUSH_ENABLED?.trim().toLowerCase() === "true",
+  qaNativePushOwnerAdminId: process.env.QA_NATIVE_PUSH_OWNER_ADMIN_ID?.trim() || null,
+  qaNativePushTargetUserId: process.env.QA_NATIVE_PUSH_TARGET_USER_ID?.trim() || null,
+  qaNativePushTargetInstallationId: process.env.QA_NATIVE_PUSH_TARGET_INSTALLATION_ID?.trim() || null,
   nativePushApnsTeamId: process.env.NATIVE_PUSH_APNS_TEAM_ID?.trim() || null,
   nativePushApnsKeyId: process.env.NATIVE_PUSH_APNS_KEY_ID?.trim() || null,
   nativePushApnsTopic: process.env.NATIVE_PUSH_APNS_TOPIC?.trim() || null,

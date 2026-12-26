@@ -5,12 +5,13 @@ import { processDirectRingPush } from "./incoming-call-outbox.js";
 import { grantBackgroundLease, revokeBackgroundLease } from "./background-call-lease.service.js";
 import { configuration } from "./config.js";
 import { PrismaService } from "./prisma.service.js";
+import type { NativePushSendEvent } from "./native-push.providers.js";
 
 export const NATIVE_PUSH_PROVIDER = Symbol("NATIVE_PUSH_PROVIDER");
 
 export interface NativePushProvider {
   supports(provider: ProviderName, environment: NativePushEnvironment): boolean;
-  send(input: { provider: ProviderName; environment: NativePushEnvironment; token: string; event: NativePushEvent; payload: Readonly<Record<string, string>>; idempotencyKey: string; expiresAt?: Date }): Promise<void>;
+  send(input: { provider: ProviderName; environment: NativePushEnvironment; token: string; event: NativePushSendEvent; payload: Readonly<Record<string, string>>; idempotencyKey: string; expiresAt?: Date }): Promise<void>;
 }
 
 export class InvalidNativePushTokenError extends Error {
