@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { API_ROUTES } from "@uokay/contracts";
-import { creatorCallModes, filterCreatorDirectory } from "../src/creator-discovery-view.ts";
+import { creatorCallModes, creatorCountry, filterCreatorCountry, connectRoomRows, directoryResponseCurrent, filterCreatorDirectory } from "../src/creator-discovery-view.ts";
 
 const apiSource = await readFile(new URL("../src/services/api.ts", import.meta.url), "utf8");
 const creatorScreen = await readFile(new URL("../src/CelebrityConnectScreen.tsx", import.meta.url), "utf8");
@@ -21,7 +21,7 @@ test("mobile follow actions use the authenticated typed API route", () => {
 
 test("mobile creator discovery uses the typed authenticated endpoint and bounds the limit", () => {
   assert.match(apiSource, /CreatorDiscoveryProfile/);
-  assert.match(apiSource, /export function getCreatorDiscovery\(session: AuthSession, limit = 20\)/);
+  assert.match(apiSource, /export function getCreatorDiscovery\(session: AuthSession, limit = 20, signal\?: AbortSignal\)/);
   assert.match(apiSource, /request<CreatorDiscoveryProfile\[]>\(`\$\{API_ROUTES\.creatorDiscovery\}\$\{query\}`/);
   assert.match(apiSource, /Math\.max\(1, Math\.min\(25, Math\.floor\(limit\)\)\)/);
 });
@@ -102,4 +102,32 @@ test("actual creator availability and requested modes remain independent of live
   for (const presence of ["BUSY", "DO_NOT_DISTURB", "AWAY", "OFFLINE", "UNKNOWN"]) {
     assert.deepEqual(creatorCallModes({ ...profiles[0], presence }), []);
   }
+});
+
+test("country grouping only uses the explicitly shared coarse code; older or hidden responses unavailable",()=>{
+ const rows=[{...profiles[0],publicCountryCode:"IN"},{...profiles[1],publicCountryCode:"US"},{...profiles[2],showLocation:true,publicCountryCode:"+91"}];
+ assert.deepEqual(rows.map(creatorCountry),["unknown","US","unknown"]);
+ assert.deepEqual(ids(filterCreatorCountry(rows,"US")),["2"]);
+ assert.deepEqual(ids(filterCreatorCountry(rows,"unknown")),["1","3"]);
+ assert.equal(creatorCountry(profiles[1]),"unknown");
+});
+test("directory results reject stale account, generation and follow mutation revisions",()=>{
+ const request={scope:1,sequence:2,token:"session-a"};
+ assert.equal(directoryResponseCurrent(request,{...request}),true);
+ for(const current of [{...request,scope:2},{...request,sequence:3},{...request,token:"session-b"}])assert.equal(directoryResponseCurrent(request,current),false);
+});
+test("connect directory excludes other categories and ended rooms while keeping its language",()=>{
+ const room={id:"connect",category:"CONNECT_ROOMS",status:"LIVE",language:"Telugu"};
+ const data=[room,{...room,id:"english",language:"English"},{...room,id:"flirt",category:"FLIRT_LOUNGE_18_PLUS"},{...room,id:"ended",status:"ENDED"}];
+ assert.deepEqual(ids(connectRoomRows(data)),["connect","english"]);
+ assert.deepEqual(ids(connectRoomRows(data,"Telugu")),["connect"]);
+});
+test("room back preserves its original directory and profile details do not place a call",async()=>{
+ const app=await readFile(new URL("../App.tsx",import.meta.url),"utf8");
+ const directory=await readFile(new URL("../src/ConnectRoomDirectory.tsx",import.meta.url),"utf8");
+ assert.match(directory,/getLiveRooms\(target,undefined,'CONNECT_ROOMS',activeController.signal\)/);
+ assert.match(app,/roomReturnRef.current=screen; const request=/);
+ assert.match(app,/setScreen\(roomReturnRef.current\)/);
+ assert.match(creatorScreen,/onPress=\{\(\)=>setDetailId\(item.id\)\}/);
+ assert.match(creatorScreen,/setDetailId\(null\);return true/);
 });

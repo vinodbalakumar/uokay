@@ -1,4 +1,4 @@
-import type { CallMode, CreatorDiscoveryProfile } from "@uokay/contracts";
+import type { CallMode, CreatorDiscoveryProfile, LiveRoomSummary } from "@uokay/contracts";
 
 export type CreatorDiscoveryFilter = "ALL" | "LIVE" | "AVAILABLE" | "FOLLOWING";
 
@@ -21,4 +21,20 @@ export function creatorCallModes(profile: CreatorDiscoveryProfile): CallMode[] {
     ...(profile.audioCallsEnabled ? ["AUDIO" as const] : []),
     ...(profile.videoCallsEnabled ? ["VIDEO" as const] : []),
   ];
+}
+
+/** Old server and hidden or malformed country values share the unavailable bucket. */
+export function creatorCountry(profile:Pick<CreatorDiscoveryProfile,"publicCountryCode"|"showLocation">):string {
+  return profile.showLocation===true&&typeof profile.publicCountryCode==="string"&&/^[A-Z]{2}$/.test(profile.publicCountryCode)?profile.publicCountryCode:"unknown";
+}
+export function filterCreatorCountry(profiles:readonly CreatorDiscoveryProfile[],country:string):CreatorDiscoveryProfile[]{
+  return country==="all"?[...profiles]:profiles.filter(profile=>creatorCountry(profile)===country);
+}
+
+/** Category isolation even if an older/misbehaving server returns unfiltered rows. */
+export function connectRoomRows(rooms:readonly LiveRoomSummary[],language="all"):LiveRoomSummary[]{
+  return rooms.filter(row=>row.category==="CONNECT_ROOMS"&&row.status==="LIVE"&&(language==="all"||row.language===language));
+}
+export function directoryResponseCurrent(request:{scope:number;sequence:number;token:string},current:{scope:number;sequence:number;token:string}):boolean{
+  return request.scope===current.scope&&request.sequence===current.sequence&&request.token===current.token;
 }

@@ -261,6 +261,8 @@ export interface CreatorFollowResult {
 
 /** Public profile for an admin-approved creator application. No verification or schedule is implied. */
 export interface CreatorDiscoveryProfile extends UserProfile {
+  /** Optional ISO-3166 approximate country, only when the creator has enabled public location sharing. */
+  publicCountryCode?: string | null;
   displayName: string;
   isFollowing: boolean;
   /** The creator's actual, open Celebrity Connect room, if one exists. */

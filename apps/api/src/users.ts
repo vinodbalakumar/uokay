@@ -1,6 +1,6 @@
 import type { User } from "@prisma/client";
 import { ForbiddenException } from "@nestjs/common";
-import { detectedLocationLabel } from "./location-detection.js";
+import { automaticLocationSource, detectedLocationLabel, normalizedIsoCountry } from "./location-detection.js";
 import type { AuthenticatedUserProfile, DefaultAvatarSummary, UserPresence, UserProfile, LocationSource } from "@uokay/contracts";
 
 type ProfileRecord = Pick<User,
@@ -115,6 +115,14 @@ export function toAuthenticatedUserProfile(user: ProfileRecord & Pick<User, "ful
     locationDetectedAt: user.locationDetectedAt?.toISOString() ?? null,
     locationUpdatedAt: user.locationUpdatedAt?.toISOString() ?? null,
   };
+}
+
+/** Shares only the country component of the existing consented automatic location. */
+export function publicCreatorCountryCode(user:ProfileRecord):string|null {
+  if(user.showLocation!==true||user.autoLocationEnabled!==true||user.locationName?.trim())return null;
+  const fields={locationCity:user.locationCity??null,locationState:user.locationState??null,locationCountry:user.locationCountry??null,locationCountryCode:user.locationCountryCode??null,locationSource:user.locationSource??null,locationIsApproximate:user.locationIsApproximate??null};
+  if(!fields.locationCountry?.trim()||!automaticLocationSource(fields))return null;
+  return normalizedIsoCountry(fields.locationCountryCode);
 }
 
 function publicLocationName(user: ProfileRecord): string | null {

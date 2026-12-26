@@ -4,7 +4,7 @@ import { configuration } from "./config.js";
 import { eligibleQaDemoAccount, qaDemoEnabled } from "./qa-demo-eligibility.js";
 import { getQaOtpAdminTarget } from "./qa-otp-admin-authorization.js";
 import { readQaOtpCredentials } from "./qa-otp-credentials.js";
-import { calculateAge, toUserProfile } from "./users.js";
+import { calculateAge, publicCreatorCountryCode, toUserProfile } from "./users.js";
 
 type BoundAccount = { id:string; phoneE164:string; qaTestAccount:boolean; status:string; acceptedTermsAt:Date|null; acceptedPrivacyAt:Date|null; dateOfBirth:Date|null; isDevelopmentSeed:boolean; featuredCelebrityQa?:boolean };
 const eligible = (account: BoundAccount) => eligibleQaDemoAccount(account) && !account.isDevelopmentSeed && !!account.dateOfBirth && calculateAge(account.dateOfBirth) >= 18;
@@ -33,5 +33,5 @@ export async function getQaFeaturedCelebrity(db: Pick<Prisma.TransactionClient,"
   if(!target || target.id === viewerId || target.featuredCelebrityQa !== true || target.celebrityApproved || !(await bound(target))) return null;
   if(await db.userBlock.findFirst({where:{OR:[{blockerId:viewerId,blockedId:target.id},{blockerId:target.id,blockedId:viewerId}]},select:{id:true}}))return null;
   // No automatic room or creator application. A designation alone is not live media.
-  return {...toUserProfile(target),featuredCelebrity:true,displayName:target.nickname,isFollowing:!!await db.creatorFollow.findUnique({where:{followerId_creatorId:{followerId:viewerId,creatorId:target.id}},select:{followerId:true}}),liveRoom:null};
+  return {...toUserProfile(target),publicCountryCode:publicCreatorCountryCode(target),featuredCelebrity:true,displayName:target.nickname,isFollowing:!!await db.creatorFollow.findUnique({where:{followerId_creatorId:{followerId:viewerId,creatorId:target.id}},select:{followerId:true}}),liveRoom:null};
 }

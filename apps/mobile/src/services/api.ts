@@ -565,9 +565,9 @@ export function withdrawCreatorApplication(session: AuthSession) {
   return request<CreatorApplicationView>(API_ROUTES.creatorApplication, { method: "DELETE" }, accessToken(session));
 }
 
-export function getCreatorDiscovery(session: AuthSession, limit = 20) {
+export function getCreatorDiscovery(session: AuthSession, limit = 20, signal?: AbortSignal) {
   const query = `?limit=${encodeURIComponent(Math.max(1, Math.min(25, Math.floor(limit))))}`;
-  return request<CreatorDiscoveryProfile[]>(`${API_ROUTES.creatorDiscovery}${query}`, {}, accessToken(session));
+  return request<CreatorDiscoveryProfile[]>(`${API_ROUTES.creatorDiscovery}${query}`, signal ? {signal} : {}, accessToken(session));
 }
 
 export function startCreatorLive(session: AuthSession, payload: StartCreatorLiveRoom) {
@@ -1043,8 +1043,8 @@ export function sendConversationMessage(session: AuthSession, conversationId: st
   return request<ChatMessage>(API_ROUTES.conversationMessages(conversationId), { method: "POST", body: JSON.stringify(payload) }, accessToken(session));
 }
 
-export function getLiveRooms(session: AuthSession, language?: string, category?: RoomCategory) {
-  return request<LiveRoomSummary[]>(`${API_ROUTES.rooms}${buildRoomFilterQuery(language, category)}`, {}, accessToken(session));
+export function getLiveRooms(session: AuthSession, language?: string, category?: RoomCategory, signal?: AbortSignal) {
+  return request<LiveRoomSummary[]>(`${API_ROUTES.rooms}${buildRoomFilterQuery(language, category)}`, signal ? {signal} : {}, accessToken(session));
 }
 
 export type CurrentHostedRoom = Pick<LiveRoomSummary,"id"|"title"|"language"|"category"|"status"|"interestIds">;

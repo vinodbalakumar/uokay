@@ -1,4 +1,4 @@
-import { calculateAge, parseDateOnly, assertAccountCanSignIn, toUserProfile } from "./users.js";
+import { calculateAge, parseDateOnly, assertAccountCanSignIn, publicCreatorCountryCode, toUserProfile } from "./users.js";
 import { normalizePhone } from "./phone.js";
 
 describe("age eligibility helpers", () => {
@@ -101,6 +101,17 @@ describe("location privacy in public profiles", () => {
     expect(toUserProfile({ ...base, showLocation: true })).toMatchObject({
       locationName: "Approx. Synthetic City, Synthetic State, Synthetic Country", showLocation: true,
     });
+  });
+
+  it("publishes only a consented automatic canonical country, never hidden or manually overridden location",()=>{
+    const opted={...base,showLocation:true,locationCountryCode:"US",locationCountry:"United States"};
+    expect(publicCreatorCountryCode(opted)).toBe("US");
+    expect(publicCreatorCountryCode({...opted,showLocation:false})).toBeNull();
+    expect(publicCreatorCountryCode({...opted,autoLocationEnabled:false})).toBeNull();
+    expect(publicCreatorCountryCode({...opted,locationName:"Manual city"})).toBeNull();
+    expect(publicCreatorCountryCode({...opted,locationCountryCode:"+1"})).toBeNull();
+    expect(publicCreatorCountryCode({...opted,locationCountryCode:"ZZ"})).toBeNull();
+    expect(publicCreatorCountryCode({...opted,locationCountry:null})).toBeNull();
   });
 
   it("shows only a user's manual label when they chose a manual location", () => {

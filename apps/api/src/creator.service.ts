@@ -2,7 +2,7 @@ import { BadRequestException, ConflictException, ForbiddenException, Injectable,
 import type { CreatorApplicationView, CreatorHostPlan, CreatorDiscoveryProfile, CreatorFollowResult, StartCreatorLiveRoom } from "@uokay/contracts";
 import { PrismaService } from "./prisma.service.js";
 import { RoomsService, type CreatorLiveMediaSnapshot } from "./rooms.service.js";
-import { toUserProfile } from "./users.js";
+import { publicCreatorCountryCode, toUserProfile } from "./users.js";
 import { configuration } from "./config.js";
 import { isActiveTemporaryQaCreatorAccess } from "./qa-temporary-creator-access.js";
 import { isQaOtpAccountAllowlisted } from "./qa-otp-credentials.js";
@@ -88,6 +88,7 @@ export class CreatorService {
       const media = room ? mediaSnapshots.get(room.id) : null;
       return {
         ...toUserProfile(user),
+        publicCountryCode:publicCreatorCountryCode(user),
         displayName,
         isFollowing: (user.creatorFollowsReceived?.length ?? 0) > 0,
         ...(this.hasActiveQaAssignment(user, temporaryQaAccount?.id === user.id) ? { qaTemporary: true as const } : {}),
@@ -119,6 +120,7 @@ export class CreatorService {
         if (room && !media && this.rooms) media = await this.rooms.getCreatorLiveMediaSnapshot(room.id, account.id).catch(() => null);
         profiles.push({
           ...toUserProfile(account),
+          publicCountryCode:publicCreatorCountryCode(account),
           displayName: account.nickname,
           isFollowing: (account.creatorFollowsReceived?.length ?? 0) > 0,
           liveRoom: room && media ? { id: room.id, title: room.title, language: room.language, createdAt: room.createdAt.toISOString(), viewerCount: media.viewerCount, mediaMode: media.mediaMode } : null,
