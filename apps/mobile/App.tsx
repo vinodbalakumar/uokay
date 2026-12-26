@@ -83,6 +83,8 @@ import { CardPresenceLabel } from "./src/CardPresenceLabel";
 import { UOkayLogo } from "./src/UOkayLogo";
 import { P2pMediaCall } from "./src/P2pMediaCall";
 import { LiveMediaCall, type CallFooterMediaControls } from "./src/LiveMediaCall";
+import { BACKGROUND_ACTIVE_CALL_CONTROLLER_INTEGRATED, confirmedActiveOverlaySnapshot } from "./src/background-waiting-overlay";
+import { prepareActiveCallOverlay, stopWaitingOverlay } from "./src/waiting-overlay-bridge.native";
 import { callHangupAction, stopMediaBeforeCallSignal, withCallSignalDeadline } from "./src/call-hangup";
 import { DEFAULT_LANGUAGE_PREFERENCES, UI_LANGUAGE_OPTIONS, CONVERSATION_LANGUAGE_OPTIONS, getSettingsCopy, mergeConversationLanguage, type LanguagePreferences, type UiLanguage } from "./src/language-preferences";
 import { loadLanguagePreferences, saveLanguagePreferences } from "./src/language-preference-storage";
@@ -437,6 +439,25 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
     return () => setActiveMediaControls(current => current === entry ? null : current);
   }, []);
   const [localMediaStoppedCallId, setLocalMediaStoppedCallId] = useState<string | null>(null);
+  // No outside floating UI or permission request until device/controller proof.
+  // A future explicit opt-in action must store consent for this account; never
+  // turn a preference on simply because the call stage was minimized.
+  const outsideActiveOptIn = false;
+  useEffect(() => {
+    if (!BACKGROUND_ACTIVE_CALL_CONTROLLER_INTEGRATED || !outsideActiveOptIn) return;
+    const snapshot = confirmedActiveOverlaySnapshot({
+      accountId: session?.user.id ?? "", call,
+      controller: activeMediaControls ? {callId: activeMediaControls.callId,
+        mediaConnected: activeMediaControls.controls.mediaConnected,
+        microphoneEnabled: activeMediaControls.controls.microphoneEnabled} : null,
+      stoppedCallId: localMediaStoppedCallId, nowMs: Date.now(),
+    });
+    if (!snapshot || endingCallId) { void stopWaitingOverlay(); return; }
+    let current = true;
+    void prepareActiveCallOverlay({optedIn: outsideActiveOptIn, accountId: snapshot.accountId, call: snapshot,
+      isCurrent: () => current && sessionRef.current?.user.id === snapshot.accountId && callRef.current?.id === snapshot.id});
+    return () => { current = false; void stopWaitingOverlay(); };
+  }, [session?.user.id, call, activeMediaControls, localMediaStoppedCallId, endingCallId, outsideActiveOptIn]);
   const [callDirection, setCallDirection] = useState<CallHistoryItem["direction"]>("OUTGOING");
   const [callRecoveryLoading, setCallRecoveryLoading] = useState(false);
   const [callRecoveryError, setCallRecoveryError] = useState("");

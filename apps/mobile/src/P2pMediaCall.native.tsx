@@ -37,7 +37,7 @@ export function P2pMediaCall(props: P2pMediaCallProps) {
 function WaitingP2pMediaUnavailable({ callId, registerControls }: Pick<P2pMediaCallProps, "callId" | "registerControls">) {
   useEffect(() => {
     const noop = () => undefined;
-    return registerControls(callId, { disabled: true, microphoneEnabled: false, cameraEnabled: false,
+    return registerControls(callId, { disabled: true, microphoneEnabled: false, cameraEnabled: false, mediaConnected: false,
       speakerEnabled: false, cameraFlipAvailable: false, flipCamera: noop,
       toggleMicrophone: noop, toggleCamera: noop, toggleSpeaker: noop });
   }, [callId, registerControls]);
@@ -145,7 +145,7 @@ function ActiveP2pMediaCall({ session, callId, mode, surfaceVisible=true, initia
     } catch { if (allowed()) setError("Could not confirm camera switch. Try again."); }
     finally { flipBusy.current = false; if (!stopped.current) setFlipping(false); }
   }, [cameraFlipAvailable, localTrack, stop]);
-  useEffect(() => registerControls(callId, { disabled: !connected || stopped.current || flipping, microphoneEnabled: microphone, cameraEnabled: camera, speakerEnabled: speaker, cameraFlipAvailable, flipCamera: () => void flipCamera(),
+  useEffect(() => registerControls(callId, { disabled: !connected || stopped.current || flipping, mediaConnected: connected && !stopped.current && transport.current?.isConnected() === true, microphoneEnabled: microphone, cameraEnabled: camera, speakerEnabled: speaker, cameraFlipAvailable, flipCamera: () => void flipCamera(),
     toggleMicrophone: () => toggle("audio"), toggleCamera: () => toggle("video"), toggleSpeaker: () => void toggleSpeaker() }), [connected, callId, microphone, camera, speaker, registerControls, toggle, toggleSpeaker, flipping, cameraFlipAvailable, flipCamera]);
   const gate = useVideoFaceRenderGate({ callId, eligible: surfaceVisible && mode === "VIDEO" && connected && camera && !flipping && !stopped.current && Boolean(localTrack && remoteTrack), local: localTrack, remote: remoteTrack, remoteParticipantSid: remoteTrack?.id ?? null });
   return <View style={styles.wrap}>

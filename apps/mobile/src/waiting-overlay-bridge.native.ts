@@ -52,9 +52,9 @@ export async function stopWaitingOverlay(): Promise<void> {
 
 /** Explicit active-call minimization can use a separately verified controller;
  * this is not a waiting lease and does not mute, unmute, reconnect or end calls. */
-export async function prepareActiveCallOverlay(input: {optedIn:boolean; accountId:string; call:ConfirmedActiveCallSnapshot | null}): Promise<boolean> {
+export async function prepareActiveCallOverlay(input: {optedIn:boolean; accountId:string; call:ConfirmedActiveCallSnapshot | null; isCurrent:()=>boolean}): Promise<boolean> {
   const enabled = BACKGROUND_ACTIVE_CALL_CONTROLLER_INTEGRATED && process.env.EXPO_PUBLIC_UOKAY_WAITING_OVERLAY === "1";
-  if (!enabled || !input.optedIn || AppState.currentState !== "active" || !input.call) return false;
+  if (!enabled || !input.optedIn || !input.isCurrent() || AppState.currentState !== "active" || !input.call) return false;
   const module = bridge();
   if (!module) return false;
   try {

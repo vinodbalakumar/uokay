@@ -21,6 +21,7 @@ type LiveKitClient = typeof import("livekit-client");
 type RegisterLocalStop = (stop: () => Promise<void>) => () => void;
 export type CallFooterMediaControls = {
   disabled: boolean;
+  mediaConnected: boolean;
   microphoneEnabled: boolean;
   cameraEnabled: boolean;
   toggleMicrophone: () => void;
@@ -488,9 +489,9 @@ function NativeRoomControls({ callId, mode, surfaceVisible, initialMicrophoneMut
   // Only the authoritative local SDK state and actions are lifted into the
   // safe-area footer; the room stays mounted in its existing media surface.
   useEffect(() => registerControls(callId, {
-    disabled: controlsDisabled, microphoneEnabled: isMicrophoneEnabled, cameraEnabled: isCameraEnabled, speakerEnabled,
+    disabled: controlsDisabled, mediaConnected: connection === "connected" && captureReady && !isMediaStopped(), microphoneEnabled: isMicrophoneEnabled, cameraEnabled: isCameraEnabled, speakerEnabled,
     toggleMicrophone: () => void toggle("audio"), toggleCamera: () => void toggle("video"), toggleSpeaker: () => void toggleSpeaker(), cameraFlipAvailable, flipCamera: () => void flipCamera(),
-  }), [callId, controlsDisabled, isCameraEnabled, isMicrophoneEnabled, registerControls, toggle, toggleSpeaker, speakerEnabled, cameraFlipAvailable, flipCamera]);
+  }), [callId, controlsDisabled, connection, captureReady, isMediaStopped, isCameraEnabled, isMicrophoneEnabled, registerControls, toggle, toggleSpeaker, speakerEnabled, cameraFlipAvailable, flipCamera]);
 
   return <View style={[s.container, mode === "VIDEO" && s.videoContainer]}>
     <Text accessibilityRole="text" accessibilityLiveRegion="polite" style={s.voiceLabel}>{mediaStatus}</Text>

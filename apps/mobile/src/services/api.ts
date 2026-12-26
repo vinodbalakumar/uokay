@@ -73,6 +73,7 @@ import { createAccessTokenFamily, createSessionGeneration, createSingleFlight, h
 import { fetchWithSessionRefresh } from "../session-http";
 import { afterSessionSwitchProtocol, SessionSwitchCapabilityUnavailableError, SessionSwitchUnsupportedError, type SessionSwitchCapabilities } from "../session-switch-compat";
 import { currentInstallationId } from "../installation-identity-platform";
+import { BACKGROUND_WAITING_LEASE_INTEGRATED, acceptBackgroundWaitingAdmission, type BackgroundWaitingLease } from "../background-waiting-overlay";
 import { installationSessionDecision } from "../session-install-binding";
 import { fetch as expoFetch } from "expo/fetch";
 import { prepareVerifiedPrivateMedia } from "../private-qa-video-download";
@@ -820,6 +821,22 @@ export function renewCallWaitingRoom(session: AuthSession, id: string) {
   return request<CallWaitingLease>(API_ROUTES.waitingCallLease(id), { method: "PATCH" }, accessToken(session));
 }
 
+/** A real install-bound background admission may be obtained only after explicit
+ * opt-in and verified push registration. The current registration API does not
+ * expose the server registration ID; do not invent one. Disabled until proof. */
+export async function admitBackgroundWaitingOverlay(session: AuthSession, lease: CallWaitingLease,
+  registration: {installationId: string; registrationId: string}, optedIn: boolean): Promise<BackgroundWaitingLease | null> {
+  if (!BACKGROUND_WAITING_LEASE_INTEGRATED || !optedIn || !registration.registrationId || !lease.id ||
+      (lease.mode !== "AUDIO" && lease.mode !== "VIDEO") || !Number.isFinite(Date.parse(lease.expiresAt)) ||
+      Date.parse(lease.expiresAt) <= Date.now()) return null;
+  const installationId = await currentInstallationId();
+  if (installationId !== registration.installationId) return null;
+  const response = await request<unknown>(API_ROUTES.waitingCallLease(lease.id)+"/background", {
+    method: "POST", body: JSON.stringify({ installationId, registrationId: registration.registrationId }),
+  }, accessToken(session));
+  return acceptBackgroundWaitingAdmission(response, {accountId:session.user.id,id:lease.id,mode:lease.mode,
+    installationId,registrationId:registration.registrationId}, Date.now());
+}
 export function leaveCallWaitingRoom(session: AuthSession, id: string) {
   return request<{ left: true }>(API_ROUTES.waitingCallLease(id), { method: "DELETE" }, accessToken(session));
 }

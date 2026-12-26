@@ -74,3 +74,23 @@ export function activeCallOverlayDecision(input: {
   const age = input.nowMs - call.observedAtMs;
   return {show:true,ttlMs:MAX_BACKGROUND_WAIT_LEASE_MS-age,durationMs:call.durationMs+age,muted:call.muted};
 }
+/** Derive from the actual accepted call plus the registered local SDK controller,
+ * not page/screen visibility, signaling alone, or an enabled-looking button. */
+export function confirmedActiveOverlaySnapshot(input: {
+  accountId: string;
+  call: { id: string; status: string; mode: string; provider: string; startedAt?: string | null } | null;
+  controller: { callId: string; mediaConnected: boolean; microphoneEnabled: boolean } | null;
+  stoppedCallId: string | null;
+  nowMs: number;
+}): ConfirmedActiveCallSnapshot | null {
+  const { call, controller, nowMs } = input;
+  if (!input.accountId || !call || !controller || !call.id || controller.callId !== call.id ||
+      call.status !== "ACTIVE" || (call.provider !== "LIVEKIT_LOCAL" && call.provider !== "P2P") ||
+      (call.mode !== "AUDIO" && call.mode !== "VIDEO") || input.stoppedCallId === call.id ||
+      controller.mediaConnected !== true || typeof controller.microphoneEnabled !== "boolean" ||
+      !call.startedAt || !Number.isFinite(nowMs)) return null;
+  const start = Date.parse(call.startedAt);
+  if (!Number.isFinite(start) || start > nowMs) return null;
+  return {id:call.id,accountId:input.accountId,mode:call.mode,status:"ACTIVE",
+    mediaConnected:true,muted:!controller.microphoneEnabled,durationMs:nowMs-start,observedAtMs:nowMs};
+}
