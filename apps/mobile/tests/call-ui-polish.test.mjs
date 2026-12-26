@@ -78,7 +78,7 @@ test("Connect keeps the original logo centered across narrow, large-font and tab
   assert.equal((connect.match(/width: centeredHeader\.reservedSideWidth/g)||[]).length,2);
   assert.match(connect,/testID="connect-centered-logo"[^\n]*<UOkayLogo width=\{centeredHeader\.logoWidth\}/);
   assert.match(connect,/centeredHeader\.stacked \? accountControls : null/);
-  assert.match(connect,/testID="connect-join-calls"[^\n]*setCallPreferencesOpen\(true\)/);
+  assert.match(connect,/testID="connect-join-calls"[^\n]*onPress=\{props.onOpenWaitingRoom\}/);
   assert.match(connect,/joinPlus:\{width:sizes\.touchTarget,height:sizes\.touchTarget/);
   assert.match(connect,/joinPlusPill:\{width:30,height:30/);
   assert.match(connect,/testID="connect-own-profile"/);

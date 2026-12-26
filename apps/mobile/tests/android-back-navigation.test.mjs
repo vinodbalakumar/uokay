@@ -50,7 +50,8 @@ test("Native modal Back stays bound to close/cancel path without fake Watch Vide
   assert.match(video,/onRequestClose=\{close\}/);
   assert.match(video,/function close\(\)[\s\S]*?if \(saving\) return;[\s\S]*?onCancel\("closed"\)/);
   const waiting=readFileSync(new URL("../src/ConnectCallPreferencesSheet.tsx",import.meta.url),"utf8");
-  assert.match(waiting,/onRequestClose=\{\(\)=>void leave\(\)\}/);
+  assert.match(waiting,/onRequestClose=\{collapseOrClose\}/);
+  assert.match(waiting,/function collapseOrClose\(\)\{[\s\S]*?if\(active.current\)\{onClose\(\);return;\}[\s\S]*?void leave\(\)/);
   const sessions=readFileSync(new URL("../src/SessionsScreen.tsx",import.meta.url),"utf8");
   assert.match(sessions,/onRequestClose=\{closeMenu\}/);
 });

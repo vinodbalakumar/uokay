@@ -5,7 +5,6 @@ import { ActivityIndicator, FlatList, Image, Pressable, ScrollView, StyleSheet, 
 import { ProfileAvatar } from "./ProfileAvatar";
 import { LocalizedText as Text } from "./localization";
 import { UOkayLogo } from "./UOkayLogo";
-import { ConnectCallPreferencesSheet } from "./ConnectCallPreferencesSheet";
 import { UCoinHeaderBadge, UCoinIcon } from "./UCoinHeaderBadge";
 import { getConnectCenteredHeaderLayout, getUCoinHeaderMetrics } from "./ucoin-header-layout";
 import { callerCallModeDisabledHint } from "./caller-call-mode";
@@ -43,6 +42,7 @@ export type ConnectScreenProps = {
   onCall: (profile: UserProfile, mode: CallMode) => void;
   onMatch: (mode: CallMode) => void;
   onCancelMatch: () => void;
+  onOpenWaitingRoom: () => void;
   registerInlineBack?: (handler: () => boolean) => () => void;
   onToggleFavourite?: (profile: UserProfile) => void;
 };
@@ -118,7 +118,6 @@ const ProfileCard = memo(function ProfileCard({
 
 export function ConnectScreen(props: ConnectScreenProps) {
   const { width, height, fontScale } = useWindowDimensions();
-  const [callPreferencesOpen,setCallPreferencesOpen]=useState(false);
   const [pricing,setPricing]=useState<RandomConnectPricing|null>(null);
   const [pricingError,setPricingError]=useState(false);
   const [pricingRetry,setPricingRetry]=useState(0);
@@ -197,7 +196,7 @@ export function ConnectScreen(props: ConnectScreenProps) {
       <View style={[styles.topbarSide, { width: centeredHeader.reservedSideWidth }]}>{centeredHeader.stacked ? null : accountControls}</View>
       <View testID="connect-centered-logo" pointerEvents="none" style={styles.centeredLogo}><UOkayLogo width={centeredHeader.logoWidth} height={40} /></View>
       <View style={[styles.topbarActions, { width: centeredHeader.reservedSideWidth }]}>
-        <Pressable testID="connect-join-calls" accessibilityRole="button" accessibilityLabel="Join a call waiting room" accessibilityState={{disabled:props.callBusy||props.matchingMode!==null}} disabled={props.callBusy||props.matchingMode!==null} onPress={()=>setCallPreferencesOpen(true)} style={styles.joinPlus}><View pointerEvents="none" style={styles.joinPlusPill}><Ionicons name="add" color={colors.primaryButton} size={18}/></View></Pressable>
+        <Pressable testID="connect-join-calls" accessibilityRole="button" accessibilityLabel="Join a call waiting room" accessibilityState={{disabled:props.callBusy||props.matchingMode!==null}} disabled={props.callBusy||props.matchingMode!==null} onPress={props.onOpenWaitingRoom} style={styles.joinPlus}><View pointerEvents="none" style={styles.joinPlusPill}><Ionicons name="add" color={colors.primaryButton} size={18}/></View></Pressable>
       </View>
     </View>
     {centeredHeader.stacked ? accountControls : null}
@@ -282,7 +281,6 @@ export function ConnectScreen(props: ConnectScreenProps) {
         {pricingError?<Pressable accessibilityRole="button" onPress={()=>setPricingRetry(value=>value+1)} style={styles.retryPricing}><Text style={styles.matchNotice}>Rates unavailable. Retry</Text></Pressable>:pricing?.billingEnabled?<Text style={styles.matchNotice}>Paid matching unavailable</Text>:!pricing?<Text style={styles.matchNotice}>Checking call rates</Text>:null}
       </>}
     </View>
-    <ConnectCallPreferencesSheet visible={callPreferencesOpen} session={props.session} onClose={()=>setCallPreferencesOpen(false)} />
   </View>;
 }
 

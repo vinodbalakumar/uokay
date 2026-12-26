@@ -48,6 +48,7 @@ import { formatPresenceSchedule, presenceColor, presenceLabel } from "./src/pres
 import { CelebrityConnectScreen } from "./src/CelebrityConnectScreen";
 import { CreatorSpotlightScreen } from "./src/CreatorSpotlightScreen";
 import { ConnectScreen } from "./src/ConnectScreen";
+import { ConnectCallPreferencesSheet } from "./src/ConnectCallPreferencesSheet";
 import { NearbyFriendsScreen } from "./src/NearbyFriendsScreen";
 import type { NearbyDiscoveryResponse } from "./src/nearby-discovery";
 import { getNearbyDiscovery } from "./src/services/api";
@@ -358,6 +359,8 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
   const [presenceSaving, setPresenceSaving] = useState(false);
   const [presenceError, setPresenceError] = useState("");
   const [randomSheetOpen, setRandomSheetOpen] = useState(false);
+  const [waitingSheetOwner, setWaitingSheetOwner] = useState<string | null>(null);
+  useEffect(() => { setWaitingSheetOwner(null); }, [session?.user.id]);
   const [randomPricing, setRandomPricing] = useState<RandomConnectPricing | null>(null);
   const [randomPricingError, setRandomPricingError] = useState(false);
   const [message, setMessage] = useState("");
@@ -1906,6 +1909,7 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
     onCall={(profile, mode) => void callProfile(profile, mode)}
     onMatch={mode => void match(mode)}
     onCancelMatch={cancelMatching}
+    onOpenWaitingRoom={() => setWaitingSheetOwner(session.user.id)}
     registerInlineBack={registerConnectInlineBack}
   /> : welcome;
 
@@ -2426,7 +2430,7 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
       else if (screen === "wallet") setScreen(walletReturnScreen);
       else closeProfileChild();
     }}
-  ><StatusBar style="dark" />{session && wide && tabBar ? <View style={s.wideShell}>{tabBar}<View style={s.wideContent}>{page}</View></View> : <View style={{ flex: 1 }}>{page}{!wide && tabBar}</View>}<LegalDocumentSheet visible={legalDocument !== null} document={legalDocument ?? "terms"} onClose={() => setLegalDocument(null)} /><RandomCallTypeSheet visible={randomSheetOpen} choices={randomCallModeChoices} pricing={randomPricing} pricingError={randomPricingError} onClose={() => setRandomSheetOpen(false)} onMatch={(mode) => { setRandomSheetOpen(false); void match(mode); }} onOpenCallSettings={() => { setRandomSheetOpen(false); openProfileRoute("callAvailability"); }} /></SafeAreaView>}<NativePushRegistration session={session} favouriteAlertsEnabled={favouritesState.notifyWhenOnline} onOpenFavourites={openFavouritesFromPush} onOpenIncomingCall={openIncomingCallFromPush} /></SafeAreaProvider></LanguageProvider>;
+  ><StatusBar style="dark" />{session && wide && tabBar ? <View style={s.wideShell}>{tabBar}<View style={s.wideContent}>{page}</View></View> : <View style={{ flex: 1 }}>{page}{!wide && tabBar}</View>}{session && !["welcome","auth","verify","onboarding"].includes(screen) ? <ConnectCallPreferencesSheet key={session.user.id} session={session} visible={waitingSheetOwner === session.user.id} engaged={Boolean(returnableCall)} onOpen={() => setWaitingSheetOwner(session.user.id)} onClose={() => setWaitingSheetOwner(null)} onEnded={text => notify(text,true)} /> : null}<LegalDocumentSheet visible={legalDocument !== null} document={legalDocument ?? "terms"} onClose={() => setLegalDocument(null)} /><RandomCallTypeSheet visible={randomSheetOpen} choices={randomCallModeChoices} pricing={randomPricing} pricingError={randomPricingError} onClose={() => setRandomSheetOpen(false)} onMatch={(mode) => { setRandomSheetOpen(false); void match(mode); }} onOpenCallSettings={() => { setRandomSheetOpen(false); openProfileRoute("callAvailability"); }} /></SafeAreaView>}<NativePushRegistration session={session} favouriteAlertsEnabled={favouritesState.notifyWhenOnline} onOpenFavourites={openFavouritesFromPush} onOpenIncomingCall={openIncomingCallFromPush} /></SafeAreaProvider></LanguageProvider>;
 }
 
 function Loading({ label }: { label: string }) { return <View style={s.loading}><ActivityIndicator color={colors.primaryButton} /><Text style={s.small}>{label}</Text></View>; }

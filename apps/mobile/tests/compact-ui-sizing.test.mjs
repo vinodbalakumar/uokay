@@ -93,7 +93,7 @@ test("Customize is visible above People, uses master catalog and existing backen
 test("top plus opens real temporary waiting room, not coins or persistent preferences",()=>{
  const sheet=readFileSync(new URL("../src/ConnectCallPreferencesSheet.tsx",import.meta.url),"utf8");
  const calls=readFileSync(new URL("../../api/src/calls.service.ts",import.meta.url),"utf8");
- assert.match(connect,/testID="connect-join-calls"[\s\S]*?setCallPreferencesOpen\(true\)/);
+ assert.match(connect,/testID="connect-join-calls"[\s\S]*?onPress=\{props.onOpenWaitingRoom\}/);
  assert.match(connect,/showAddIcon=\{false\}/);
  assert.match(sheet,/Join Audio Waiting Room/);
  assert.match(sheet,/Join Video Waiting Room/);

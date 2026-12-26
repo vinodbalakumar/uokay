@@ -6,8 +6,9 @@ import type { AuthSession,CallMode,CallWaitingLease } from "@uokay/contracts";
 import { LocalizedText as Text } from "./localization";
 import { joinCallWaitingRoom,renewCallWaitingRoom,leaveCallWaitingRoom } from "./services/api";
 import { colors,sizes } from "./theme";
+import { WaitingRoomBubble } from "./WaitingRoomBubble";
 
-export function ConnectCallPreferencesSheet({visible,session,onClose}:{visible:boolean;session:AuthSession;onClose:()=>void}) {
+export function ConnectCallPreferencesSheet({visible,session,engaged,onOpen,onClose,onEnded}:{visible:boolean;session:AuthSession;engaged:boolean;onOpen:()=>void;onClose:()=>void;onEnded:(text:string)=>void}) {
   const [lease,setLease]=useState<CallWaitingLease|null>(null);
   const [working,setWorking]=useState(false);
   const [error,setError]=useState("");
@@ -16,7 +17,9 @@ export function ConnectCallPreferencesSheet({visible,session,onClose}:{visible:b
   const generation=useRef(0);
   const lock=useRef(false);
   const visibleRef=useRef(visible);visibleRef.current=visible;
-  const foreground=useRef(AppState.currentState!=="background");
+  const foreground=useRef(AppState.currentState==="active");
+  const engagedRef=useRef(engaged);engagedRef.current=engaged;
+  const endedRef=useRef(onEnded);endedRef.current=onEnded;
   const closeRef=useRef(onClose);closeRef.current=onClose;
 
   const clearLocal=()=>{
@@ -25,14 +28,13 @@ export function ConnectCallPreferencesSheet({visible,session,onClose}:{visible:b
     return previous;
   };
   useEffect(()=>{
-    if(!visible)return;
     setLease(null);setError("");setWorking(false);
     const subscription=AppState.addEventListener("change",state=>{
       foreground.current=state==="active";
       if(state==="background"){
         const previous=clearLocal();
         if(previous)void leaveCallWaitingRoom(previous.session,previous.lease.id).catch(()=>undefined);
-        setLease(null);closeRef.current();
+        setLease(null);setWorking(false);setError("");closeRef.current();
       }
     });
     return()=>{
@@ -40,13 +42,19 @@ export function ConnectCallPreferencesSheet({visible,session,onClose}:{visible:b
       const previous=clearLocal();
       if(previous)void leaveCallWaitingRoom(previous.session,previous.lease.id).catch(()=>undefined);
     };
-  },[visible,session.user.id]);
+  },[session.user.id]);
   useEffect(()=>{
-    if(!visible||!lease)return;
+    if(!engaged)return;
+    const previous=clearLocal();
+    if(previous)void leaveCallWaitingRoom(previous.session,previous.lease.id).catch(()=>undefined);
+    setLease(null);setWorking(false);setError("");closeRef.current();
+  },[engaged]);
+  useEffect(()=>{
+    if(!lease)return;
     let renewing=false;
     const timer=setInterval(()=>{
       const current=active.current;
-      if(!current||renewing||!foreground.current)return;
+      if(!current||renewing||!foreground.current||engagedRef.current)return;
       const token=generation.current;
       renewing=true;
       void renewCallWaitingRoom(current.session,current.lease.id).then(updated=>{
@@ -56,7 +64,7 @@ export function ConnectCallPreferencesSheet({visible,session,onClose}:{visible:b
         if(generation.current!==token)return;
         const previous=clearLocal();
         if(previous)void leaveCallWaitingRoom(previous.session,previous.lease.id).catch(()=>undefined);
-        setLease(null);setError("Waiting ended or could not be confirmed. Any remaining availability expires automatically. Join again.");
+        setLease(null);const text="Waiting ended or could not be confirmed. Any remaining availability expires automatically. Join again.";setError(text);if(!visibleRef.current)endedRef.current(text);
       }).finally(()=>{renewing=false;});
     },15000);
     // A short conservative local refresh deadline does not depend on phone clock skew.
@@ -65,22 +73,22 @@ export function ConnectCallPreferencesSheet({visible,session,onClose}:{visible:b
       if(current?.lease.id===lease.id&&current.lease.expiresAt===lease.expiresAt){
         const previous=clearLocal();
         if(previous)void leaveCallWaitingRoom(previous.session,previous.lease.id).catch(()=>undefined);
-        setLease(null);setError("Waiting expired. Join again.");
+        setLease(null);const text="Waiting expired. Join again.";setError(text);if(!visibleRef.current)endedRef.current(text);
       }
     },40000);
     return()=>{clearInterval(timer);clearTimeout(expiry);};
-  },[visible,lease?.id,lease?.expiresAt]);
+  },[lease?.id,lease?.expiresAt]);
   async function join(mode:CallMode){
-    if(lock.current||active.current||!foreground.current)return;
+    if(lock.current||active.current||!foreground.current||engagedRef.current||!visibleRef.current)return;
     const target=sessionRef.current;
     const token=++generation.current;
     lock.current=true;setWorking(true);setError("");
     try{
       const joined=await joinCallWaitingRoom(target,mode);
-      if(generation.current!==token||!visibleRef.current||!foreground.current||sessionRef.current.user.id!==target.user.id){
+      if(generation.current!==token||!visibleRef.current||!foreground.current||engagedRef.current||sessionRef.current.user.id!==target.user.id){
         await leaveCallWaitingRoom(target,joined.id).catch(()=>undefined);return;
       }
-      active.current={session:target,lease:joined};setLease(joined);
+      active.current={session:target,lease:joined};setLease(joined);onClose();
     }catch(cause){
       if(generation.current===token)setError((cause instanceof Error?cause.message:"Could not join. Please retry.")+" If the connection was interrupted, any unconfirmed availability expires automatically.");
     }finally{
@@ -89,11 +97,11 @@ export function ConnectCallPreferencesSheet({visible,session,onClose}:{visible:b
   }
   async function leave(){
     // X must still be safe if the network is hung during Join or Leave.
-    if(lock.current){clearLocal();onClose();return;}
+    if(lock.current){const previous=clearLocal();if(previous)void leaveCallWaitingRoom(previous.session,previous.lease.id).catch(()=>undefined);setLease(null);setWorking(false);onClose();return;}
     const current=clearLocal();
     if(!current){onClose();return;}
     const token=generation.current;
-    lock.current=true;setWorking(true);setError("");
+    lock.current=true;setLease(null);setWorking(true);setError("");
     try{
       await leaveCallWaitingRoom(current.session,current.lease.id);
       if(generation.current===token){setLease(null);onClose();}
@@ -103,14 +111,18 @@ export function ConnectCallPreferencesSheet({visible,session,onClose}:{visible:b
       }
     }finally{lock.current=false;if(generation.current===token)setWorking(false);}
   }
-  return <Modal visible={visible} transparent animationType="slide" onRequestClose={()=>void leave()}>
+  function collapseOrClose(){
+    if(active.current){onClose();return;}
+    void leave();
+  }
+  return <>{lease&&!engaged?<WaitingRoomBubble mode={lease.mode} onOpen={onOpen} hidden={visible}/>:null}<Modal visible={visible&&!engaged} transparent animationType="slide" onRequestClose={collapseOrClose}>
     <SafeAreaProvider style={styles.overlay}><SafeAreaView edges={["top","right","bottom","left"]} style={styles.safe}>
       <View testID="connect-call-preferences-sheet" accessibilityViewIsModal style={styles.sheet}>
-        <View style={styles.heading}><Text accessibilityRole="header" style={styles.title}>{lease?lease.mode==="AUDIO"?"Audio Waiting Room":"Video Waiting Room":"Join a Waiting Room"}</Text><Pressable testID="connect-call-preferences-close" accessibilityRole="button" accessibilityLabel={lease?"Leave waiting room":"Close waiting rooms"} onPress={()=>void leave()} style={styles.close}><Ionicons name="close" size={24} color={colors.textPrimary}/></Pressable></View>
+        <View style={styles.heading}><Text accessibilityRole="header" style={styles.title}>{lease?lease.mode==="AUDIO"?"Audio Waiting Room":"Video Waiting Room":"Join a Waiting Room"}</Text><Pressable testID="connect-call-preferences-close" accessibilityRole="button" accessibilityLabel={lease?"Collapse waiting room":"Close waiting rooms"} onPress={collapseOrClose} style={styles.close}><Ionicons name={lease?"chevron-down":"close"} size={24} color={colors.textPrimary}/></Pressable></View>
         {lease?<View testID="connect-waiting-active" style={styles.waiting}>
           <View style={[styles.waitingCircle,lease.mode==="VIDEO"&&styles.videoCircle]}><Ionicons name={lease.mode==="AUDIO"?"call-outline":"videocam-outline"} color={lease.mode==="AUDIO"?colors.primaryButton:colors.secondary} size={38}/></View>
           <Text accessibilityLiveRegion="polite" style={styles.waitingTitle}>Waiting for an incoming {lease.mode.toLowerCase()} call</Text>
-          <Text style={styles.description}>Stay on this page. Matching uses your existing profile filters. Incoming requests still need your acceptance; leaving restores your previous call availability. No UCoins are charged for waiting.</Text>
+          <Text style={styles.description}>Keep using UOkay while you wait. Matching uses your existing profile filters. Incoming requests still need your acceptance; leaving restores your previous call availability. No UCoins are charged for waiting.</Text>
           <Pressable testID="connect-wait-leave" accessibilityRole="button" disabled={working} accessibilityState={{disabled:working}} onPress={()=>void leave()} style={[styles.action,working&&styles.disabled]}><Text style={styles.actionText}>Leave Waiting Room</Text></Pressable>
         </View>:<>
           <Text style={styles.description}>Choose a temporary incoming random-call mode. Your saved settings are unchanged. Online presence is required.</Text>
@@ -120,7 +132,7 @@ export function ConnectCallPreferencesSheet({visible,session,onClose}:{visible:b
         {working?<ActivityIndicator color={colors.primaryButton}/>:null}
       </View>
     </SafeAreaView></SafeAreaProvider>
-  </Modal>;
+  </Modal></>;
 }
 const styles=StyleSheet.create({
   overlay:{flex:1,backgroundColor:colors.scrim},safe:{flex:1,justifyContent:"flex-end"},
