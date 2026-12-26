@@ -34,11 +34,17 @@ export class DirectNativePushProvider implements NativePushProvider {
     return provider === "FCM" ? isFcmConfigured(this.config.fcm) : isApnsConfigured(this.config.apns);
   }
 
-  async send(input: { provider: ProviderName; environment: NativePushEnvironment; token: string; event: NativePushEvent; payload: Readonly<Record<string, string>>; idempotencyKey: string }): Promise<void> {
+  async send(input: { provider: ProviderName; environment: NativePushEnvironment; token: string; event: NativePushEvent; payload: Readonly<Record<string, string>>; idempotencyKey: string; expiresAt?: Date }): Promise<void> {
     if (!this.supports(input.provider, input.environment)) throw new Error("Push provider is not configured.");
     const content = eventContent(input.event);
     const data = { event: input.event, ...input.payload };
-    const ttl = eventTtlSeconds(input.event);
+    const ttl = () => {
+      const cap = eventTtlSeconds(input.event);
+      if (!input.expiresAt) return cap;
+      const remaining = Math.floor((input.expiresAt.getTime() - this.now()) / 1000);
+      if (!Number.isFinite(remaining) || remaining <= 0) throw new Error("Push delivery expired.");
+      return Math.min(cap, remaining);
+    };
     const collapseId = createHash("sha256").update(input.idempotencyKey).digest("hex").slice(0, 32);
     if (input.provider === "FCM") {
       const config = this.config.fcm!;
@@ -48,7 +54,7 @@ export class DirectNativePushProvider implements NativePushProvider {
           method: "POST",
           headers: { authorization: `Bearer ${accessToken}`, "content-type": "application/json" },
           signal: AbortSignal.timeout(10_000),
-          body: JSON.stringify({ message: { token: input.token, notification: content, data, android: { priority: input.event === "INCOMING_CALL" ? "high" : "normal", ttl: `${ttl}s`, collapse_key: collapseId, ...(input.event === "INCOMING_CALL" ? { notification: { channel_id: "uokay-incoming-calls" } } : {}) }, apns: { headers: { "apns-expiration": String(Math.floor(this.now() / 1000) + ttl), "apns-collapse-id": collapseId } } } }),
+          body: JSON.stringify({ message: { token: input.token, notification: content, data, android: { priority: input.event === "INCOMING_CALL" ? "high" : "normal", ttl: `${ttl()}s`, collapse_key: collapseId, ...(input.event === "INCOMING_CALL" ? { notification: { channel_id: "uokay-incoming-calls" } } : {}) }, apns: { headers: { "apns-expiration": String(Math.floor(this.now() / 1000) + ttl()), "apns-collapse-id": collapseId } } } }),
         });
         return { status: response.status, body: await response.text(), retryAfter: response.headers.get("retry-after") };
       });
@@ -63,7 +69,7 @@ export class DirectNativePushProvider implements NativePushProvider {
       token: input.token,
       authorization,
       topic: config.topic,
-      expiration: Math.floor(this.now() / 1000) + ttl,
+      expiration: Math.floor(this.now() / 1000) + ttl(),
       collapseId,
       payload: JSON.stringify({ aps: { alert: content, sound: "default" }, ...data }),
     }));

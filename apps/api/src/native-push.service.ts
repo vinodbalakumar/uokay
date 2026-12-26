@@ -1,6 +1,8 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
 import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, OnModuleDestroy, OnModuleInit, Optional, ServiceUnavailableException } from "@nestjs/common";
 import { Prisma, type NativePushDeliveryStatus, type NativePushEnvironment, type NativePushEvent, type NativePushProvider as ProviderName } from "@prisma/client";
+import { processDirectRingPush } from "./incoming-call-outbox.js";
+import { grantBackgroundLease, revokeBackgroundLease } from "./background-call-lease.service.js";
 import { configuration } from "./config.js";
 import { PrismaService } from "./prisma.service.js";
 
@@ -8,7 +10,7 @@ export const NATIVE_PUSH_PROVIDER = Symbol("NATIVE_PUSH_PROVIDER");
 
 export interface NativePushProvider {
   supports(provider: ProviderName, environment: NativePushEnvironment): boolean;
-  send(input: { provider: ProviderName; environment: NativePushEnvironment; token: string; event: NativePushEvent; payload: Readonly<Record<string, string>>; idempotencyKey: string }): Promise<void>;
+  send(input: { provider: ProviderName; environment: NativePushEnvironment; token: string; event: NativePushEvent; payload: Readonly<Record<string, string>>; idempotencyKey: string; expiresAt?: Date }): Promise<void>;
 }
 
 export class InvalidNativePushTokenError extends Error {
@@ -52,11 +54,11 @@ export class NativePushTokenVault {
 export class NativePushService {
   private readonly vault: NativePushTokenVault;
 
-  constructor(private readonly prisma: PrismaService, @Optional() @Inject("NATIVE_PUSH_TOKEN_ENCRYPTION_KEY") encodedKey?: string | null) {
+  constructor(private readonly prisma: PrismaService, @Optional() @Inject("NATIVE_PUSH_TOKEN_ENCRYPTION_KEY") encodedKey?: string | null, @Optional() @Inject(NATIVE_PUSH_PROVIDER) private readonly leaseProvider?: NativePushProvider) {
     this.vault = new NativePushTokenVault(encodedKey ?? configuration.nativePushTokenEncryptionKey);
   }
 
-  async register(userId: string, sessionId: string, installationId: string, input: NativePushRegistrationInput): Promise<{ registered: true }> {
+  async register(userId: string, sessionId: string, installationId: string, input: NativePushRegistrationInput): Promise<{ registered: true; registrationId: string }> {
     validateRegistration(installationId, input);
     if (!this.vault.configured) throw new ServiceUnavailableException({ code: "PUSH_REGISTRATION_UNAVAILABLE", message: "Device notifications are not configured." });
     return this.prisma.$transaction(async (tx) => {
@@ -79,16 +81,27 @@ export class NativePushService {
       }
 
       const encrypted = this.vault.encrypt(input.token);
+      let registrationId: string;
       if (sameInstallation) {
+        registrationId = sameInstallation.id;
         await tx.nativePushRegistration.update({ where: { id: sameInstallation.id }, data: { sessionId, authorizedEvents: input.authorizedEvents, tokenHash, ...encrypted, encryptionVersion: 1 } });
       } else {
-        await tx.nativePushRegistration.create({ data: { userId, sessionId, installationId, provider: input.provider, environment: input.environment, authorizedEvents: input.authorizedEvents, tokenHash, ...encrypted, encryptionVersion: 1 } });
+        registrationId = (await tx.nativePushRegistration.create({ data: { userId, sessionId, installationId, provider: input.provider, environment: input.environment, authorizedEvents: input.authorizedEvents, tokenHash, ...encrypted, encryptionVersion: 1 }, select: { id: true } })).id;
       }
-      return { registered: true as const };
+      return { registered: true as const, registrationId };
     }).catch((error: unknown) => {
       if (isPrismaCode(error, "P2002")) throw new ConflictException({ code: "PUSH_TOKEN_ALREADY_BOUND", message: "This notification token is already registered." });
       throw error;
     });
+  }
+
+  async grantBackgroundCall(userId: string, sessionId: string, installationId: string, registrationId: string) {
+    if (!this.vault.configured) throw new ServiceUnavailableException({ code: "PUSH_REGISTRATION_UNAVAILABLE", message: "Device notifications are not configured." });
+    return this.prisma.$transaction(tx => grantBackgroundLease(tx, this.leaseProvider, userId, sessionId, installationId, registrationId));
+  }
+
+  async revokeBackgroundCall(userId: string, sessionId: string, installationId: string, registrationId: string) {
+    return this.prisma.$transaction(tx => revokeBackgroundLease(tx, userId, sessionId, installationId, registrationId));
   }
 
   async unregister(userId: string, sessionId: string, installationId: string): Promise<{ removed: number }> {
@@ -145,6 +158,7 @@ export class NativePushDispatcher implements OnModuleInit, OnModuleDestroy {
         RETURNING delivery."id"
       `));
       for (const { id } of claimed) await this.processDelivery(id, now);
+      await processDirectRingPush(this.prisma, this.provider, row => this.vault.decrypt(row));
       return claimed.length;
     } finally {
       this.processing = false;

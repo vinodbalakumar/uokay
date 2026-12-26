@@ -34,6 +34,22 @@ export class NativePushController {
     return data(await this.devices.register(user.sub, user.sid, installationId, body));
   }
 
+  @Put(":installationId/background-calls/:registrationId")
+  @HttpCode(HttpStatus.OK)
+  async grantBackgroundCalls(@CurrentUser() user: UserClaims,
+    @Param("installationId", ParseUUIDPipe) installationId: string,
+    @Param("registrationId", ParseUUIDPipe) registrationId: string) {
+    return data(await this.devices.grantBackgroundCall(user.sub, user.sid, installationId, registrationId));
+  }
+
+  @Delete(":installationId/background-calls/:registrationId")
+  @HttpCode(HttpStatus.OK)
+  async revokeBackgroundCalls(@CurrentUser() user: UserClaims,
+    @Param("installationId", ParseUUIDPipe) installationId: string,
+    @Param("registrationId", ParseUUIDPipe) registrationId: string) {
+    return data(await this.devices.revokeBackgroundCall(user.sub, user.sid, installationId, registrationId));
+  }
+
   @Delete(":installationId")
   @HttpCode(HttpStatus.OK)
   async unregister(@CurrentUser() user: UserClaims, @Param("installationId", ParseUUIDPipe) installationId: string) {

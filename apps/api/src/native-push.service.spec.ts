@@ -24,7 +24,7 @@ function registrationFixture(options: { preference?: boolean; sameToken?: unknow
         return "tokenHash" in where ? options.sameToken ?? null : options.sameInstallation ?? null;
       },
       update: async (args: unknown) => { calls.push({ method: "registration.update", args }); return {}; },
-      create: async (args: unknown) => { calls.push({ method: "registration.create", args }); return {}; },
+      create: async (args: unknown) => { calls.push({ method: "registration.create", args }); return { id: "registration-1" }; },
     },
   };
   const prisma = {
@@ -39,7 +39,7 @@ describe("NativePushService", () => {
     const fixture = registrationFixture();
     const service = new NativePushService(fixture.prisma, encryptionKey);
     const response = await service.register(userId, sessionId, installationId, input);
-    expect(response).toEqual({ registered: true });
+    expect(response).toEqual({ registered: true, registrationId: "registration-1" });
     expect(JSON.stringify(response)).not.toContain(token);
     const create = fixture.calls.find(({ method }) => method === "registration.create")?.args as { data: Record<string, unknown> };
     expect(create.data.tokenHash).toMatch(/^[a-f\d]{64}$/);
@@ -68,7 +68,7 @@ describe("NativePushService", () => {
       sameInstallation: { id: "registration-1" },
     });
     const service = new NativePushService(fixture.prisma, encryptionKey);
-    await expect(service.register(userId, sessionId, installationId, input)).resolves.toEqual({ registered: true });
+    await expect(service.register(userId, sessionId, installationId, input)).resolves.toEqual({ registered: true, registrationId: "registration-1" });
     const update = fixture.calls.find(({ method }) => method === "registration.update")?.args as { where: { id: string }; data: { sessionId: string } };
     expect(update.where.id).toBe("registration-1");
     expect(update.data.sessionId).toBe(sessionId);

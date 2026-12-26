@@ -11,6 +11,7 @@ import { applyProviderPresenceEvent, classifyCallMediaWebhook, summarizeCallMedi
 import { configuration } from "./config.js";
 import { qaRtcPairAllowed } from "./qa-rtc-pair.js";
 import { PrismaService } from "./prisma.service.js";
+import { enqueueDirectRingPush } from "./incoming-call-outbox.js";
 import { NativePushDispatcher } from "./native-push.service.js";
 import { calculateAge, toUserProfile } from "./users.js";
 
@@ -65,10 +66,10 @@ export class CallsService {
     const result = await this.prisma.$transaction(async (tx) => {
       await lockMatchmakingUsers(tx, [userId, participantId]);
       endedRooms = await expireStaleCallSessions(tx, new Date(), [userId, participantId]);
-      return this.startDirectCallLocked(tx, userId, participantId, mode);
+      return this.startDirectCallLocked(tx, userId, participantId, mode, true);
     });
     await closeLiveKitCallRooms(endedRooms);
-    this.notifyCommittedRing(result);
+    if (!configuration.durableDirectIncomingCallPushEnabled) this.notifyCommittedRing(result);
     return result;
   }
 
@@ -103,7 +104,7 @@ export class CallsService {
     return result;
   }
 
-  private async startDirectCallLocked(tx: Prisma.TransactionClient, userId: string, participantId: string, mode: "AUDIO" | "VIDEO"): Promise<CallSession> {
+  private async startDirectCallLocked(tx: Prisma.TransactionClient, userId: string, participantId: string, mode: "AUDIO" | "VIDEO", durableDirect = false): Promise<CallSession> {
     if (userId === participantId) throw new ForbiddenException({ code: "CALL_NOT_STARTABLE", message: "You cannot call yourself." });
     const now = new Date();
     if (!await isCurrentCallEligible(tx, userId, mode, now)) throw new ForbiddenException({ code: "CALL_NOT_STARTABLE", message: "This account is not currently available for this call type." });
@@ -116,6 +117,7 @@ export class CallsService {
     if (blocked) throw new ForbiddenException({ code: "PARTICIPANT_UNAVAILABLE", message: "This person is unavailable." });
     const provider = requireUsableCallProvider(await rtcProviderForDirectPair(tx, userId, participantId, now));
     const call = await tx.callSession.create({ data: { initiatorId: userId, receiverId: participantId, mode: mode as CallMode, status: CallStatus.RINGING, provider }, include: { receiver: true } });
+    if (durableDirect) await enqueueDirectRingPush(tx, call, now);
     return this.toWire(call, call.receiver);
   }
 
