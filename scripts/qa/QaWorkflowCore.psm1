@@ -20,6 +20,80 @@ function Assert-QaPreparedStagePath {
   return $fullPath
 }
 
+# pnpm may hash/truncate its physical virtual-store directory names on Windows.
+# Identify the real package by its own metadata, not the parent folder prefix.
+function Find-QaPnpmPackageDirectory {
+  param([Parameter(Mandatory)][string]$Stage, [Parameter(Mandatory)][string]$Package, [Parameter(Mandatory)][string]$Version)
+  $store = Assert-QaPathWithinRoot -Path (Join-Path $Stage 'node_modules\.pnpm') -Root $Stage
+  $storeItem = Get-Item -LiteralPath $store -Force
+  if (-not $storeItem.PSIsContainer -or ($storeItem.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'QA pnpm virtual store must be a real stage-local directory.' }
+  $found = @(
+    foreach ($entry in Get-ChildItem -LiteralPath $store -Directory) {
+      if ($entry.Attributes -band [IO.FileAttributes]::ReparsePoint) { continue }
+      $candidate = Assert-QaPathWithinRoot -Path (Join-Path $entry.FullName "node_modules\$Package") -Root $store
+      if (-not (Test-Path -LiteralPath $candidate -PathType Container)) { continue }
+      $item = Get-Item -LiteralPath $candidate -Force
+      if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { continue }
+      $manifest = Get-Item -LiteralPath (Join-Path $candidate 'package.json') -Force
+      if ($manifest.PSIsContainer -or ($manifest.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw "Unsafe QA package manifest: $candidate" }
+      $metadata = Get-Content -LiteralPath $manifest.FullName -Raw | ConvertFrom-Json
+      if ($metadata.name -cne $Package -or $metadata.version -cne $Version) { throw "Unexpected QA package metadata: $candidate" }
+      $candidate
+    }
+  )
+  if ($found.Count -ne 1) { throw "Expected one locked $Package@$Version in the isolated pnpm store; found $($found.Count)." }
+  return $found[0]
+}
+
+function Assert-QaCoreNativePathLength {
+  param([Parameter(Mandatory)][string]$PackageDirectory)
+  # AGP's CMake cache uses an eight-character hash; arm64-v8a is the longer ABI.
+  # The observed native directory must fit the legacy Windows 248-character
+  # mkdir boundary even when the OS long-path policy is disabled.
+  $relative = 'android\.cxx\RelWithDebInfo\12345678\arm64-v8a\expo-modules-v2-build\CMakeFiles\expo-modules-v2.dir\expo-modules-v2\converter\decoders'
+  $path = Join-Path $PackageDirectory $relative
+  if ($path.Length -ge 248) { throw "Native Expo Modules Core directory path is $($path.Length) characters; shorten the stage-local pnpm virtual-store directory names before Gradle." }
+  return $path.Length
+}
+function Set-QaGeneratedHermesCommandText {
+  param([Parameter(Mandatory)][string]$GradleText, [Parameter(Mandatory)][string]$RelativeCompiler)
+  # A stage-relative path has no spaces or cmd metacharacters and is resolved
+  # by React Native's bundle task from the mobile project root.
+  if ($RelativeCompiler -cnotmatch '^\.\./\.\./node_modules/\.pnpm/[A-Za-z0-9_.@+~-]+/node_modules/hermes-compiler/hermesc/win64-bin/hermesc\.exe$') {
+    throw 'Unsafe stage-relative Hermes compiler command.'
+  }
+  $assignment = [regex]::new('(?m)^(?<indent>[ \t]*)hermesCommand\s*=\s*(?<value>[^\r\n]+)')
+  $matches = $assignment.Matches($GradleText)
+  if ($matches.Count -ne 1) { throw 'Expected exactly one generated Hermes command assignment.' }
+  $value = $matches[0].Groups['value'].Value.Trim()
+  $expected = "new File([""node"", ""--print"", ""require.resolve('hermes-compiler/package.json', { paths: [require.resolve('react-native/package.json')] })""].execute(null, rootDir).text.trim()).getParentFile().getAbsolutePath() + ""/hermesc/%OS-BIN%/hermesc"""
+  $replacement = "'$RelativeCompiler'"
+  if ($value -ceq $replacement) { return $GradleText }
+  if ($value -cne $expected) { throw 'Unexpected generated Hermes command; refusing to overwrite.' }
+  return $assignment.Replace($GradleText, [System.Text.RegularExpressions.MatchEvaluator]{ param($match) $match.Groups['indent'].Value + 'hermesCommand = ' + $replacement }, 1)
+}
+
+function Set-QaGeneratedHermesCommand {
+  param([Parameter(Mandatory)][string]$Stage)
+  $package = Find-QaPnpmPackageDirectory -Stage $Stage -Package 'hermes-compiler' -Version '260318099.0.5'
+  $compiler = Assert-QaPathWithinRoot -Path (Join-Path $package 'hermesc\win64-bin\hermesc.exe') -Root $Stage
+  $item = Get-Item -LiteralPath $compiler -Force
+  if ($item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'Unsafe Hermes compiler executable.' }
+  $mobile = Assert-QaPathWithinRoot -Path (Join-Path $Stage 'apps\mobile') -Root $Stage
+  $relative = [IO.Path]::GetRelativePath($mobile,$compiler).Replace('\','/')
+  $gradle = Join-Path $mobile 'android\app\build.gradle'
+  $before = Get-Content -LiteralPath $gradle -Raw
+  $updated = Set-QaGeneratedHermesCommandText -GradleText $before -RelativeCompiler $relative
+  Push-Location $mobile
+  try {
+    $version = (& cmd.exe /c ($relative.Replace('/','\')) --version | Out-String)
+    if ($LASTEXITCODE -ne 0 -or $version -notmatch 'HBC bytecode version:\s*99\b') { throw 'Locked stage-relative Hermes compiler did not execute with HBC99.' }
+  } finally { Pop-Location }
+  $beforeHash = (Get-FileHash -LiteralPath $gradle -Algorithm SHA256).Hash
+  if ($updated -cne $before) { [IO.File]::WriteAllText($gradle,$updated,[Text.UTF8Encoding]::new($false)) }
+  $afterHash = (Get-FileHash -LiteralPath $gradle -Algorithm SHA256).Hash
+  return [pscustomobject]@{ RelativeCompiler=$relative; BytecodeVersion=99; BeforeSha256=$beforeHash; AfterSha256=$afterHash }
+}
 function Resolve-QaPrivateSpinVideoFlag {
   param([bool]$Enabled, [bool]$BackendVerified, [bool]$ClipVerified, [bool]$ApiHealthy)
   if (-not $Enabled) { return 'false' }
@@ -197,4 +271,4 @@ function Merge-QaMainApplicationRegistrations {
   }
   return $merged
 }
-Export-ModuleMember -Function Resolve-QaPrivateSpinVideoFlag, Assert-QaPathWithinRoot, Assert-QaPreparedStagePath, Test-QaMemorySamples, Get-QaStableMemorySamples, Resolve-QaArchitectures, Assert-QaGeneratedAndroidConfig, Merge-QaMainApplicationRegistrations, Assert-QaDeviceScope, Get-QaApkReport
+Export-ModuleMember -Function Set-QaGeneratedHermesCommandText, Set-QaGeneratedHermesCommand, Find-QaPnpmPackageDirectory, Assert-QaCoreNativePathLength, Resolve-QaPrivateSpinVideoFlag, Assert-QaPathWithinRoot, Assert-QaPreparedStagePath, Test-QaMemorySamples, Get-QaStableMemorySamples, Resolve-QaArchitectures, Assert-QaGeneratedAndroidConfig, Merge-QaMainApplicationRegistrations, Assert-QaDeviceScope, Get-QaApkReport

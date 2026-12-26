@@ -102,6 +102,31 @@ if ($workflow -notmatch 'ls-remote origin refs/heads/develop' -or $workflow -mat
 if ((Assert-QaPathWithinRoot -Path 'C:\UOKAY\UOK temp\apps\mobile' -Root 'C:\UOKAY\UOK temp') -cne 'C:\UOKAY\UOK temp\apps\mobile') { throw 'Space-containing stage path did not round-trip.' }
 if ((Assert-QaPathWithinRoot -Path 'C:\UOKAY\Artifacts\RetainedAndroidArtifacts\android-test' -Root 'C:\UOKAY\Artifacts\RetainedAndroidArtifacts') -cne 'C:\UOKAY\Artifacts\RetainedAndroidArtifacts\android-test') { throw 'Durable output path did not round-trip.' }
 if ($workflow.Contains('C:\Build') -or $workflow.Contains('qa-output') -or -not $workflow.Contains('Artifacts\RetainedAndroidArtifacts') -or -not $workflow.Contains('Unsafe retained artifact directory') -or -not $workflow.Contains('Prepared stage is not a worktree of the canonical source repository')) { throw 'Canonical source, single stage, or durable artifact guard missing.' }
+$oldPackage = 'C:\UOKAY\UOK temp\node_modules\.pnpm\expo-modules-core@58.2.2_re_94adcceb287b62509f89349f0e3486d4\node_modules\expo-modules-core'
+$shortPackage = 'C:\UOKAY\UOK temp\node_modules\.pnpm\expo-mo_94adcceb287b62509f89349f0e3486d4\node_modules\expo-modules-core'
+$tooLong = $false
+try { Assert-QaCoreNativePathLength -PackageDirectory $oldPackage | Out-Null } catch { $tooLong = $_.Exception.Message -match '263 characters' }
+if (-not $tooLong -or (Assert-QaCoreNativePathLength -PackageDirectory $shortPackage) -ne 243) { throw 'Native path guard failed old 263 vs shortened 243 check.' }
+if (-not $workflow.Contains("Find-QaPnpmPackageDirectory -Stage " ) -or $workflow.Contains("expo-modules-core@*") -or -not $workflow.Contains('Assert-QaCoreNativePathLength -PackageDirectory')) { throw 'Physical virtual-store metadata lookup or early native path guard is missing.' }
+$generatedHermes = @"
+react {
+    hermesCommand = new File(["node", "--print", "require.resolve('hermes-compiler/package.json', { paths: [require.resolve('react-native/package.json')] })"].execute(null, rootDir).text.trim()).getParentFile().getAbsolutePath() + "/hermesc/%OS-BIN%/hermesc"
+}
+"@
+$relativeHermes = '../../node_modules/.pnpm/hermes-compiler@260318099.0.5/node_modules/hermes-compiler/hermesc/win64-bin/hermesc.exe'
+$updatedHermes = Set-QaGeneratedHermesCommandText -GradleText $generatedHermes -RelativeCompiler $relativeHermes
+if (-not $updatedHermes.Contains("hermesCommand = '$relativeHermes'") -or (Set-QaGeneratedHermesCommandText -GradleText $updatedHermes -RelativeCompiler $relativeHermes) -cne $updatedHermes) { throw 'Hermes relative replacement failed or was not idempotent.' }
+foreach ($bad in @('C:/UOKAY/UOK temp/hermesc.exe','../../node_modules/.pnpm/a&b/node_modules/hermes-compiler/hermesc/win64-bin/hermesc.exe')) {
+  $rejected = $false; try { Set-QaGeneratedHermesCommandText -GradleText $generatedHermes -RelativeCompiler $bad | Out-Null } catch { $rejected = $true }
+  if (-not $rejected) { throw 'Unsafe Hermes command accepted.' }
+}
+foreach ($badText in @('react {}', ($generatedHermes + "`n" + $generatedHermes), "react {`n hermesCommand = 'unexpected.exe'`n}")) {
+  $rejected = $false; try { Set-QaGeneratedHermesCommandText -GradleText $badText -RelativeCompiler $relativeHermes | Out-Null } catch { $rejected = $true }
+  if (-not $rejected) { throw 'Missing, duplicate, or unexpected Hermes assignment accepted.' }
+}
+if (-not $workflow.Contains('Set-QaGeneratedHermesCommand -Stage $stage')) { throw 'Runner Hermes generated config helper missing.' }
+$checks.Add('Hermes generated override is bounded, idempotent, and rejects unsafe paths or unexpected commands')
+$checks.Add('hashed pnpm package paths use metadata lookup and legacy directory length guard before native compilation')
 $checks.Add('space-containing build paths and separate durable artifacts are guarded; old stage is forbidden')
 $checks.Add('workflow has prepared-stage, per-ABI memory, pause, and selected-ABI guards')
 
