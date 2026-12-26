@@ -1,5 +1,5 @@
 import Constants from "expo-constants";
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, AppState, StyleSheet, View } from "react-native";
 import { LocalizedPressable as Pressable, LocalizedText as Text } from "./localization";
 import type { AuthSession, CallMode } from "@uokay/contracts";
@@ -13,7 +13,7 @@ type Credentials = { serverUrl: string; participantToken: string; canPublishAudi
 type Sdk = { native: LiveKitNative; client: LiveKitClient };
 
 /** Native LiveKit room media. Creator hosts may publish video; other participants only subscribe. */
-export function LiveMediaRoom({ session, roomId, initialMode = "AUDIO" }: { session: AuthSession; roomId: string; initialMode?: CallMode }) {
+export function LiveMediaRoom({ session, roomId, initialMode = "AUDIO", moderatedAudio = false }: { session: AuthSession; roomId: string; initialMode?: CallMode; moderatedAudio?: boolean }) {
   const [credentials, setCredentials] = useState<Credentials | null>(null);
   const [sdk, setSdk] = useState<Sdk | null>(null);
   const [error, setError] = useState("");
@@ -43,10 +43,10 @@ export function LiveMediaRoom({ session, roomId, initialMode = "AUDIO" }: { sess
   if (isExpoGo) return <Text style={styles.muted}>Live creator media needs the UOkay development build; Expo Go does not include the native media module.</Text>;
   if (error) return <View style={styles.message}><Text style={styles.error}>{error}</Text><Pressable accessibilityRole="button" onPress={retry} style={styles.retry}><Text style={styles.retryText}>Reconnect</Text></Pressable></View>;
   if (!sdk || !credentials) return <ActivityIndicator accessibilityLabel="Connecting to creator live" color={colors.primary} />;
-  return <NativeRoom key={`${roomId}:${attempt}`} {...credentials} initialMode={initialMode} sdk={sdk} onRetry={retry} />;
+  return <NativeRoom key={`${roomId}:${attempt}`} {...credentials} initialMode={initialMode} moderatedAudio={moderatedAudio} sdk={sdk} onRetry={retry} />;
 }
 
-function NativeRoom({ serverUrl, participantToken, canPublishAudio, canPublishVideo, isCreatorHost, initialMode, sdk, onRetry }: Credentials & { initialMode: CallMode; sdk: Sdk; onRetry: () => void }) {
+function NativeRoom({ serverUrl, participantToken, canPublishAudio, canPublishVideo, isCreatorHost, initialMode, moderatedAudio, sdk, onRetry }: Credentials & { initialMode: CallMode; moderatedAudio: boolean; sdk: Sdk; onRetry: () => void }) {
   const room = useMemo(() => new sdk.client.Room(), [sdk]);
   const [audioReady, setAudioReady] = useState(false);
   const [error, setError] = useState("");
@@ -74,24 +74,78 @@ function NativeRoom({ serverUrl, participantToken, canPublishAudio, canPublishVi
 
   if (error) return <View style={styles.message}><Text style={styles.error}>{error}</Text><Pressable accessibilityRole="button" onPress={onRetry} style={styles.retry}><Text style={styles.retryText}>Reconnect</Text></Pressable></View>;
   const LiveKitRoom = sdk.native.LiveKitRoom;
-  return <LiveKitRoom room={room} serverUrl={serverUrl} token={participantToken} connect={audioReady} audio={audioReady && isCreatorHost && canPublishAudio} video={audioReady && isCreatorHost && canPublishVideo && initialMode === "VIDEO"} options={{ adaptiveStream: { pixelDensity: "screen" } }} onError={reason => fail(reason.message)}>
-    <NativeRoomControls room={room} sdk={sdk} canPublishAudio={canPublishAudio} canPublishVideo={canPublishVideo} isCreatorHost={isCreatorHost} initialMode={initialMode} />
+  return <LiveKitRoom room={room} serverUrl={serverUrl} token={participantToken} connect={audioReady} audio={audioReady && !moderatedAudio && isCreatorHost && canPublishAudio} video={audioReady && !moderatedAudio && isCreatorHost && canPublishVideo && initialMode === "VIDEO"} options={{ adaptiveStream: { pixelDensity: "screen" } }} onError={reason => fail(reason.message)}>
+    <NativeRoomControls room={room} sdk={sdk} canPublishAudio={canPublishAudio} canPublishVideo={canPublishVideo} isCreatorHost={isCreatorHost} initialMode={initialMode} moderatedAudio={moderatedAudio} onUnsafeMic={fail} />
   </LiveKitRoom>;
 }
 
-function NativeRoomControls({ room, sdk, canPublishAudio, canPublishVideo, isCreatorHost, initialMode }: { room: InstanceType<LiveKitClient["Room"]>; sdk: Sdk; canPublishAudio: boolean; canPublishVideo: boolean; isCreatorHost: boolean; initialMode: CallMode }) {
+function NativeRoomControls({ room, sdk, canPublishAudio, canPublishVideo, isCreatorHost, initialMode, moderatedAudio, onUnsafeMic }: { room: InstanceType<LiveKitClient["Room"]>; sdk: Sdk; canPublishAudio: boolean; canPublishVideo: boolean; isCreatorHost: boolean; initialMode: CallMode; moderatedAudio: boolean; onUnsafeMic: (message: string) => void }) {
   const tracks = sdk.native.useTracks([sdk.client.Track.Source.Camera]);
-  const [micEnabled, setMicEnabled] = useState(isCreatorHost && canPublishAudio);
+  const [micEnabled, setMicEnabled] = useState(!moderatedAudio && isCreatorHost && canPublishAudio);
+  const [moderatorAllowsMic, setModeratorAllowsMic] = useState(false);
+  const [radioConnected, setRadioConnected] = useState(false);
+  const [micBusy, setMicBusy] = useState(false);
+  const micLock = useRef(false);
+  const mayPublishMic = useRef(false);
   const [cameraEnabled, setCameraEnabled] = useState(isCreatorHost && canPublishVideo && initialMode === "VIDEO");
   const VideoTrack = sdk.native.VideoTrack;
   const cameraTracks = tracks.filter(sdk.native.isTrackReference);
 
+  // A server grant updates the participant's ability to speak, never activates the microphone.
+  // A server revoke disables the local track on the client as well as the server.
+  useEffect(() => {
+    if (!moderatedAudio) return;
+    let active = true;
+    const local = room.localParticipant;
+    const syncPermission = () => {
+      const allowed = room.state === "connected" && local.permissions?.canPublish === true;
+      mayPublishMic.current = allowed;
+      if (!active) return;
+      setRadioConnected(room.state === "connected");
+      setModeratorAllowsMic(allowed);
+      if (!allowed) {
+        setMicEnabled(false);
+        if (local.isMicrophoneEnabled) void local.setMicrophoneEnabled(false).catch(() => { if (active) onUnsafeMic("Microphone could not be stopped. Reconnect to resume listening."); });
+      } else setMicEnabled(local.isMicrophoneEnabled);
+    };
+    syncPermission();
+    local.on(sdk.client.ParticipantEvent.ParticipantPermissionsChanged, syncPermission);
+    local.on(sdk.client.ParticipantEvent.TrackMuted, syncPermission);
+    local.on(sdk.client.ParticipantEvent.TrackUnmuted, syncPermission);
+    room.on(sdk.client.RoomEvent.Connected, syncPermission);
+    room.on(sdk.client.RoomEvent.Reconnected, syncPermission);
+    room.on(sdk.client.RoomEvent.Reconnecting, syncPermission);
+    room.on(sdk.client.RoomEvent.Disconnected, syncPermission);
+    return () => {
+      active = false;
+      mayPublishMic.current = false;
+      local.off(sdk.client.ParticipantEvent.ParticipantPermissionsChanged, syncPermission);
+      local.off(sdk.client.ParticipantEvent.TrackMuted, syncPermission);
+      local.off(sdk.client.ParticipantEvent.TrackUnmuted, syncPermission);
+      room.off(sdk.client.RoomEvent.Connected, syncPermission);
+      room.off(sdk.client.RoomEvent.Reconnected, syncPermission);
+      room.off(sdk.client.RoomEvent.Reconnecting, syncPermission);
+      room.off(sdk.client.RoomEvent.Disconnected, syncPermission);
+    };
+  }, [moderatedAudio, room, sdk, onUnsafeMic]);
+
   async function toggleMicrophone() {
+    if (micLock.current || room.state !== "connected" || AppState.currentState !== "active") return;
+    const local = room.localParticipant;
+    const next = !local.isMicrophoneEnabled;
+    if (next && !(moderatedAudio ? mayPublishMic.current : canPublishAudio)) return;
+    micLock.current = true; setMicBusy(true);
     try {
-      const next = !room.localParticipant.isMicrophoneEnabled;
-      await room.localParticipant.setMicrophoneEnabled(next);
-      setMicEnabled(next);
-    } catch (cause) { setMicEnabled(false); }
+      await local.setMicrophoneEnabled(next);
+      // Permission can be revoked while OS microphone permission is pending.
+      if (moderatedAudio && next && (!mayPublishMic.current || local.permissions?.canPublish !== true)) {
+        await local.setMicrophoneEnabled(false);
+      }
+      setMicEnabled(local.isMicrophoneEnabled);
+    } catch {
+      setMicEnabled(local.isMicrophoneEnabled);
+      if (moderatedAudio && !mayPublishMic.current && local.isMicrophoneEnabled) onUnsafeMic("Microphone could not be stopped. Reconnect to resume listening.");
+    } finally { micLock.current = false; setMicBusy(false); }
   }
 
   async function toggleCamera() {
@@ -103,9 +157,9 @@ function NativeRoomControls({ room, sdk, canPublishAudio, canPublishVideo, isCre
   }
 
   return <View style={styles.roomControl}>
-    {cameraTracks.length ? <View style={styles.videoGrid}>{cameraTracks.map(track => <VideoTrack key={`${track.participant.identity}:${track.publication.trackSid}`} trackRef={track} style={styles.video} />)}</View> : <View style={styles.audioStage}><Text style={styles.audioIcon}>{isCreatorHost ? "◉" : "♫"}</Text><Text style={styles.status}>{isCreatorHost ? "Your live audio is connected" : "Live audio connected"}</Text></View>}
+    {cameraTracks.length ? <View style={styles.videoGrid}>{cameraTracks.map(track => <VideoTrack key={`${track.participant.identity}:${track.publication.trackSid}`} trackRef={track} style={styles.video} />)}</View> : <View style={styles.audioStage}><Text style={styles.audioIcon}>{isCreatorHost ? "◉" : "♫"}</Text><Text style={styles.status}>{moderatedAudio ? radioConnected ? "Connected to room" : "Connecting to live room…" : isCreatorHost ? "Your live audio is connected" : "Live audio connected"}</Text></View>}
     <View style={styles.controls}>
-      {canPublishAudio ? <Pressable accessibilityRole="button" onPress={() => void toggleMicrophone()} style={[styles.control, micEnabled && styles.controlActive]}><Text style={styles.controlText}>{micEnabled ? "Mute microphone" : "Enable microphone"}</Text></Pressable> : <Text style={styles.muted}>Listening live · your microphone is off.</Text>}
+      {(moderatedAudio ? moderatorAllowsMic : canPublishAudio) ? <Pressable accessibilityRole="button" accessibilityState={{ busy: micBusy, disabled: micBusy }} disabled={micBusy} onPress={() => void toggleMicrophone()} style={[styles.control, micEnabled && styles.controlActive]}><Text style={styles.controlText}>{micEnabled ? "Mute microphone" : "Enable microphone"}</Text></Pressable> : <Text style={styles.muted}>{moderatedAudio && !radioConnected ? "Connecting to live room…" : "Listening live · your microphone is off."}</Text>}
       {canPublishVideo && initialMode === "VIDEO" ? <Pressable accessibilityRole="button" onPress={() => void toggleCamera()} style={[styles.control, cameraEnabled && styles.controlActive]}><Text style={styles.controlText}>{cameraEnabled ? "Turn camera off" : "Turn camera on"}</Text></Pressable> : null}
     </View>
     <Text style={styles.disclosure}>{isCreatorHost ? "Local LiveKit creator broadcast · joined viewers can hear and see published media · no recording" : "Local LiveKit stream · joined members receive only the media the host publishes · no recording"}</Text>

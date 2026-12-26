@@ -17,12 +17,13 @@ type RadioRoomDetailProps = {
   onLeave: () => void;
   onEnd: () => void;
   onPromote: (userId: string) => void;
+  onRevoke: (userId: string) => void;
   onRefresh: () => void;
   onReport: (profile: UserProfile) => void;
 };
 
 /** Radio-only presentation; all join, leave, promotion, and refresh mutations stay with App's existing callbacks. */
-export function RadioRoomDetail({ session, room, actionBusy, refreshing, onJoin, onLeave, onEnd, onPromote, onRefresh, onReport }: RadioRoomDetailProps) {
+export function RadioRoomDetail({ session, room, actionBusy, refreshing, onJoin, onLeave, onEnd, onPromote, onRevoke, onRefresh, onReport }: RadioRoomDetailProps) {
   const me = room.participants.find(participant => participant.user.id === session.user.id);
   const roomLive = room.status === "LIVE";
   const mediaAvailable = room.provider === "LIVEKIT_LOCAL";
@@ -33,13 +34,13 @@ export function RadioRoomDetail({ session, room, actionBusy, refreshing, onJoin,
 
   return <View testID="radio-room-detail" style={styles.page}>
     <View style={styles.hero}>
-      <View style={styles.heroTop}><View style={styles.eyebrow}><Ionicons name="radio-outline" color={colors.white} size={17} /><Text style={styles.kicker}>UOkay Radio</Text></View><View style={[styles.status, roomLive && mediaAvailable && styles.liveStatus]}><Text style={styles.statusText}>{statusLabel}</Text></View></View>
+      <View style={styles.heroTop}><View style={styles.eyebrow}><Ionicons name="radio-outline" color={colors.primaryPressed} size={17} /><Text style={styles.kicker}>UOkay Radio</Text></View><View style={[styles.status, roomLive && mediaAvailable && styles.liveStatus]}><Text style={[styles.statusText, roomLive && mediaAvailable && styles.liveStatusText]}>{statusLabel}</Text></View></View>
       <View style={styles.heroIdentity}>
         <View style={styles.hostAvatar}><ProfileAvatar imageUri={room.host.avatarUrl} fallbackImageUri={room.host.defaultAvatar?.assetKey} displayName={room.host.nickname} gender={room.host.gender} size={64} /></View>
         <View style={styles.identityText}>
           <Text accessibilityRole="header" translateContent={false} style={styles.heading}>{room.title}</Text>
           <Text style={styles.heroCopy}>Hosted by <Text translateContent={false} style={styles.hostName}>{room.host.nickname}</Text></Text>
-          <View style={styles.language}><Ionicons name="globe-outline" size={14} color={colors.radioStage.secondaryText} /><Text translateContent={false} style={styles.heroCopy}>{room.language}</Text></View>
+          <View style={styles.language}><Ionicons name="globe-outline" size={14} color={colors.textSecondary} /><Text translateContent={false} style={styles.heroCopy}>{room.language}</Text></View>
         </View>
       </View>
       <View style={styles.metrics}>
@@ -47,7 +48,7 @@ export function RadioRoomDetail({ session, room, actionBusy, refreshing, onJoin,
         <View style={styles.metricSeparator} />
         <View style={styles.metric}><Text style={styles.metricValue}>{room.speakers.length}</Text><Text style={styles.heroCopy}>speakers</Text></View>
         <View style={styles.metricSeparator} />
-        <View style={styles.metric}><Ionicons name="headset-outline" size={20} color={colors.white} /><Text style={styles.heroCopy}>Free audio · no gifts</Text></View>
+        <View style={styles.metric}><Ionicons name="headset-outline" size={20} color={colors.primaryPressed} /><Text style={styles.heroCopy}>Free audio · no gifts</Text></View>
       </View>
     </View>
 
@@ -58,7 +59,7 @@ export function RadioRoomDetail({ session, room, actionBusy, refreshing, onJoin,
         : !me ? <RadioAction label="Join as listener" icon="headset-outline" busy={actionBusy} onPress={onJoin} />
         : isHost ? <RadioAction label="End room" icon="stop-circle-outline" variant="danger" busy={actionBusy} onPress={onEnd} />
         : <RadioAction label="Leave room" icon="exit-outline" variant="outline" busy={actionBusy} onPress={onLeave} />}
-      {roomLive && mediaAvailable && me ? <LiveMediaRoom session={session} roomId={room.id} initialMode="AUDIO" /> : null}
+      {roomLive && mediaAvailable && me ? <LiveMediaRoom session={session} roomId={room.id} initialMode="AUDIO" moderatedAudio /> : null}
       {roomLive && mediaAvailable && !me ? <Text style={styles.notice}>Join as a listener to connect to this live room.</Text> : null}
       {roomLive && !mediaAvailable && me ? <Text accessibilityLiveRegion="polite" style={styles.notice}>Live audio and video are unavailable for this room.</Text> : null}
     </View>
@@ -72,7 +73,8 @@ export function RadioRoomDetail({ session, room, actionBusy, refreshing, onJoin,
         <ProfileAvatar imageUri={participant.user.avatarUrl} fallbackImageUri={participant.user.defaultAvatar?.assetKey} displayName={participant.user.nickname} gender={participant.user.gender} size={42} />
         <View style={styles.personCopy}><Text translateContent={false} numberOfLines={2} style={styles.personName}>{participant.user.nickname}</Text>{participant.user.id === session.user.id ? <Text style={styles.body}>You</Text> : null}</View>
         <View style={[styles.roleBadge, participant.role === "HOST" && styles.hostBadge]}><Text style={[styles.roleText, participant.role === "HOST" && styles.hostBadgeText]}>{participant.role === "HOST" ? "Host" : participant.role === "SPEAKER" ? "Speaker" : "Listener"}</Text></View>
-        {canPromote && participant.role === "LISTENER" ? <RadioAction label="Invite to speak" icon="mic-outline" variant="outline" busy={actionBusy} onPress={() => onPromote(participant.user.id)} /> : null}
+        {canPromote && participant.role === "LISTENER" ? <RadioAction label="Allow to speak" icon="mic-outline" variant="outline" busy={actionBusy} onPress={() => onPromote(participant.user.id)} /> : null}
+        {isHost && roomLive && participant.role === "SPEAKER" && participant.user.id !== session.user.id ? <RadioAction label="Mute speaker" icon="mic-off-outline" variant="outline" busy={actionBusy} onPress={() => onRevoke(participant.user.id)} /> : null}
       </View>)}
       {isHost && roomLive && room.speakers.length >= 6 ? <Text style={styles.notice}>Speaker capacity reached (6 of 6).</Text> : null}
     </View>
@@ -87,24 +89,25 @@ function RadioAction({ label, icon, variant = "primary", busy, onPress }: { labe
 
 const styles = StyleSheet.create({
   page: { gap: 16 },
-  hero: { borderRadius: 20, padding: 16, backgroundColor: colors.textPrimary, gap: 16 },
+  hero: { borderRadius: 18, padding: 14, backgroundColor: colors.pinkSurfaceSoft, borderColor: colors.pinkBorderSoft, borderWidth: 1, gap: 12 },
   heroTop: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 10 },
   eyebrow: { flexDirection: "row", alignItems: "center", gap: 7 },
-  kicker: { color: colors.white, fontSize: 13, fontWeight: "700", letterSpacing: 0.4 },
-  status: { backgroundColor: colors.radioStage.statusSurface, borderRadius: 9, paddingHorizontal: 10, paddingVertical: 6 },
+  kicker: { color: colors.primaryPressed, fontSize: 13, fontWeight: "700", letterSpacing: 0.4 },
+  status: { backgroundColor: colors.offlineSurface, borderRadius: 9, paddingHorizontal: 10, paddingVertical: 6 },
   liveStatus: { backgroundColor: colors.primaryPressed },
-  statusText: { fontSize: 11, letterSpacing: 0.2, color: colors.white, fontWeight: "700" },
+  statusText: { fontSize: 11, letterSpacing: 0.2, color: colors.textSecondary, fontWeight: "700" },
+  liveStatusText: { color: colors.white },
   heroIdentity: { flexDirection: "row", alignItems: "center", gap: 13 },
-  hostAvatar: { borderRadius: 36, borderWidth: 1, borderColor: colors.radioStage.avatarBorder, padding: 3 },
+  hostAvatar: { borderRadius: 36, borderWidth: 1, borderColor: colors.pinkBorder, padding: 3 },
   identityText: { flex: 1, minWidth: 0, gap: 6 },
-  heading: { color: colors.white, fontSize: 23, lineHeight: 29, letterSpacing: -0.4, fontWeight: "800" },
-  heroCopy: { color: colors.radioStage.secondaryText, fontSize: 12, lineHeight: 18, fontWeight: "500" },
-  hostName: { color: colors.white, fontWeight: "700" },
+  heading: { color: colors.textPrimary, fontSize: 23, lineHeight: 29, letterSpacing: -0.4, fontWeight: "800" },
+  heroCopy: { color: colors.textSecondary, fontSize: 12, lineHeight: 18, fontWeight: "500" },
+  hostName: { color: colors.textPrimary, fontWeight: "700" },
   language: { flexDirection: "row", alignItems: "center", gap: 5 },
-  metrics: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 10, paddingTop: 14, borderTopWidth: 1, borderTopColor: colors.radioStage.divider },
+  metrics: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 10, paddingTop: 14, borderTopWidth: 1, borderTopColor: colors.border },
   metric: { flex: 1, minWidth: 65, gap: 3 },
-  metricValue: { color: colors.white, fontSize: 21, lineHeight: 26, fontWeight: "700" },
-  metricSeparator: { width: 1, height: 35, backgroundColor: colors.radioStage.divider },
+  metricValue: { color: colors.textPrimary, fontSize: 21, lineHeight: 26, fontWeight: "700" },
+  metricSeparator: { width: 1, height: 35, backgroundColor: colors.border },
   sessionCard: { borderRadius: 16, backgroundColor: colors.white, borderWidth: 1, borderColor: colors.inputBorder, padding: 14, gap: 12 },
   sectionHeader: { flexDirection: "row", alignItems: "center", gap: 11 },
   sectionIcon: { width: 43, height: 43, borderRadius: 12, backgroundColor: colors.pinkSurfaceSoft, alignItems: "center", justifyContent: "center" },

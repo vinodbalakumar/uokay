@@ -1039,6 +1039,10 @@ export function promoteLiveRoomSpeaker(session: AuthSession, roomId: string, use
   return request<LiveRoomDetail>(API_ROUTES.promoteRoomSpeaker(roomId, userId), { method: "POST" }, accessToken(session));
 }
 
+export function revokeLiveRoomSpeaker(session: AuthSession, roomId: string, userId: string) {
+  return request<LiveRoomDetail>(API_ROUTES.promoteRoomSpeaker(roomId, userId), { method: "DELETE" }, accessToken(session));
+}
+
 export function endLiveRoom(session: AuthSession, roomId: string) {
   return request<LiveRoomDetail>(API_ROUTES.endRoom(roomId), { method: "POST" }, accessToken(session));
 }

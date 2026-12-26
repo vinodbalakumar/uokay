@@ -12,8 +12,11 @@ const layout = read("../src/ucoin-header-layout.ts");
 import { getUCoinHeaderMetrics, getHomeCoinHeaderLayout } from "../src/ucoin-header-layout.ts";
 import { getHomeSpinBannerLayout } from "../src/home-spin-banner-layout.ts";
 import { colors } from "../src/theme.ts";
-test("Home, Connect, Groups, and UOkay use one wallet badge and the real shared QA balance", () => {
-  for (const id of ["home-open-wallet", "groups-open-wallet"]) assert.match(app, new RegExp(`<UCoinHeaderBadge testID="${id}" balance=\\{demoBalance\\} balanceLoading=\\{balanceLoading\\} balanceError=\\{balanceError\\}`));
+test("Home, Connect, and UOkay use one wallet badge while Live Radio uses a plus", () => {
+  for (const id of ["home-open-wallet"]) assert.match(app, new RegExp(`<UCoinHeaderBadge testID="${id}" balance=\\{demoBalance\\} balanceLoading=\\{balanceLoading\\} balanceError=\\{balanceError\\}`));
+  const group = app.slice(app.indexOf("const roomsPage ="), app.indexOf("const flirtRoomsPage ="));
+  assert.doesNotMatch(group, /UCoinHeaderBadge|groups-open-wallet/);
+  assert.match(group, /group-radio-create/);
   for (const [screen, id] of [[connect, "connect-open-wallet"], [nearby, "nearby-open-wallet"]]) {
     assert.match(screen, new RegExp(`<UCoinHeaderBadge testID="${id}" balance=\\{props.balance\\} balanceLoading=\\{props.balanceLoading\\} balanceError=\\{props.balanceError\\}`));
     assert.doesNotMatch(screen, />Demo UCoins<|balancePill:|balanceUnit:/);
