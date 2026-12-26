@@ -66,9 +66,10 @@ const ProfileCard = memo(function ProfileCard({
   onFavourite?: () => void;
 }) {
   const { width: screenWidth, height: screenHeight, fontScale } = useWindowDimensions();
-  const locationHeight = profileMetadataSlotHeight(15, 2, fontScale);
-  const languageHeight = profileMetadataSlotHeight(15, 1, fontScale);
-  const interestsHeight = profileMetadataSlotHeight(12, 2, fontScale, 17);
+  const locationHeight = profileMetadataSlotHeight(16, 1, fontScale);
+  const languageHeight = profileMetadataSlotHeight(16, 1, fontScale);
+  const roomyInterests = fontScale >= 1.3;
+  const interestsHeight = profileMetadataSlotHeight(14, roomyInterests ? 2 : 1, fontScale, roomyInterests ? 16 : 8);
   const portrait = connectProfilePhotoSize(screenWidth, screenHeight);
   const location = cardLocationPresentation(profile.showLocation, profile.locationName);
   const isOnline = online(profile);
@@ -111,9 +112,9 @@ const ProfileCard = memo(function ProfileCard({
           <Ionicons name={favourite ? "heart" : "heart-outline"} size={20} color={colors.primary} />
         </Pressable>
       </View>
-      <View style={[styles.metadataSlot, { minHeight: locationHeight }]}>{location ? <Pressable accessibilityRole="button" accessibilityLabel={`Open ${profile.nickname}'s profile, ${location.accessibilityLabel}`} onPress={onOpen} style={styles.metaLine}><Ionicons name="location" size={15} color={colors.primaryButton} /><Text numberOfLines={1} style={styles.meta}>{location.approximate?<Text>Approx. </Text>:null}<Text translateContent={false}>{location.text}</Text></Text></Pressable> : <Text numberOfLines={1} style={styles.meta}>Location not available</Text>}</View>
-      <View style={[styles.metadataSlot, { minHeight: languageHeight }]}>{profile.languages.length ? <View style={styles.metaLine}><Ionicons name="globe-outline" size={15} color={colors.secondary} /><Text translateContent={false} numberOfLines={1} style={styles.meta}>{profile.languages.join(" · ")}</Text></View> : null}</View>
-      <View style={[styles.metadataSlot, { minHeight: interestsHeight }]}>{profile.interests.length ? <View style={styles.interests}>{profile.interests.slice(0, 2).map(interest => <View key={interest} style={styles.interestChip}><Text translateContent={false} accessibilityLabel={interest} numberOfLines={1} style={styles.interestText}>{interest}</Text></View>)}</View> : null}</View>
+      <View style={[styles.metadataSlot, { minHeight: locationHeight }]}>{location ? <View accessible accessibilityLabel={location.accessibilityLabel} style={styles.metaLine}><Ionicons name="location" size={15} color={colors.primaryButton} /><Text numberOfLines={1} style={[styles.meta,styles.locationMeta]}>{location.approximate?<Text>Approx. </Text>:null}<Text translateContent={false}>{location.text}</Text></Text></View> : <Text numberOfLines={1} style={styles.meta}>Location not available</Text>}</View>
+      <View style={[styles.metadataSlot, { minHeight: languageHeight }]}>{profile.languages.length ? <View style={styles.metaLine}><Ionicons name="globe-outline" size={15} color={colors.secondary} /><Text translateContent={false} numberOfLines={1} style={[styles.meta,styles.languageMeta]}>{profile.languages.join(" · ")}</Text></View> : null}</View>
+      <View style={[styles.metadataSlot, { minHeight: interestsHeight }]}>{profile.interests.length ? <View style={[styles.interests,!roomyInterests&&styles.compactInterests]}>{profile.interests.slice(0, 2).map(interest => <View key={interest} style={[styles.interestChip,roomyInterests&&styles.roomyInterestChip]}><Text translateContent={false} accessibilityLabel={interest} numberOfLines={1} style={styles.interestText}>{interest}</Text></View>)}</View> : null}</View>
       <View style={styles.callRow}>{callButton("AUDIO")}{callButton("VIDEO")}</View>
     </View>
   </View>;
@@ -338,21 +339,25 @@ const styles = StyleSheet.create({
   feedTitle: { color: colors.textPrimary, fontSize: 18, fontWeight: "800" },
   feedSubtitle: { color: colors.textMuted, fontSize: 11, marginTop: 2 },
   refresh: { width: sizes.touchTarget, height: sizes.touchTarget, alignItems: "center", justifyContent: "center", borderRadius: 14, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white },
-  card: { flex: 1, minWidth: 0, overflow: "hidden", flexDirection: "row", alignItems: "stretch", borderRadius: radius.card, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white, ...shadows.card },
-  photoFrame: { flexShrink: 0, overflow: "hidden", backgroundColor: colors.pinkSurface },
-  favouriteButton: { flexShrink: 0, width: 44, height: 44, alignItems: "center", justifyContent: "center", borderRadius: 22, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.pinkSurface },
-  cardBody: { flex: 1, minWidth: 0, justifyContent: "flex-start", gap: 6, paddingHorizontal: 10, paddingVertical: 8 },
-  nameLine: { minHeight: 44, flexDirection: "row", alignItems: "center", gap: 6 },
-  namePress: { flex: 1, minWidth: 24, justifyContent: "center" },
-  name: { flexShrink: 1, color: colors.textPrimary, fontSize: 17, fontWeight: "800" },
+  card: { flex: 1, minWidth: 0, overflow: "hidden", flexDirection: "row", alignItems: "stretch", borderRadius: radius.card, borderWidth: 1, borderColor: colors.pinkBorderSoft, backgroundColor: colors.white, ...shadows.card },
+  photoFrame: { flexShrink: 0, overflow: "hidden", alignSelf:"center", marginLeft:5, borderRadius:12, backgroundColor: colors.pinkSurface },
+  favouriteButton: { flexShrink: 0, width: sizes.touchTarget, height: sizes.touchTarget, alignItems: "center", justifyContent: "center", borderRadius: 24, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.pinkSurface },
+  cardBody: { flex: 1, minWidth: 0, justifyContent: "flex-start", gap: 3, paddingHorizontal: 7, paddingVertical: 5 },
+  nameLine: { minHeight: sizes.touchTarget, flexDirection: "row", alignItems: "center", gap: 6 },
+  namePress: { flex: 1, minWidth: 24, minHeight:sizes.touchTarget, justifyContent: "center" },
+  name: { flexShrink: 1, color: colors.textPrimary, fontSize: 16, fontWeight: "800" },
   presenceSlot: { maxWidth: "42%", minWidth: 0, flexShrink: 1, justifyContent: "center" },
   metaLine: { minWidth: 0, flexDirection: "row", alignItems: "center", gap: 5 },
   metadataSlot: { minWidth: 0, justifyContent: "center" },
-  meta: { flex: 1, minWidth: 0, color: colors.textSecondary, fontSize: 11, lineHeight: 15, includeFontPadding: false },
-  interests: { minWidth: 0, flexDirection: "row", flexWrap: "wrap", columnGap: 7, rowGap: 5 },
-  interestChip: { maxWidth: "100%", minWidth: 0, flexShrink: 1, paddingHorizontal: 8, paddingVertical: 3, borderRadius: radius.pill, backgroundColor: colors.pinkSurface },
-  interestText: { color: colors.textPrimary, fontSize: 9, lineHeight: 12, includeFontPadding: false, fontWeight: "700" },
-  callRow: { marginTop: "auto", flexDirection: "row", gap: 8, paddingTop: 3 },
+  meta: { flex: 1, minWidth: 0, color: colors.textSecondary, fontSize: 12, lineHeight: 16, includeFontPadding: false },
+  locationMeta:{color:colors.primaryPressed,fontWeight:"600"},
+  languageMeta:{color:colors.secondaryPressed,fontWeight:"700"},
+  interests: { minWidth: 0, flexDirection: "row", flexWrap: "wrap", columnGap: 4, rowGap: 4 },
+  compactInterests:{flexWrap:"nowrap"},
+  interestChip: { maxWidth: "49%", minWidth: 0, flexShrink: 1, paddingHorizontal: 6, paddingVertical: 3, borderRadius: radius.pill, backgroundColor: colors.pinkSurface },
+  roomyInterestChip:{maxWidth:"100%"},
+  interestText: { color: colors.textPrimary, fontSize: 10, lineHeight: 14, includeFontPadding: false, fontWeight: "700" },
+  callRow: { marginTop: "auto", flexDirection: "row", gap: 5, paddingTop: 0 },
   callButton: { flex: 1, minWidth: 0, minHeight: sizes.touchTarget, justifyContent: "center", alignItems: "stretch" },
   callPill: { minHeight: 32, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 4, paddingHorizontal: 5, paddingVertical: 3, borderRadius: 16, borderWidth: 1 },
   audioButton: { backgroundColor: colors.pinkSurface, borderColor: colors.pinkBorder },
@@ -362,7 +367,7 @@ const styles = StyleSheet.create({
   audioCallLabel: { color: colors.primaryButton },
   videoCallLabel: { color: colors.secondaryPressed },
   pressed: { opacity: 0.8 },
-  column: { gap: 14 },
+  column: { gap: 8 },
   matchDock: { flexShrink:0,width:"100%",maxWidth:980,alignSelf:"center",gap:3,paddingHorizontal:16,paddingTop:4,paddingBottom:4,backgroundColor:colors.background,borderTopWidth:StyleSheet.hairlineWidth,borderTopColor:colors.border },
   matchActions: { flexDirection:"row",gap:9 },
   matchButton: { flex:1,minWidth:0,minHeight:sizes.touchTarget,justifyContent:"center",alignItems:"stretch" },

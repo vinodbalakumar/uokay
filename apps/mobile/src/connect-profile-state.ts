@@ -24,8 +24,8 @@ export function connectProfilePhotoSize(width: number, height: number): { width:
   const cardWidth = columns === 2
     ? (Math.min(width, 980) - 46) / 2
     : Math.max(0, Math.min(width, 680) - 32);
-  const photoWidth = Math.max(92, Math.min(126, Math.round(cardWidth * 0.33)));
-  return { width: photoWidth, height: Math.max(124, Math.min(164, Math.round(photoWidth * 1.3))) };
+  const photoWidth = Math.max(80, Math.min(108, Math.round(cardWidth * 0.28)));
+  return { width: photoWidth, height: Math.max(128, Math.min(148, Math.round(photoWidth * 1.37))) };
 }
 
 /** Reserve metadata rows consistently even when their real content is absent. Font scaling remains unrestricted. */

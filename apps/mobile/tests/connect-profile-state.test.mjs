@@ -66,10 +66,10 @@ describe("Connect profile call affordances", () => {
   });
 
   it("keeps profile portraits compact across phone and tablet card widths", () => {
-    assert.deepEqual(connectProfilePhotoSize(320, 740), { width: 95, height: 124 });
-    assert.deepEqual(connectProfilePhotoSize(390, 844), { width: 118, height: 153 });
-    assert.deepEqual(connectProfilePhotoSize(768, 1024), { width: 119, height: 155 });
-    assert.deepEqual(connectProfilePhotoSize(1024, 768), { width: 126, height: 164 });
+    assert.deepEqual(connectProfilePhotoSize(320, 740), { width: 81, height: 128 });
+    assert.deepEqual(connectProfilePhotoSize(390, 844), { width: 100, height: 137 });
+    assert.deepEqual(connectProfilePhotoSize(768, 1024), { width: 101, height: 138 });
+    assert.deepEqual(connectProfilePhotoSize(1024, 768), { width: 108, height: 148 });
   });
 
   it("shows a location only when the profile opted into sharing a non-empty value", () => {

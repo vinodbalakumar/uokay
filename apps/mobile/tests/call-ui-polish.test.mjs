@@ -101,12 +101,12 @@ test("Connect keeps the original logo centered across narrow, large-font and tab
 });
 
 test("Connect profile interests separate and wrap while compact call visuals keep full touch targets",()=>{
-  assert.match(connect,/interests: \{[^}]*flexWrap: "wrap"[^}]*columnGap: 7[^}]*rowGap: 5/);
-  assert.match(connect,/profileMetadataSlotHeight\(12, 2, fontScale, 17\)/);
+  assert.match(connect,/interests: \{[^}]*flexWrap: "wrap"[^}]*columnGap: 4[^}]*rowGap: 4/);
+  assert.match(connect,/profileMetadataSlotHeight\(14, roomyInterests \? 2 : 1, fontScale, roomyInterests \? 16 : 8\)/);
   assert.match(connect,/profile.interests.slice\(0, 2\).map\(interest =>/);
   assert.match(connect,/translateContent=\{false\} accessibilityLabel=\{interest\} numberOfLines=\{1\} style=\{styles.interestText\}/);
-  assert.match(connect,/cardBody: \{[^}]*gap: 6/);
-  assert.match(connect,/callRow: \{[^}]*gap: 8[^}]*paddingTop: 3/);
+  assert.match(connect,/cardBody: \{[^}]*gap: 3/);
+  assert.match(connect,/callRow: \{[^}]*gap: 5[^}]*paddingTop: 0/);
   assert.match(connect,/callButton: \{[^}]*minHeight: sizes.touchTarget/);
   assert.match(connect,/callPill: \{[^}]*minHeight: 32/);
   assert.match(connect,/matchPill: \{[^}]*minHeight:40/);

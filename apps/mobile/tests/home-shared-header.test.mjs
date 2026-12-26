@@ -150,7 +150,7 @@ test("Home and Connect reserve silent metadata space and align call actions with
   assert.match(app, /<View style=\{\[homeCardStyles.metadataSlot, \{ minHeight: metadataHeight \}\]\}>\{location \?/);
   assert.match(app, /<View style=\{\[homeCardStyles.metadataSlot, \{ minHeight: metadataHeight \}\]\}>\{profile.languages.length \?/);
   assert.match(app, /actions: \{ marginTop: "auto", minHeight: 44/);
-  assert.match(connect, /profileMetadataSlotHeight\(15, 2, fontScale\)/);
+  assert.match(connect, /profileMetadataSlotHeight\(16, 1, fontScale\)/);
   assert.match(connect, /<View style=\{\[styles.metadataSlot, \{ minHeight: locationHeight \}\]\}>\{location \?/);
   assert.match(connect, /<View style=\{\[styles.metadataSlot, \{ minHeight: languageHeight \}\]\}>\{profile.languages.length \?/);
   assert.match(connect, /<View style=\{\[styles.metadataSlot, \{ minHeight: interestsHeight \}\]\}>\{profile.interests.length \?/);
