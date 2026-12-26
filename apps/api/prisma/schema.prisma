@@ -469,6 +469,8 @@ model NativePushRegistration {
   user               User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
   session            RefreshSession        @relation(fields: [sessionId], references: [id], onDelete: Cascade)
   deliveries         NativePushDelivery[]
+  backgroundCallLease BackgroundCallLease?
+  incomingCallDeliveries IncomingCallPushDelivery[]
 
   @@unique([userId, installationId, provider, environment])
   @@index([userId, sessionId])
@@ -581,6 +583,7 @@ model CallSession {
   initiator      User           @relation("CallInitiator", fields: [initiatorId], references: [id], onDelete: Cascade)
   receiver       User?          @relation("CallReceiver", fields: [receiverId], references: [id], onDelete: SetNull)
   gifts          CallGift[]
+  incomingPushDeliveries IncomingCallPushDelivery[]
   qaAudioRecordingAffirmations QaAudioRecordingAffirmation[]
   feedback       CallFeedback[]
 
@@ -1378,4 +1381,43 @@ model CommunityMomentReport {
   @@id([momentId, userId])
   @@index([userId], map: "community_moment_reports_user_idx")
   @@map("community_moment_reports")
+}
+
+/// Explicit, bounded background reachability; never a presence heartbeat.
+/// Snapshots prevent a reassigned registration from inheriting old consent.
+model BackgroundCallLease {
+  registrationId String @id @map("registration_id") @db.Uuid
+  userId String @map("user_id") @db.Uuid
+  sessionId String @map("session_id") @db.Uuid
+  installationId String @map("installation_id") @db.Uuid
+  issuedAt DateTime @map("issued_at") @db.Timestamptz
+  expiresAt DateTime @map("expires_at") @db.Timestamptz
+  revokedAt DateTime? @map("revoked_at") @db.Timestamptz
+  registration NativePushRegistration @relation(fields: [registrationId], references: [id], onDelete: Cascade)
+  @@index([userId, expiresAt])
+  @@map("background_call_leases")
+}
+
+/// Separate call-specific durable queue, independent of favourite inbox rows.
+/// No provider token/caller identity is stored in the queue.
+model IncomingCallPushDelivery {
+  id String @id @default(uuid()) @db.Uuid
+  callId String @map("call_id") @db.Uuid
+  registrationId String? @map("registration_id") @db.Uuid
+  recipientUserId String @map("recipient_user_id") @db.Uuid
+  sessionId String @map("session_id") @db.Uuid
+  installationId String @map("installation_id") @db.Uuid
+  idempotencyKey String @unique @map("idempotency_key") @db.VarChar(320)
+  status NativePushDeliveryStatus @default(PENDING)
+  attempts Int @default(0)
+  availableAt DateTime @map("available_at") @db.Timestamptz
+  expiresAt DateTime @map("expires_at") @db.Timestamptz
+  leaseUntil DateTime? @map("lease_until") @db.Timestamptz
+  sentAt DateTime? @map("sent_at") @db.Timestamptz
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+  call CallSession @relation(fields: [callId], references: [id], onDelete: Cascade)
+  registration NativePushRegistration? @relation(fields: [registrationId], references: [id], onDelete: SetNull)
+  @@unique([callId, registrationId])
+  @@index([status, availableAt, expiresAt])
+  @@map("incoming_call_push_deliveries")
 }
