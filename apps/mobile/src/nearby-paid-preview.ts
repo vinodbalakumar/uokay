@@ -1,10 +1,10 @@
+import type { NearbyPaidPreviewCard } from "@uokay/contracts";
+
 /** The locked deck never accepts identifying/profile fields, even if a future API
  * accidentally includes them. Validated cards contain only opaque IDs and coarse scope.
  * Current server readiness is hard-off; this view model cannot unlock or spend. */
 export const NEARBY_PAID_PREVIEW_PATH = "/api/v1/discovery/nearby-paid-preview";
-export type LockedNearbyPreviewCard = Readonly<{
-  cardId: string; matchScope: "CITY" | "STATE"; imageState: "LOCKED_PLACEHOLDER"; canUnlock: false;
-}>;
+export type LockedNearbyPreviewCard = Readonly<NearbyPaidPreviewCard>;
 const record = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
 const exact = (row: Record<string, unknown>, keys: readonly string[]) =>
