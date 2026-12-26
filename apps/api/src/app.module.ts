@@ -34,6 +34,8 @@ import { RoomGiftsController, WalletController } from "./wallet.controller.js";
 import { CallGiftsController } from "./call-gifts.controller.js";
 import { CallGiftsService } from "./call-gifts.service.js";
 import { WalletService } from "./wallet.service.js";
+import { CelebrityPhotoReadinessController,CelebrityPhotoConsentController } from "./celebrity-photo.controller.js";
+import { CelebrityPhotoService } from "./celebrity-photo.service.js";
 import { CreatorsController } from "./creators.controller.js";
 import { CreatorService } from "./creator.service.js";
 import { AccountPrivacyService } from "./account-privacy.service.js";
@@ -97,6 +99,8 @@ import { CallRecordingConsentService } from "./call-recording-consent.service.js
     CallGiftsController,
     StorePurchaseController,
     CreatorsController,
+    CelebrityPhotoReadinessController,
+    CelebrityPhotoConsentController,
     NotificationsController,
     PublicSupportController,
     MasterDataController,
@@ -137,6 +141,7 @@ import { CallRecordingConsentService } from "./call-recording-consent.service.js
     StorePurchaseService,
     { provide: STORE_PURCHASE_VERIFIER, useClass: UnavailableStorePurchaseVerifier },
     CreatorService,
+    CelebrityPhotoService,
     AccountPrivacyService,
     NotificationsService,
     PublicSupportService,

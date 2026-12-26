@@ -5,6 +5,8 @@ type Message = readonly [english: string, hindi: string, telugu: string];
 // Keep English as the source key so app copy stays readable and missing entries
 // safely fall back instead of rendering an empty label.
 const messages: readonly Message[] = [
+  ["Creator photos are unavailable right now.", "क्रिएटर की तस्वीरें अभी उपलब्ध नहीं हैं।", "క్రియేటర్ ఫోటోలు ప్రస్తుతం అందుబాటులో లేవు."],
+  ["Checking photo availability…", "तस्वीर की उपलब्धता जांच रहे हैं…", "ఫోటోల లభ్యతను చూస్తున్నాం…"],
   ["Connect Rooms", "कनेक्ट रूम", "కనెక్ట్ రూమ్స్"],
   ["Back to Connect Rooms", "कनेक्ट रूम पर वापस जाएं", "కనెక్ట్ రూమ్స్‌కు తిరిగి వెళ్లండి"],
   ["Empty guest seat", "खाली अतिथि सीट", "ఖాళీ గెస్ట్ సీటు"],

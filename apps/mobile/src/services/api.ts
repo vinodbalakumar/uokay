@@ -16,6 +16,7 @@ import type {
   ConversationSummary,
   CreatorApplicationView,
   CreatorDiscoveryProfile,
+  CelebrityPhotoReadiness,
   CreatorLiveStartResult,
   MatrimonyCandidate,
   MatrimonyInterestInbox,
@@ -563,6 +564,10 @@ export function submitCreatorApplication(session: AuthSession, payload: { displa
 
 export function withdrawCreatorApplication(session: AuthSession) {
   return request<CreatorApplicationView>(API_ROUTES.creatorApplication, { method: "DELETE" }, accessToken(session));
+}
+
+export function getCreatorPhotoReadiness(session:AuthSession,creatorId:string){
+  return request<CelebrityPhotoReadiness>(API_ROUTES.creatorPhotoReadiness(creatorId),{headers:{"Cache-Control":"no-store"}},accessToken(session));
 }
 
 export function getCreatorDiscovery(session: AuthSession, limit = 20, signal?: AbortSignal) {

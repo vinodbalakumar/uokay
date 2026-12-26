@@ -1,0 +1,43 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {readFileSync} from "node:fs";
+import {API_ROUTES} from "@uokay/contracts";
+const read=p=>readFileSync(new URL(p,import.meta.url),"utf8");
+test("Celebrity photos are honest unavailable readiness for approved real creators, not avatar previews or unlock controls",()=>{
+  const screen=read("../src/CelebrityConnectScreen.tsx");
+  const api=read("../src/services/api.ts");
+  assert.equal(API_ROUTES.creatorPhotoReadiness("some/id"),"/api/v1/creators/some%2Fid/photos");
+  assert.match(screen,/detail.celebrityApproved===true&&!detail.qaTemporary\?<CelebrityPhotoAvailability/);
+  const availability=screen.slice(screen.indexOf("function CelebrityPhotoAvailability"),screen.indexOf("const styles = StyleSheet.create"));
+  assert.match(availability,/getCreatorPhotoReadiness\(session,creatorId\)/);
+  assert.match(availability,/Creator photos are unavailable right now/);
+  assert.doesNotMatch(availability,/Pressable|Image|avatarUrl|unlock|price|balance/i);
+  assert.match(api,/request<CelebrityPhotoReadiness>\(API_ROUTES.creatorPhotoReadiness\(creatorId\),\{headers:\{"Cache-Control":"no-store"\}\},accessToken\(session\)\)/);
+});
+test("Photo endpoint is auth/no-store readiness and owner revocation only; private IDs and spend are not issued",()=>{
+  const controller=read("../../api/src/celebrity-photo.controller.ts");
+  const service=read("../../api/src/celebrity-photo.service.ts");
+  assert.equal((controller.match(/@UseGuards\(UserAuthGuard\)/g)||[]).length,2);
+  assert.equal((controller.match(/@Header\("Cache-Control","private, no-store"\)/g)||[]).length,3);
+  assert.doesNotMatch(controller,/@Post|@Put|@Patch|unlock|upload/i);
+  assert.match(service,/status:"UNAVAILABLE",freeSlots:CELEBRITY_PHOTO_FREE_SLOTS,photos:\[\],canUnlock:CELEBRITY_PHOTO_RUNTIME_READY/);
+  assert.match(service,/"owner_id"=\$\{actor.sub\}::uuid/);
+  assert.doesNotMatch(service,/ledgerEntry|walletService|INSERT INTO|generate.*URL/);
+});
+test("Future additive SQL protects stable approval tier, consent and unique per-viewer photo spend reference",()=>{
+  const migration=read("../../api/prisma/migrations/20261226130000_celebrity_private_photo_foundation/migration.sql");
+  assert.match(migration,/UNIQUE \("owner_id", "approved_ordinal"\)/);
+  assert.match(migration,/"approved_ordinal" <= 2 AND "tier" = 'FREE'/);
+  assert.match(migration,/"approved_ordinal" > 2 AND "tier" = 'PREMIUM'/);
+  assert.match(migration,/NEW.approved_ordinal IS DISTINCT FROM OLD.approved_ordinal/);
+  assert.match(migration,/COALESCE\(max\("approved_ordinal"\), 0\) \+ 1/);
+  assert.match(migration,/Revoked photo remains retired/);
+  assert.match(migration,/UNIQUE \("viewer_id", "photo_id"\)/);
+  assert.match(migration,/"spend_reference" VARCHAR\(200\) NOT NULL UNIQUE/);
+  assert.match(migration,/"viewer_id" <> "owner_id"/);
+  assert.match(migration,/Entitlement requires an active approved premium photo/);
+  assert.match(migration,/FOREIGN KEY \("photo_id", "owner_id"\) REFERENCES "celebrity_private_photos"/);
+  assert.match(migration,/Verified entitlement proof is immutable/);
+  assert.equal((migration.match(/END; \$\$;/g)||[]).length,2);
+  assert.doesNotMatch(migration,/DROP TABLE|UPDATE "users"|ALTER TABLE "users"|DELETE FROM|https?:\/\//i);
+});
