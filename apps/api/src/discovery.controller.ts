@@ -1,4 +1,4 @@
-import { BadRequestException, Controller, Get, Query, UseGuards } from "@nestjs/common";
+import { BadRequestException, Controller, Get, Header, Query, UseGuards } from "@nestjs/common";
 import type { NearbyDiscoveryResponse, UserProfile } from "@uokay/contracts";
 import { CurrentUser, type UserClaims } from "./current-user.decorator.js";
 import { data } from "./http.js";
@@ -10,6 +10,18 @@ import { UserAuthGuard } from "./user-auth.guard.js";
 @UseGuards(UserAuthGuard)
 export class DiscoveryController {
   constructor(private readonly discovery: DiscoveryService) {}
+
+  @Get("premium-status")
+  @Header("Cache-Control","private, no-store")
+  async premiumStatus(@CurrentUser() user:UserClaims){return data(await this.discovery.premiumStatus(user.sub));}
+
+  @Get("smart-match")
+  @Header("Cache-Control","private, no-store")
+  async smartMatch(@CurrentUser() user:UserClaims,@Query("limit") limit?:string){return data(await this.discovery.smartMatch(user.sub,parseDiscoveryLimit(limit)));}
+
+  @Get("boosted")
+  @Header("Cache-Control","private, no-store")
+  async boosted(@CurrentUser() user:UserClaims,@Query("limit") limit?:string){return data(await this.discovery.boostedDiscovery(user.sub,parseDiscoveryLimit(limit)));}
 
   @Get("nearby")
   async nearby(

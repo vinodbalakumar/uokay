@@ -1,8 +1,9 @@
-import { Injectable } from "@nestjs/common";
+import { ForbiddenException, Inject, Injectable, Optional, ServiceUnavailableException } from "@nestjs/common";
 import type { Prisma } from "@prisma/client";
 import type { NearbyDiscoveryResponse, NearbyMatchScope, UserProfile } from "@uokay/contracts";
 import { PrismaService } from "./prisma.service.js";
 import { toUserProfile } from "./users.js";
+import { VERIFIED_PREMIUM_DISCOVERY,premiumCapability,rankSmartMatches,rankEligibleBoosts,mutuallyPreferred,type PremiumDiscoveryAdapter } from "./premium-discovery-policy.js";
 
 const PRESENCE_TTL_MS = 5 * 60 * 1000;
 const MAX_DISCOVERY_WINDOW = 500;
@@ -72,7 +73,56 @@ function nearbyScope(viewer: ApproximateLocality, candidate: ApproximateLocality
 
 @Injectable()
 export class DiscoveryService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(private readonly prisma: PrismaService,
+    @Optional() @Inject(VERIFIED_PREMIUM_DISCOVERY) private readonly premium?:PremiumDiscoveryAdapter) {}
+
+  async premiumStatus(userId:string) {
+    const viewerEligible=this.premium&&await this.prisma.user.findFirst({where:{id:userId,status:"ACTIVE",isDevelopmentSeed:false,onboardingCompleted:true,acceptedPrivacyAt:{not:null},dateOfBirth:{lte:adultBirthdateCutoff()}},select:{id:true}});
+    const adapter=viewerEligible?this.premium:undefined;
+    const [profileBoost,smartMatch]=await Promise.all([premiumCapability(adapter,userId,"PROFILE_BOOST"),premiumCapability(adapter,userId,"SMART_MATCH")]);
+    return {profileBoost,smartMatch};
+  }
+
+  /** Separate read-only route; base discovery and regular matching stay unchanged. */
+  async smartMatch(userId:string,limit:number){
+    const capability=await this.premiumStatus(userId);
+    if(!capability.smartMatch.available)throw new ServiceUnavailableException({code:"SMART_MATCH_UNAVAILABLE",message:"Smart Match is not available."});
+    if(!capability.smartMatch.entitledUntil)throw new ForbiddenException({code:"SMART_MATCH_ENTITLEMENT_REQUIRED",message:"Smart Match requires a verified entitlement."});
+    const eligible=await this.eligiblePremiumCandidates(userId);
+    return eligible?rankSmartMatches(eligible.viewer,eligible.candidates,limit):[];
+  }
+
+  /** Only an explicitly prepared premium-aware surface may render this labeled response. */
+  async boostedDiscovery(userId:string,limit:number){
+    const capability=await this.premiumStatus(userId);
+    if(!capability.profileBoost.available||!this.premium)throw new ServiceUnavailableException({code:"PROFILE_BOOST_UNAVAILABLE",message:"Profile Boost is not available."});
+    const eligible=await this.eligiblePremiumCandidates(userId);
+    if(!eligible)return [];
+    const candidates=eligible.candidates.filter(entry=>mutuallyPreferred(eligible.viewer,entry.preferences)&&entry.profile.languages.some(language=>eligible.viewer.languages.includes(language))).map(entry=>entry.profile);
+    try{
+      const grants=await this.premium.getBoostGrants(candidates.map(profile=>profile.id));
+      return rankEligibleBoosts(candidates,grants).slice(0,Math.min(Math.max(limit,1),25));
+    }catch{return rankEligibleBoosts(candidates,[]).slice(0,Math.min(Math.max(limit,1),25));}
+  }
+
+  private async eligiblePremiumCandidates(userId:string){
+    if(!this.premium)return null;
+    const viewer=await this.prisma.user.findFirst({where:{id:userId,status:"ACTIVE",isDevelopmentSeed:false,onboardingCompleted:true,acceptedPrivacyAt:{not:null},dateOfBirth:{lte:adultBirthdateCutoff()}},select:{gender:true,discoveryPreference:true,languages:true,interests:true}});
+    if(!viewer?.languages.length)return null;
+    // Start with the existing block/age/presence/call preference-aware real discovery path.
+    const profiles=await this.recommended(userId,100,{languages:viewer.languages});
+    const ids=profiles.filter(profile=>profile.presence==="AVAILABLE"&&profile.online).map(profile=>profile.id);
+    if(!ids.length)return {viewer,candidates:[]};
+    // Revalidate server-side, exclude QA seeds, require privacy consent and mutual preference.
+    const relationships=await this.prisma.userBlock.findMany({where:{OR:[{blockerId:userId},{blockedId:userId}]},select:{blockerId:true,blockedId:true}});
+    const blocked=new Set(relationships.flatMap(relation=>[relation.blockerId,relation.blockedId]));blocked.add(userId);
+    const rows=await this.prisma.user.findMany({
+      where:{id:{in:ids.filter(id=>!blocked.has(id))},status:"ACTIVE",isDevelopmentSeed:false,onboardingCompleted:true,acceptedPrivacyAt:{not:null},dateOfBirth:{lte:adultBirthdateCutoff()},lastSeenAt:{gt:new Date(Date.now()-PRESENCE_TTL_MS)},...instantCallPresenceFilter(),AND:[{OR:[{audioCallsEnabled:true},{videoCallsEnabled:true}]}],initiatedCalls:{none:{status:{in:[...ENGAGED_CALL_STATUSES]}}},receivedCalls:{none:{status:{in:[...ENGAGED_CALL_STATUSES]}}}},
+      select:{id:true,gender:true,discoveryPreference:true,languages:true,interests:true,audioCallsEnabled:true,videoCallsEnabled:true}
+    });
+    const current=new Map(rows.map(row=>[row.id,row]));
+    return {viewer,candidates:profiles.flatMap(profile=>{const preferences=current.get(profile.id);return preferences?[{profile:{...profile,languages:preferences.languages,interests:preferences.interests,audioCallsEnabled:preferences.audioCallsEnabled,videoCallsEnabled:preferences.videoCallsEnabled},preferences}]:[];})};
+  }
 
   async nearby(
     userId: string,
