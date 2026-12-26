@@ -542,7 +542,7 @@ export class RoomsService {
   }
 }
 
-export function roomSpeakerCapacity(category: RoomCategory): number { return category === "RADIO" ? 7 : 6; }
+export function roomSpeakerCapacity(category: RoomCategory): number { return category === "RADIO" ? 7 : category === "CONNECT_ROOMS" ? 3 : 6; }
 
 function isMediaRoomCategory(category: RoomCategory): boolean {
   return category === "CELEBRITY_LIVE" || category === "RADIO" || category === "FLIRT_LOUNGE_18_PLUS";

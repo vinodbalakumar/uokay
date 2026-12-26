@@ -400,14 +400,14 @@ describe("RoomsService", () => {
     await expect(service.join(listenerId, roomId)).rejects.toBeInstanceOf(ForbiddenException);
   });
 
-  it("enforces the six active speaker limit, including the host", async () => {
+  it("enforces the Connect total three active speaker limit, including the host", async () => {
     const tx = {
-      liveRoom: { findUnique: async () => ({ hostUserId: hostId, status: "LIVE" }) },
-      roomParticipant: { count: async () => 6, updateMany: async () => ({ count: 1 }) },
+      liveRoom: { findUnique: async () => ({ hostUserId: hostId, status: "LIVE", category: "CONNECT_ROOMS" }) },
+      roomParticipant: { count: async () => 3, updateMany: async () => ({ count: 1 }) },
     };
     const prisma = {
       user: { findFirst: async () => ({ id: hostId }) },
-      liveRoom: { findUnique: async () => room(6) },
+      liveRoom: { findUnique: async () => room(3) },
       userBlock: { findFirst: async () => null },
       $transaction: async (callback: (transaction: typeof tx) => Promise<unknown>) => callback(tx),
     };
@@ -415,9 +415,10 @@ describe("RoomsService", () => {
     await expect(service.promote(hostId, roomId, listenerId)).rejects.toBeInstanceOf(ConflictException);
   });
 
-  it("RADIO capacity permits six guest speakers including the next approved guest, while other rooms stay at six total", async()=>{
+  it("RADIO capacity permits six guest speakers including the next approved guest, while Connect has three total and other rooms stay at six", async()=>{
     expect(roomSpeakerCapacity("RADIO")).toBe(7);
-    for(const category of ["CONNECT_ROOMS","CELEBRITY_LIVE","FLIRT_LOUNGE_18_PLUS"] as const) expect(roomSpeakerCapacity(category)).toBe(6);
+    expect(roomSpeakerCapacity("CONNECT_ROOMS")).toBe(3);
+    for(const category of ["CELEBRITY_LIVE","FLIRT_LOUNGE_18_PLUS"] as const) expect(roomSpeakerCapacity(category)).toBe(6);
     const sentinel=new Error("simulated write boundary");
     let count=6;
     const updateMany=jest.fn(async()=>{throw sentinel;});
@@ -447,6 +448,22 @@ describe("RoomsService", () => {
     expect(updateMany).toHaveBeenCalledTimes(1);
   });
 
+  it("Connect capacity permits the second guest, rejects the third and uses serialized checks on direct and queued promotions",async()=>{
+    let count=2;const now=new Date();const sentinel=new Error("simulated write boundary");
+    const updateMany=jest.fn(async()=>{throw sentinel});
+    const tx={liveRoom:{findUnique:async()=>({hostUserId:hostId,status:"LIVE",category:"CONNECT_ROOMS"})},roomSpeakerRequest:{findFirst:async()=>({id:"request-id",roomId,userId:listenerId,status:"PENDING",createdAt:now,updatedAt:now,requester:user(listenerId)})},roomParticipant:{findMany:async()=>[{userId:hostId},{userId:listenerId}],findUnique:async()=>({role:"LISTENER",leftAt:null,user:{status:"ACTIVE"}}),count:async()=>count,updateMany},userBlock:{findFirst:async()=>null}};
+    const transaction=jest.fn(async(callback:(t:typeof tx)=>Promise<unknown>,_options:unknown)=>callback(tx));
+    const service=new RoomsService({user:{findFirst:async()=>({id:hostId})},liveRoom:{findUnique:async()=>room(2)},userBlock:{findFirst:async()=>null},$transaction:transaction} as unknown as PrismaService);
+    await expect(service.promote(hostId,roomId,listenerId)).rejects.toBe(sentinel);
+    await expect(service.resolveSpeakerRequest(hostId,roomId,"request-id","accept")).rejects.toBe(sentinel);
+    expect(updateMany).toHaveBeenCalledTimes(2);
+    expect(transaction).toHaveBeenLastCalledWith(expect.any(Function),{isolationLevel:"Serializable"});
+    count=3;
+    await expect(service.promote(hostId,roomId,listenerId)).rejects.toMatchObject({response:{code:"ROOM_SPEAKER_CAPACITY"}});
+    await expect(service.resolveSpeakerRequest(hostId,roomId,"request-id","accept")).rejects.toMatchObject({response:{code:"ROOM_SPEAKER_CAPACITY"}});
+    expect(updateMany).toHaveBeenCalledTimes(2);
+  });
+
   it("rejects speaker promotion by a non-host", async () => {
     const prisma = {
       user: { findFirst: async () => ({ id: listenerId }) },
@@ -456,15 +473,15 @@ describe("RoomsService", () => {
     await expect(service.promote(listenerId, roomId, hostId)).rejects.toBeInstanceOf(ForbiddenException);
   });
 
-  it("enforces the six-speaker limit when accepting a queued request", async () => {
+  it("enforces the three-speaker Connect limit when accepting a queued request", async () => {
     const now = new Date();
     const tx = {
-      liveRoom: { findUnique: async () => ({ hostUserId: hostId, status: "LIVE" }) },
+      liveRoom: { findUnique: async () => ({ hostUserId: hostId, status: "LIVE", category: "CONNECT_ROOMS" }) },
       roomSpeakerRequest: { findFirst: async () => ({ id: "request-id", roomId, userId: listenerId, status: "PENDING", createdAt: now, updatedAt: now, requester: user(listenerId) }) },
       roomParticipant: {
         findMany: async () => [{ userId: hostId }, { userId: listenerId }],
         findUnique: async () => ({ role: "LISTENER", leftAt: null, user: { status: "ACTIVE" } }),
-        count: async () => 6,
+        count: async () => 3,
         updateMany: async () => ({ count: 1 }),
       },
       userBlock: { findFirst: async () => null },

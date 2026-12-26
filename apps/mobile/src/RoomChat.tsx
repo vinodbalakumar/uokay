@@ -59,8 +59,8 @@ export function RoomChat({ session, roomId, isMember, roomLive, onReport }: { se
       {messages.length === 0 ? <Text style={styles.empty}>No messages yet. Say hello to the room.</Text> : messages.map((message) => {
         const mine = message.sender.id === session.user.id;
         return <View key={message.id} style={[styles.message, mine && styles.mine]}>
-          <View style={styles.messageTop}><Text style={styles.sender}>{mine ? "You" : message.sender.nickname}</Text>{!mine ? <Pressable accessibilityRole="button" accessibilityLabel={`Report ${message.sender.nickname}`} onPress={() => onReport(message.sender)} hitSlop={8}><Ionicons name="flag-outline" size={15} color={colors.error} /></Pressable> : null}</View>
-          <Text style={styles.body}>{message.body}</Text>
+          <View style={styles.messageTop}><Text translateContent={mine} style={styles.sender}>{mine ? "You" : message.sender.nickname}</Text>{!mine ? <Pressable accessibilityRole="button" accessibilityLabel={`Report ${message.sender.nickname}`} onPress={() => onReport(message.sender)} hitSlop={8}><Ionicons name="flag-outline" size={15} color={colors.error} /></Pressable> : null}</View>
+          <Text translateContent={false} style={styles.body}>{message.body}</Text>
           <Text style={styles.time}>{new Date(message.createdAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</Text>
         </View>;
       })}

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { API_ROUTES } from "@uokay/contracts";
-import { creatorCallModes, creatorCountry, filterCreatorCountry, connectRoomRows, directoryResponseCurrent, filterCreatorDirectory } from "../src/creator-discovery-view.ts";
+import { creatorCallModes, creatorCountry, filterCreatorCountry, connectRoomRows, directoryResponseCurrent, filterCreatorDirectory, connectRoomGuests, connectRoomSpeakerCapacity, connectRoomColumns } from "../src/creator-discovery-view.ts";
 
 const apiSource = await readFile(new URL("../src/services/api.ts", import.meta.url), "utf8");
 const creatorScreen = await readFile(new URL("../src/CelebrityConnectScreen.tsx", import.meta.url), "utf8");
@@ -130,4 +130,26 @@ test("room back preserves its original directory and profile details do not plac
  assert.match(app,/setScreen\(roomReturnRef.current\)/);
  assert.match(creatorScreen,/onPress=\{\(\)=>setDetailId\(item.id\)\}/);
  assert.match(creatorScreen,/setDetailId\(null\);return true/);
+});
+
+test("Connect reference layout uses two real guest seats, overflow on a legacy server and responsive columns",async()=>{
+ const speakers=[{role:"HOST",user:{id:"host"},joinedAt:"1"},{role:"LISTENER",user:{id:"listener"},joinedAt:"2"},{role:"SPEAKER",user:{id:"a"},joinedAt:"3"},{role:"SPEAKER",user:{id:"b"},joinedAt:"4"},{role:"SPEAKER",user:{id:"c"},joinedAt:"5"}];
+ assert.deepEqual(connectRoomGuests(speakers,"host").map(p=>p.user.id),["a","b","c"]);
+ assert.equal(connectRoomSpeakerCapacity(3),3); assert.equal(connectRoomSpeakerCapacity(undefined),6); assert.equal(connectRoomSpeakerCapacity(6),6);
+ assert.equal(connectRoomColumns(280,1),1);assert.equal(connectRoomColumns(330,1),2);assert.equal(connectRoomColumns(700,1.5),1);
+ const directory=await readFile(new URL("../src/ConnectRoomDirectory.tsx",import.meta.url),"utf8");
+ const stage=await readFile(new URL("../src/ConnectRoomDetail.tsx",import.meta.url),"utf8");
+ const app=await readFile(new URL("../App.tsx",import.meta.url),"utf8");
+ assert.match(directory,/connectRoomGuests\(room.speakers,room.host.id\).slice\(0,2\)/);
+ assert.match(directory,/variant="portrait"/); assert.match(directory,/>Join Room<\/Text>/);
+ assert.match(stage,/const slots=\[guests\[0\]\?\?null,guests\[1\]\?\?null\]/);
+ assert.match(stage,/const overflow=guests.slice\(2\)/);
+ assert.match(stage,/room.speakerCapacity/);assert.match(stage,/maxSpeakers=\{capacity\} waitlist mediaReady=\{media\}/);
+ assert.match(stage,/room.provider==="LIVEKIT_LOCAL"/);assert.match(stage,/Room chat · Audio unavailable/);
+ assert.match(stage,/getMemberFollow\(session,room.host.id\)/);
+ assert.match(stage,/<RoomChat[^>]*isMember=\{Boolean\(member\)\}/);assert.match(stage,/<Modal visible=\{exit\}/);
+ assert.match(stage,/if\(host\)onEnd\(\);else onLeave\(\)/);
+ assert.doesNotMatch(stage,/RoomGifts|sendGift|priority|rankings|timer|pricePerMinute|Unlock/i);
+ assert.match(app,/activeRoom.category === "CONNECT_ROOMS" && session \? <ConnectRoomDetail/);
+ assert.match(app,/roomCategoryPage = session \? <ConnectRoomDirectory/);
 });

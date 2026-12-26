@@ -62,6 +62,15 @@ export const colors = {
     spotlightMicStand: "#FDF6E3",
     goldHighlight: "#F5D391",
   },
+  connectRoomStage: {
+    indigo: "#26336D",
+    navy: "#14234D",
+    pink: "#B64683",
+    rose: "#FFD1E7",
+    ice: "#C9DFFF",
+    border: "#849BD2",
+    panel: "#334776",
+  },
   radioStage: {
     cafe: "#2E2028",
     cafeWarm: "#53353D",

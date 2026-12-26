@@ -38,3 +38,10 @@ export function connectRoomRows(rooms:readonly LiveRoomSummary[],language="all")
 export function directoryResponseCurrent(request:{scope:number;sequence:number;token:string},current:{scope:number;sequence:number;token:string}):boolean{
   return request.scope===current.scope&&request.sequence===current.sequence&&request.token===current.token;
 }
+
+/** Connect uses two visual guest seats; older servers may retain six total speakers. */
+export function connectRoomSpeakerCapacity(capacity?: number): number {return capacity===3?3:6;}
+export function connectRoomGuests<T extends {role:string;user:{id:string};joinedAt:string}>(speakers:readonly T[],hostId:string) {
+  return speakers.filter(s=>s.role==="SPEAKER"&&s.user.id!==hostId).sort((a,b)=>a.joinedAt.localeCompare(b.joinedAt)||a.user.id.localeCompare(b.user.id));
+}
+export function connectRoomColumns(width:number,fontScale:number):1|2{return Number.isFinite(width)&&width>=300&&fontScale<=1.35?2:1;}
