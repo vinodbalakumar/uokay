@@ -4,8 +4,10 @@ import { ScrollView, StyleSheet, View } from "react-native";
 import { LocalizedPressable as Pressable, LocalizedText as Text } from "./localization";
 import { drawPromptIndex, promptCategories, type PromptCategory } from "./conversation-game";
 import { colors, radius, sizes } from "./theme";
+import { ConversationStarters } from "./ConversationStarters";
 
 export function ConversationGames({ onBack }: { onBack: () => void }) {
+  const [tool, setTool] = useState<"starters" | "game">("starters");
   const [categoryId, setCategoryId] = useState<PromptCategory>("warm-up");
   const [usedIndices, setUsedIndices] = useState<number[]>([]);
   const [promptIndex, setPromptIndex] = useState<number | null>(null);
@@ -25,6 +27,11 @@ export function ConversationGames({ onBack }: { onBack: () => void }) {
 
   return <ScrollView contentContainerStyle={styles.page}>
     <Pressable accessibilityRole="button" accessibilityLabel="Back home" onPress={onBack} style={styles.back}><Text style={styles.backGlyph}>{"<"}</Text></Pressable>
+    <View accessibilityRole="tablist" style={styles.toolTabs}>
+      <Pressable accessibilityRole="tab" accessibilityState={{selected:tool==="starters"}} onPress={()=>setTool("starters")} style={[styles.toolTab,tool==="starters"&&styles.categorySelected]}><Text style={[styles.categoryText,tool==="starters"&&styles.categoryTextSelected]}>Conversation starters</Text></Pressable>
+      <Pressable accessibilityRole="tab" accessibilityState={{selected:tool==="game"}} onPress={()=>setTool("game")} style={[styles.toolTab,tool==="game"&&styles.categorySelected]}><Text style={[styles.categoryText,tool==="game"&&styles.categoryTextSelected]}>Conversation game</Text></Pressable>
+    </View>
+    {tool === "starters" ? <ConversationStarters /> : <>
     <View style={styles.heading}><View style={styles.icon}><Ionicons name="sparkles-outline" size={22} color={colors.primaryButton} /></View><View style={{ flex: 1 }}><Text style={styles.eyebrow}>CONVERSATION GAME</Text><Text style={styles.title}>Pick a prompt.</Text></View></View>
     <Text style={styles.body}>Take turns answering. Pass on any card and keep the conversation comfortable for both of you.</Text>
     <View accessibilityRole="tablist" style={styles.categories}>{promptCategories.map((item) => <Pressable key={item.id} accessibilityRole="tab" accessibilityState={{ selected: categoryId === item.id }} onPress={() => selectCategory(item.id)} style={[styles.category, categoryId === item.id && styles.categorySelected]}><Text style={[styles.categoryText, categoryId === item.id && styles.categoryTextSelected]}>{item.label}</Text></Pressable>)}</View>
@@ -36,6 +43,7 @@ export function ConversationGames({ onBack }: { onBack: () => void }) {
     <Pressable accessibilityRole="button" onPress={drawNext} style={({ pressed }) => [styles.button, pressed && { opacity: 0.78 }]}><Ionicons name={promptIndex === null ? "play" : "shuffle-outline"} size={19} color={colors.textPrimary} /><Text style={styles.buttonText}>{promptIndex === null ? "Start a round" : "Next prompt"}</Text></Pressable>
     {promptIndex !== null && usedIndices.length === category.prompts.length ? <Text style={styles.roundNote}>You have seen every card in this set. Next starts a fresh round.</Text> : null}
     <View style={styles.localNotice}><Ionicons name="phone-portrait-outline" size={17} color={colors.primaryButton} /><Text style={styles.localText}>Local game · prompts stay on this device and are not sent to UOkay.</Text></View>
+    </>}
   </ScrollView>;
 }
 
@@ -48,6 +56,8 @@ const styles = StyleSheet.create({
   eyebrow: { color: colors.primaryButton, fontSize: 10, fontWeight: "800", letterSpacing: 1.3 },
   title: { color: colors.textPrimary, fontSize: 27, fontWeight: "800", marginTop: 2 },
   body: { color: colors.textMuted, fontSize: 14, lineHeight: 21 },
+  toolTabs: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  toolTab: { flexGrow: 1, minHeight: sizes.touchTarget, alignItems: "center", justifyContent: "center", borderRadius: 15, backgroundColor: colors.white, borderWidth: 1, borderColor: colors.border, paddingHorizontal: 12, paddingVertical: 9 },
   categories: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   category: { borderRadius: 30, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white, paddingHorizontal: 13, paddingVertical: 9 },
   categorySelected: { backgroundColor: colors.pinkSurface, borderColor: colors.primary },
