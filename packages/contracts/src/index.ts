@@ -261,6 +261,8 @@ export interface CreatorFollowResult {
 
 /** Public profile for an admin-approved creator application. No verification or schedule is implied. */
 export interface CreatorDiscoveryProfile extends UserProfile {
+  /** A featured-only preview has no approved creator or active temporary host to follow. */
+  followUnavailable?: true;
   /** Optional ISO-3166 approximate country, only when the creator has enabled public location sharing. */
   publicCountryCode?: string | null;
   displayName: string;

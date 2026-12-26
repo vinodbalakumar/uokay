@@ -153,3 +153,34 @@ test("Connect reference layout uses two real guest seats, overflow on a legacy s
  assert.match(app,/activeRoom.category === "CONNECT_ROOMS" && session \? <ConnectRoomDetail/);
  assert.match(app,/roomCategoryPage = session \? <ConnectRoomDirectory/);
 });
+
+test("Celebrity Connect puts country choices before search and uses the approved profile image with a real avatar overlap", () => {
+  const header = creatorScreen.slice(creatorScreen.indexOf("const header ="), creatorScreen.indexOf("const empty ="));
+  assert.match(header,/Celebrity Connect[\s\S]*celebrity-countries[\s\S]*celebrity-search/);
+  assert.doesNotMatch(header,/celebrity-connect\.jpg|styles\.hero/);
+  assert.match(creatorScreen,/resolveAvatarImageSource\(avatarUrl\)/);
+  assert.match(creatorScreen,/CreatorCover avatarUrl=\{item\.avatarUrl\}/);
+  assert.doesNotMatch(creatorScreen,/blurRadius|followerCount/);
+  assert.match(creatorScreen,/overlap: \{ marginTop: -50/);
+});
+
+test("QA preview does not grant a public badge, gallery, Follow privilege or a live indicator", () => {
+  assert.match(creatorScreen,/!isQaOnly && item\.celebrityApproved === true/);
+  assert.match(creatorScreen,/!detail\.featuredCelebrity && detail\.celebrityApproved/);
+  assert.match(creatorScreen,/item\.followUnavailable && !item\.isFollowing/);
+  assert.match(creatorScreen,/discoveryAvailable && item\.liveRoom \? <View style=\{styles.coverLive\}/);
+  assert.match(creatorScreen,/const statusText = presenceLabel\(item.presence\)/);
+});
+
+test("creator profile has its own About view and Back retains country, search and category", () => {
+  const profile = creatorScreen.slice(creatorScreen.indexOf("if (detailId) return"),creatorScreen.indexOf('testID="celebrity-directory"'));
+  assert.match(profile,/celebrity-profile[\s\S]*Back to creators[\s\S]*setDetailId\(null\)/);
+  assert.doesNotMatch(profile,/setCountry|setFilter|setQuery|onCall\(/);
+  assert.match(creatorScreen,/inProfile \? <View style=\{styles.about\}>[\s\S]*>About</);
+});
+
+test("personal call controls state missing rates per mode and cannot inherit random pricing", () => {
+  const controls = creatorScreen.slice(creatorScreen.indexOf("modes.map(mode"),creatorScreen.indexOf("The creator must accept your call"));
+  assert.match(controls,/Audio Call[\s\S]*Video Call[\s\S]*Rate unavailable/);
+  assert.doesNotMatch(controls,/ratesPerMinute|randomConnect|UCoins|unlock/i);
+});

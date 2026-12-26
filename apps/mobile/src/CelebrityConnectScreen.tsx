@@ -4,6 +4,7 @@ import type { AuthSession, CallMode, CreatorDiscoveryProfile } from "@uokay/cont
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, AppState, FlatList, Image, ScrollView, StyleSheet, View, useWindowDimensions } from "react-native";
 import { ApiRequestError, followCreator, getCreatorDiscovery, getCreatorPhotoReadiness, unfollowCreator } from "./services/api";
+import { resolveAvatarImageSource } from "./avatar-image";
 import { ProfileAvatar } from "./ProfileAvatar";
 import { colors, radius, shadows, sizes, typography } from "./theme";
 import { LocalizedPressable as Pressable, LocalizedText as Text, LocalizedTextInput as TextInput } from "./localization";
@@ -28,6 +29,15 @@ const filters: readonly { value: CreatorDiscoveryFilter; label: string; icon: ke
   { value: "AVAILABLE", label: "Available", icon: "checkmark-circle-outline" },
   { value: "FOLLOWING", label: "Following", icon: "heart-outline" },
 ];
+
+// The directory only authorizes a profile image. Never substitute a private gallery asset.
+function CreatorCover({ avatarUrl }: { avatarUrl: string | null }) {
+  const source = resolveAvatarImageSource(avatarUrl);
+  const [failedUri, setFailedUri] = useState<string>();
+  if (!source || failedUri === source.uri) return <Ionicons name="person-outline" color={colors.secondaryPressed} size={52} />;
+  return <Image source={source} onError={() => setFailedUri(source.uri)} accessible={false}
+    resizeMode="cover" style={StyleSheet.absoluteFill} />;
+}
 
 /** Displays only API-approved/explicitly assigned creator profiles and server-reported room presence. */
 export function CelebrityConnectScreen({ session, onBack, onJoinRoom, onCall, registerInlineBack }: CelebrityConnectProps) {
@@ -93,34 +103,51 @@ export function CelebrityConnectScreen({ session, onBack, onJoinRoom, onCall, re
   };
   const countryLabel=(value:string)=>value==="unknown"?"Location not available":value==="all"?"All countries":countryEnglishName(value);
   const countries=useMemo(()=>["all",...Array.from(new Set(creators.map(creatorCountry))).sort((a,b)=>a==="unknown"?1:b==="unknown"?-1:countryEnglishName(a).localeCompare(countryEnglishName(b)))],[creators]);
-  const visibleCreators = useMemo(() => filterCreatorCountry(filterCreatorDirectory(creators, filter, query),country).sort((a,b)=>creatorCountry(a).localeCompare(creatorCountry(b))), [creators, filter, query,country]);
-  const liveCount = useMemo(() => creators.filter(item => Boolean(item.liveRoom)).length, [creators]);
+  const matching = useMemo(() => filterCreatorCountry(filterCreatorDirectory(creators, "ALL", query), country), [creators, query, country]);
+  const visibleCreators = useMemo(() => filterCreatorDirectory(matching, filter, ""), [matching, filter]);
+  const liveCount = fresh && foreground && !error ? matching.filter(item => item.liveRoom).length : 0;
 
   const renderCreator = ({ item }: { item: CreatorDiscoveryProfile }) => {
-    const statusText = item.liveRoom ? "Live now" : presenceLabel(item.presence);
-    const statusColor = item.liveRoom ? colors.primaryButton : presenceColor(item.presence);
+    const inProfile = detailId === item.id;
+    const statusText = presenceLabel(item.presence);
+    const statusColor = presenceColor(item.presence);
     const modes = creatorCallModes(item);
     const followBusy = busyCreatorIds.has(item.id);
+    const followUnavailable = item.followUnavailable && !item.isFollowing;
     const availableLocation = publicLocationPresentation(item.showLocation, item.locationName);
     const discoveryAvailable = fresh && foreground && !error;
-    const isQaOnly = item.qaTemporary === true || (item.featuredCelebrity === true && item.celebrityApproved !== true);
+    const isQaOnly = item.qaTemporary === true || item.featuredCelebrity === true;
 
-    return <View style={[styles.card, columns === 2 && styles.cardWide]}>
-      {item.avatarUrl?<Pressable accessibilityRole="button" accessibilityLabel={`View ${item.displayName} profile`} onPress={()=>setDetailId(item.id)} style={styles.cover}><Image source={{uri:item.avatarUrl}} blurRadius={22} accessible={false} resizeMode="cover" style={StyleSheet.absoluteFill}/><Image source={{uri:item.avatarUrl}} accessible={false} resizeMode="contain" style={styles.coverPhoto}/>{discoveryAvailable&&item.liveRoom?<View style={styles.coverLive}><Text style={styles.coverLiveText}>LIVE</Text></View>:null}</Pressable>:null}
-      <Pressable accessibilityRole="button" accessibilityLabel={`View ${item.displayName} profile`} onPress={()=>setDetailId(item.id)} style={[styles.creatorTop,item.avatarUrl&&styles.overlap]}>
-        <ProfileAvatar imageUri={item.avatarUrl} fallbackImageUri={item.defaultAvatar?.assetKey} displayName={item.displayName} gender={item.gender} size={74} online={discoveryAvailable&&item.presence==="AVAILABLE"} />
-        <View style={styles.creatorDetails}>
-          <Text translateContent={false} numberOfLines={2} style={styles.name}>{item.displayName}{typeof item.age === "number" ? `, ${item.age}` : ""}</Text>
-          {item.celebrityApproved === true ? <View accessibilityLabel="Administrator-approved celebrity, not identity verification" style={styles.celebrityBadge}><Ionicons name="star" size={12} color={colors.secondaryPressed} /><Text style={styles.celebrityBadgeText}>Celebrity</Text></View> : null}
-          <Text style={styles.creatorLabel}>{isQaOnly ? "Temporary QA creator access" : "Application approved · not identity verified"}</Text>
-          <View style={[styles.presenceRow, item.liveRoom && discoveryAvailable && styles.livePresence]}><View style={[styles.dot, { backgroundColor: discoveryAvailable ? statusColor : colors.offlineStatus }]} /><Text style={[styles.presence, item.liveRoom && discoveryAvailable && styles.livePresenceText]}>{discoveryAvailable ? statusText : "Status unavailable"}</Text></View>
-          {item.languages.length > 0 ? <View style={styles.metaRow}><Ionicons name="globe-outline" size={14} color={colors.secondaryPressed} /><Text translateContent={false} numberOfLines={2} style={styles.meta}>{item.languages.join(" · ")}</Text></View> : null}
-          {availableLocation ? <View accessibilityLabel={availableLocation.accessibilityLabel} style={styles.metaRow}><Ionicons name="location-outline" size={14} color={colors.primaryButton} /><Text translateContent={false} style={styles.meta}>{availableLocation.text}</Text></View> : null}
-          <Text style={styles.countryText}>{creatorCountry(item)==="unknown"?countryLabel("unknown"):`Approx. ${countryLabel(creatorCountry(item))}`}</Text>
+    return <View style={[styles.card, !inProfile && columns === 2 && styles.cardWide]}>
+      <Pressable testID={`creator-profile-${item.id}`} disabled={inProfile} accessible={!inProfile}
+        accessibilityRole={inProfile ? undefined : "button"}
+        accessibilityLabel={inProfile ? undefined : `View ${item.displayName} profile. ${discoveryAvailable ? statusText : "Status unavailable"}`}
+        onPress={()=>setDetailId(item.id)}>
+        <View style={[styles.cover, inProfile && styles.profileCover]}>
+          <CreatorCover avatarUrl={item.avatarUrl} />
+          {discoveryAvailable && item.liveRoom ? <View style={styles.coverLive}><Text style={styles.coverLiveText}>LIVE</Text></View> : null}
         </View>
-        <Ionicons name="chevron-forward" size={18} color={colors.secondaryPressed}/>
+        <View style={styles.creatorTop}>
+          <View style={styles.overlap}>
+            <ProfileAvatar imageUri={item.avatarUrl} fallbackImageUri={item.defaultAvatar?.assetKey} displayName={item.displayName}
+              gender={item.gender} size={76} online={discoveryAvailable && item.presence === "AVAILABLE"} />
+          </View>
+          <View style={styles.creatorDetails}>
+            <Text translateContent={false} numberOfLines={2} style={styles.name}>{item.displayName}{typeof item.age === "number" ? `, ${item.age}` : ""}</Text>
+            {!isQaOnly && item.celebrityApproved === true ? <View accessibilityLabel="Administrator-approved celebrity, not identity verification" style={styles.celebrityBadge}><Ionicons name="star" size={12} color={colors.secondaryPressed} /><Text style={styles.celebrityBadgeText}>Celebrity</Text></View> : null}
+            <Text style={styles.creatorLabel}>{item.qaTemporary ? "Temporary QA creator access" : isQaOnly ? "QA preview" : "Application approved · not identity verified"}</Text>
+            <View style={styles.presenceRow}><View style={[styles.dot, { backgroundColor: discoveryAvailable ? statusColor : colors.offlineStatus }]} /><Text style={styles.presence}>{discoveryAvailable ? statusText : "Status unavailable"}</Text></View>
+            {item.languages.length > 0 ? <View style={styles.metaRow}><Ionicons name="globe-outline" size={14} color={colors.secondaryPressed} /><Text translateContent={false} numberOfLines={2} style={styles.meta}>{item.languages.join(" · ")}</Text></View> : null}
+            {availableLocation ? <View accessibilityLabel={availableLocation.accessibilityLabel} style={styles.metaRow}><Ionicons name="location-outline" size={14} color={colors.primaryButton} /><Text translateContent={false} style={styles.meta}>{availableLocation.text}</Text></View> : null}
+            <Text style={styles.countryText}>{creatorCountry(item)==="unknown"?countryLabel("unknown"):`Approx. ${countryLabel(creatorCountry(item))}`}</Text>
+          </View>
+          {!inProfile ? <Ionicons name="chevron-forward" size={18} color={colors.secondaryPressed} /> : null}
+        </View>
       </Pressable>
-      {!item.liveRoom && item.bio?.trim() ? <Text translateContent={false} numberOfLines={2} style={styles.bio}>{item.bio.trim()}</Text> : null}
+      {inProfile ? <View style={styles.about}>
+        <Text accessibilityRole="header" style={styles.personalCallTitle}>About</Text>
+        <Text translateContent={false} style={styles.bio}>{item.bio?.trim() || "No introduction available"}</Text>
+      </View> : null}
 
       {item.liveRoom && discoveryAvailable ? <View style={styles.roomRow}>
         <View style={styles.roomIcon}><Ionicons name={item.liveRoom.mediaMode === "AUDIO" ? "radio-outline" : "videocam-outline"} size={22} color={colors.primaryButton} /></View>
@@ -131,20 +158,24 @@ export function CelebrityConnectScreen({ session, onBack, onJoinRoom, onCall, re
       </View> : null}
 
       <View style={styles.actions}>
-        <Pressable testID={`creator-follow-${item.id}`} accessibilityRole="button" accessibilityLabel={item.isFollowing ? `Unfollow ${item.displayName}` : `Follow ${item.displayName}`} accessibilityState={{ disabled: followBusy || !discoveryAvailable, selected: item.isFollowing }} disabled={followBusy || !discoveryAvailable} onPress={() => void toggleFollow(item)} style={({ pressed }) => [styles.follow, item.isFollowing && styles.following, followBusy && styles.disabled, pressed && styles.pressed]}>
+        <Pressable testID={`creator-follow-${item.id}`} accessibilityRole="button" accessibilityLabel={followUnavailable ? "Follow unavailable" : item.isFollowing ? `Unfollow ${item.displayName}` : `Follow ${item.displayName}`} accessibilityState={{ disabled: followBusy || !discoveryAvailable || followUnavailable, selected: item.isFollowing }} disabled={followBusy || !discoveryAvailable || followUnavailable} onPress={() => void toggleFollow(item)} style={({ pressed }) => [styles.follow, item.isFollowing && styles.following, (followBusy || followUnavailable) && styles.disabled, pressed && styles.pressed]}>
           {followBusy ? <ActivityIndicator size="small" color={colors.primaryButton} /> : <Ionicons name={item.isFollowing ? "heart" : "heart-outline"} size={19} color={colors.primaryButton} />}
-          <Text style={styles.followText}>{item.isFollowing ? "Following" : "Follow"}</Text>
+          <Text style={styles.followText}>{followUnavailable ? "Follow unavailable" : item.isFollowing ? "Following" : "Follow"}</Text>
         </Pressable>
         {item.liveRoom && onJoinRoom && discoveryAvailable ? <Pressable testID={`creator-join-${item.id}`} accessibilityRole="button" accessibilityLabel={`Join live ${item.liveRoom.mediaMode.toLowerCase()} broadcast ${item.liveRoom.title}`} onPress={() => onJoinRoom(item.liveRoom!.id, item.liveRoom!.mediaMode)} style={({ pressed }) => [styles.join, pressed && styles.pressed]}><Ionicons name="radio-outline" size={18} color={colors.white} /><Text style={styles.joinText}>Join Live</Text></Pressable> : null}
       </View>
 
       {discoveryAvailable && modes.length > 0 && onCall ? <View style={styles.personalCall}>
-        <Text style={styles.personalCallTitle}>Personal call · Rate unavailable</Text>
+        <Text style={styles.personalCallTitle}>Personal calls</Text>
         <View style={styles.actions}>
           {modes.map(mode => {
             const enabled = callerAllowsCallMode(session.user, mode);
-            return <Pressable key={mode} testID={`creator-call-${mode.toLowerCase()}-${item.id}`} accessibilityRole="button" accessibilityLabel={`Request ${mode.toLowerCase()} call with ${item.displayName}; they must accept the call`} accessibilityHint={enabled ? undefined : callerCallModeDisabledHint(mode)} accessibilityState={{ disabled: !enabled }} disabled={!callerAllowsCallMode(session.user, mode)} onPress={() => onCall(item, mode)} style={({ pressed }) => [styles.call, mode === "AUDIO" ? styles.audio : styles.video, !enabled && styles.callDisabled, pressed && enabled && styles.pressed]}>
-              <Ionicons name={mode === "AUDIO" ? "call-outline" : "videocam-outline"} size={17} color={!enabled ? colors.textMuted : mode === "AUDIO" ? colors.primaryButton : colors.secondaryPressed} /><Text style={[styles.callText, { color: !enabled ? colors.textMuted : mode === "AUDIO" ? colors.primaryButton : colors.secondaryPressed }]}>{mode === "AUDIO" ? "Audio Call" : "Video Call"}{"\n"}Rate unavailable</Text>
+            return <Pressable key={mode} testID={`creator-call-${mode.toLowerCase()}-${item.id}`} accessibilityRole="button" accessibilityLabel={`Request ${mode.toLowerCase()} call with ${item.displayName}. Rate unavailable. They must accept the call`} accessibilityHint={enabled ? undefined : callerCallModeDisabledHint(mode)} accessibilityState={{ disabled: !enabled }} disabled={!callerAllowsCallMode(session.user, mode)} onPress={() => onCall(item, mode)} style={({ pressed }) => [styles.call, mode === "AUDIO" ? styles.audio : styles.video, !enabled && styles.callDisabled, pressed && enabled && styles.pressed]}>
+              <Ionicons name={mode === "AUDIO" ? "call-outline" : "videocam-outline"} size={19} color={enabled ? colors.white : colors.textMuted} />
+              <View style={styles.callCopy}>
+                <Text style={[styles.callText, !enabled && styles.muted]}>{mode === "AUDIO" ? "Audio Call" : "Video Call"}</Text>
+                <Text style={[styles.rate, !enabled && styles.muted]}>Rate unavailable</Text>
+              </View>
             </Pressable>;
           })}
         </View>
@@ -156,27 +187,28 @@ export function CelebrityConnectScreen({ session, onBack, onJoinRoom, onCall, re
   const header = <>
     <View style={styles.header}>
       <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={onBack} style={styles.iconButton}><Ionicons name="chevron-back" size={23} color={colors.textPrimary} /></Pressable>
-      <View style={styles.logo}><UOkayLogo width={94} height={42} /></View>
+      <View style={styles.logo}>
+        <UOkayLogo width={72} height={30} />
+        <Text accessibilityRole="header" style={styles.headerTitle}>Celebrity Connect</Text>
+      </View>
       <Pressable accessibilityRole="button" accessibilityLabel="Refresh creator profiles" accessibilityState={{ disabled: refreshing }} disabled={refreshing} onPress={() => void refresh(true)} style={[styles.iconButton, refreshing && styles.disabled]}>{refreshing ? <ActivityIndicator size="small" color={colors.primaryButton} /> : <Ionicons name="refresh-outline" size={21} color={colors.primaryButton} />}</Pressable>
     </View>
-    <View style={styles.hero}>
-      <View style={styles.heroCopy}>
-        <View style={styles.heroKicker}><Ionicons name="sparkles-outline" size={15} color={colors.coins} /><Text style={styles.heroKickerText}>CREATOR CONNECT</Text></View>
-        <Text style={styles.heroTitle}>Celebrity Connect</Text>
-        <Text style={styles.heroSubtitle}>Connect with your favourite creators.</Text>
-      </View>
-      <Image source={require("../assets/rooms/celebrity-connect.jpg")} accessible={false} resizeMode="cover" style={styles.heroImage} />
-    </View>
+    <ScrollView horizontal testID="celebrity-countries" showsHorizontalScrollIndicator={false} contentContainerStyle={styles.countryFilters}>
+      {countries.map(value => <Pressable key={value} accessibilityRole="radio" accessibilityState={{ checked: country === value }}
+        onPress={() => setCountry(value)} style={[styles.filter, country === value && styles.countrySelected]}>
+        <Ionicons name="globe-outline" size={16} color={country === value ? colors.white : colors.secondaryPressed} />
+        <Text style={[styles.filterText, country === value && styles.filterTextSelected]}>{countryLabel(value)}</Text>
+      </Pressable>)}
+    </ScrollView>
     <View style={styles.searchBox}>
       <Ionicons name="search-outline" size={21} color={colors.textMuted} />
       <TextInput testID="celebrity-search" value={query} onChangeText={setQuery} placeholder="Search creators or language" placeholderTextColor={colors.textMuted} accessibilityLabel="Search creators or language" returnKeyType="search" autoCapitalize="none" autoCorrect={false} maxLength={80} style={styles.searchInput} />
       {query.length > 0 ? <Pressable accessibilityRole="button" accessibilityLabel="Clear creator search" onPress={() => setQuery("")} style={styles.clearSearch}><Ionicons name="close-circle-outline" size={20} color={colors.textMuted} /></Pressable> : null}
     </View>
-    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.countryFilters}>{countries.map(value=><Pressable key={value} accessibilityRole="radio" accessibilityState={{checked:country===value}} onPress={()=>setCountry(value)} style={[styles.filter,country===value&&styles.filterSelected]}><Ionicons name="globe-outline" size={16} color={country===value?colors.white:colors.secondaryPressed}/><Text style={[styles.filterText,country===value&&styles.filterTextSelected]}>{countryLabel(value)}</Text></Pressable>)}</ScrollView>
-    <View style={styles.filters}>{filters.map(({ value, label, icon }) => {
+    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filters}>{filters.map(({ value, label, icon }) => {
       const active = filter === value;
       return <Pressable key={value} testID={`celebrity-filter-${value.toLowerCase()}`} accessibilityRole="radio" accessibilityState={{ checked: active }} onPress={() => setFilter(value)} style={[styles.filter, active && styles.filterSelected]}><Ionicons name={icon} size={16} color={active ? colors.white : colors.textSecondary} /><Text style={[styles.filterText, active && styles.filterTextSelected]}>{label}{value === "LIVE" && !error && liveCount > 0 ? ` (${liveCount})` : ""}</Text></Pressable>;
-    })}</View>
+    })}</ScrollView>
     <View style={styles.sectionHeading}><Text style={styles.title}>{filter === "LIVE" ? "Live now" : filter === "AVAILABLE" ? "Available creators" : filter === "FOLLOWING" ? "Following" : "Discover creators"}</Text>{!loading && !error ? <Text style={styles.resultCount}>{visibleCreators.length}</Text> : null}</View>
     {error ? <View accessibilityRole="alert" style={styles.errorCard}><View style={styles.errorCopy}><Text style={styles.error}>{error}</Text><Text style={styles.errorDetail}>Refresh to check current availability.</Text></View><Pressable accessibilityRole="button" onPress={() => void refresh()} style={styles.retryButton}><Text style={styles.retry}>Retry</Text></Pressable></View> : null}
     {followError ? <View accessibilityRole="alert" style={styles.errorCard}><Text style={styles.error}>{followError}</Text><Pressable accessibilityRole="button" accessibilityLabel="Dismiss follow error" onPress={() => setFollowError("")} style={styles.retryButton}><Ionicons name="close" size={20} color={colors.error} /></Pressable></View> : null}
@@ -191,7 +223,23 @@ export function CelebrityConnectScreen({ session, onBack, onJoinRoom, onCall, re
     </View>;
 
   const detail=creators.find(item=>item.id===detailId);
-  if(detailId)return <View style={styles.screen}><ScrollView style={styles.directory} contentContainerStyle={styles.list}><View style={styles.header}><Pressable accessibilityRole="button" accessibilityLabel="Back to creators" onPress={()=>setDetailId(null)} style={styles.iconButton}><Ionicons name="chevron-back" size={23} color={colors.textPrimary}/></Pressable><UOkayLogo width={94} height={42}/><View style={{width:sizes.touchTarget}}/></View>{detail?<>{renderCreator({item:detail})}<View style={styles.card}><Text style={styles.title}>About</Text><Text translateContent={false} style={styles.bio}>{detail.bio?.trim()||"No introduction available"}</Text></View>{detail.celebrityApproved===true&&!detail.qaTemporary?<CelebrityPhotoAvailability key={session.user.id+":"+detail.id} session={session} creatorId={detail.id}/>:null}</>:<Text style={styles.error}>Creator is no longer available.</Text>}</ScrollView></View>;
+  if (detailId) return <View style={styles.screen}>
+    <ScrollView testID="celebrity-profile" style={[styles.directory, styles.profile]} contentContainerStyle={styles.list}>
+      <View style={styles.header}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Back to creators" onPress={() => setDetailId(null)} style={styles.iconButton}>
+          <Ionicons name="chevron-back" size={23} color={colors.textPrimary} />
+        </Pressable>
+        <Text accessibilityRole="header" style={styles.headerTitle}>Creator profile</Text>
+        <View style={{ width: sizes.touchTarget }} />
+      </View>
+      {error || followError ? <Text accessibilityRole="alert" style={styles.error}>{error || followError}</Text> : null}
+      {detail ? <>
+        {renderCreator({ item: detail })}
+        {fresh && foreground && !error && !detail.featuredCelebrity && detail.celebrityApproved===true&&!detail.qaTemporary?<CelebrityPhotoAvailability
+          key={session.user.id + ":" + detail.id} session={session} creatorId={detail.id} /> : null}
+      </> : <Text style={styles.error}>Creator is no longer available.</Text>}
+    </ScrollView>
+  </View>;
   return <View style={styles.screen} onLayout={event => setMeasuredWidth(event.nativeEvent.layout.width)}>
     <FlatList testID="celebrity-directory" data={visibleCreators} key={columns} numColumns={columns} keyExtractor={item => item.id} renderItem={renderCreator} ListHeaderComponent={header} ListEmptyComponent={empty} style={styles.directory} contentContainerStyle={styles.list} columnWrapperStyle={columns === 2 ? styles.columns : undefined} refreshing={refreshing} onRefresh={() => void refresh(true)} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" />
   </View>;
@@ -209,21 +257,18 @@ const styles = StyleSheet.create({
   directory: { width: "100%", maxWidth: 1040, flex: 1 },
   list: { paddingHorizontal: 16, paddingTop: 8, paddingBottom: 26, gap: 12 },
   columns: { gap: 12, alignItems: "flex-start" },
-  header: { minHeight: 52, flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 14 },
+  header: { minHeight: 52, flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 8 },
   iconButton: { width: sizes.touchTarget, height: sizes.touchTarget, borderRadius: 15, alignItems: "center", justifyContent: "center", backgroundColor: colors.white, borderWidth: 1, borderColor: colors.border },
-  logo: { flex: 1, alignItems: "center", justifyContent: "center" },
-  hero: { minHeight: 108, flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 18, paddingVertical: 18, borderRadius: radius.card, backgroundColor: colors.blueSurface, overflow: "hidden", marginBottom: 10 },
-  heroCopy: { flex: 1, minWidth: 0, gap: 7 },
-  heroKicker: { flexDirection: "row", alignItems: "center", gap: 5 },
-  heroKickerText: { ...typography.sectionLabel, fontSize: 10, color: colors.secondaryPressed },
-  heroTitle: { color: colors.textPrimary, fontSize: 24, lineHeight: 30, fontWeight: "800" },
-  heroSubtitle: { color: colors.textSecondary, opacity: 0.86, fontSize: 13, lineHeight: 19 },
-  heroImage: { width: 76, height: 86, borderRadius: 16, backgroundColor: colors.coinText },
+  logo: { flex: 1, alignItems: "center", justifyContent: "center", paddingHorizontal: 4 },
+  headerTitle: { color: colors.textPrimary, fontSize: 17, fontWeight: "800", textAlign: "center", flexShrink: 1 },
+  profile: { maxWidth: 620 },
+  about: { gap: 6, padding: 12, backgroundColor: colors.pinkSurfaceSoft, borderRadius: 14 },
   searchBox: { flexDirection: "row", alignItems: "center", gap: 9, borderRadius: 14, borderWidth: 1, borderColor: colors.inputBorder, backgroundColor: colors.white, paddingLeft: 14, minHeight: 50, marginBottom: 13 },
   searchInput: { flex: 1, minWidth: 0, minHeight: 50, paddingVertical: 10, paddingRight: 8, color: colors.textPrimary, fontSize: 15 },
   clearSearch: { width: sizes.touchTarget, height: sizes.touchTarget, alignItems: "center", justifyContent: "center" },
-  filters: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginBottom: 16 },
-  filter: { minHeight: sizes.touchTarget, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 5, paddingHorizontal: 13, borderRadius: radius.small, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white },
+  filters: { gap: 8, paddingBottom: 12 },
+  countrySelected: { borderColor: colors.primaryButton, backgroundColor: colors.primaryButton },
+  filter: { minHeight: sizes.touchTarget, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 5, paddingHorizontal: 13, borderRadius: 24, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white },
   filterSelected: { borderColor: colors.textPrimary, backgroundColor: colors.textPrimary },
   filterText: { color: colors.textSecondary, fontSize: 13, fontWeight: "600" },
   filterTextSelected: { color: colors.white },
@@ -234,22 +279,21 @@ const styles = StyleSheet.create({
   countryText:{fontSize:12,fontWeight:"700",color:colors.secondaryPressed},
   card: { gap: 8, padding: 12, borderRadius: radius.card, backgroundColor: colors.white, borderWidth: 1, borderColor: colors.border, ...shadows.card },
   cardWide: { flex: 1, minWidth: 0 },
-  cover:{height:150,borderRadius:14,overflow:"hidden",backgroundColor:colors.blueSurface,alignItems:"center",justifyContent:"center"},
-  coverPhoto:{width:"72%",height:"100%"},
+  cover: { width: "100%", aspectRatio: 1.7, minHeight: 160, maxHeight: 300, borderRadius: 16, overflow: "hidden",
+    backgroundColor: colors.blueSurface, alignItems: "center", justifyContent: "center" },
+  profileCover: { aspectRatio: 1.25, maxHeight: 380 },
   coverLive:{position:"absolute",right:10,top:10,borderRadius:8,paddingHorizontal:9,paddingVertical:5,backgroundColor:colors.error},
   coverLiveText:{fontSize:11,fontWeight:"800",color:colors.white},
-  overlap:{marginTop:-22,paddingTop:20,paddingHorizontal:5,backgroundColor:colors.white,borderRadius:13},
-  creatorTop: { flexDirection: "row", alignItems: "flex-start", gap: 12 },
+  overlap: { marginTop: -50, padding: 4, backgroundColor: colors.white, borderRadius: 44 },
+  creatorTop: { flexDirection: "row", alignItems: "flex-start", gap: 10, paddingTop: 10, paddingHorizontal: 4 },
   creatorDetails: { flex: 1, minWidth: 0, gap: 5 },
   name: { color: colors.textPrimary, fontSize: 18, lineHeight: 23, fontWeight: "700" },
   creatorLabel: { color: colors.textSecondary, fontSize: 11, lineHeight: 16, fontWeight: "500" },
   celebrityBadge: { flexDirection: "row", alignItems: "center", alignSelf: "flex-start", gap: 4, paddingHorizontal: 7, paddingVertical: 4, backgroundColor: colors.blueSurface, borderRadius: 7 },
   celebrityBadgeText: { color: colors.secondaryPressed, fontWeight: "700", fontSize: 11 },
   presenceRow: { flexDirection: "row", alignItems: "center", gap: 6, alignSelf: "flex-start", paddingHorizontal: 8, paddingVertical: 4, borderRadius: 7, backgroundColor: colors.offlineSurface },
-  livePresence: { backgroundColor: colors.pinkSurface },
   dot: { width: 8, height: 8, borderRadius: 4 },
   presence: { color: colors.textPrimary, fontSize: 12, fontWeight: "700" },
-  livePresenceText: { color: colors.primaryButton },
   metaRow: { flexDirection: "row", alignItems: "center", gap: 6 },
   meta: { flex: 1, minWidth: 0, color: colors.textSecondary, fontSize: 12, lineHeight: 17 },
   bio: { color: colors.textSecondary, fontSize: 13, lineHeight: 19 },
@@ -267,10 +311,13 @@ const styles = StyleSheet.create({
   personalCall: { borderTopWidth: 1, borderColor: colors.divider, paddingTop: 10, gap: 7 },
   personalCallTitle: { color: colors.textPrimary, fontSize: 12, fontWeight: "700" },
   call: { flexGrow: 1, flexBasis: 112, minHeight: sizes.touchTarget, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, paddingHorizontal: 10, borderRadius: 12, borderWidth: 1 },
-  audio: { backgroundColor: colors.pinkSurface, borderColor: colors.callButtonAudioBorder },
-  video: { backgroundColor: colors.blueSurface, borderColor: colors.callButtonVideoBorder },
+  audio: { backgroundColor: colors.primaryButton, borderColor: colors.primaryButton },
+  video: { backgroundColor: colors.secondaryPressed, borderColor: colors.secondaryPressed },
   callDisabled: { backgroundColor: colors.offlineSurface, borderColor: colors.inputBorder },
-  callText: { fontSize: 13, fontWeight: "700", textAlign: "center" },
+  callCopy: { flexShrink: 1, alignItems: "center", paddingVertical: 7 },
+  callText: { fontSize: 14, fontWeight: "700", color: colors.white, textAlign: "center" },
+  rate: { fontSize: 11, color: colors.white, textAlign: "center" },
+  muted: { color: colors.textMuted },
   callNote: { color: colors.textSecondary, fontSize: 11, lineHeight: 16 },
   disabled: { opacity: 0.65 },
   pressed: { opacity: 0.8 },
