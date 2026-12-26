@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
-import {eligibleRoomLanguages,searchRoomLanguages,selectedRoomLanguage,validRadioRoomTitle,roomTitleLength,ownLiveRoom} from "../src/radio-room-create.ts";
+import {eligibleRoomLanguages,searchRoomLanguages,selectedRoomLanguage,validRadioRoomTitle,roomTitleLength,ownLiveRoom,parseRadioEditorCapability,radioEditorFailure,radioEditorCanSubmit} from "../src/radio-room-create.ts";
 const options=[{id:"1",englishName:"Telugu",nativeName:"తెలుగు",code:"te",aliases:["Telugu language"]},{id:"2",englishName:"English",nativeName:"English",code:"en"}];
 test("only backend catalogue selection is accepted; search supports native names and aliases",()=>{
  assert.deepEqual(searchRoomLanguages(options,"తెలుగు").map(x=>x.id),["1"]);
@@ -23,11 +23,11 @@ test("owner room guard works across categories and excludes others and ended roo
 });
 test("real owner metadata and catalogue load before submit, conflict blocks duplicate",()=>{
  const form=readFileSync(new URL("../src/RadioRoomCreateForm.tsx",import.meta.url),"utf8");
- assert.match(form,/getCurrentHostedRoom\(target\)/);
+ assert.match(form,/getRadioRoomEditorCapability\(target\)/);
  assert.match(form,/getLanguageCatalogue\(target\)/);
- assert.match(form,/\(!result.owned\|\|editing\)&&\(!conflict\|\|editing\)&&language/);
+ assert.match(form,/radioEditorCanSubmit\(capability,Boolean\(language\)/);
  assert.match(form,/lock.current=true/);
- assert.match(form,/result.joinable\?/);
+ assert.match(form,/joinable\?/);
  assert.match(form,/Alert.alert\("End active room\?"/);
 });
 
@@ -39,4 +39,27 @@ test("Your Room renders separately without duplicate own room and real follow us
  assert.match(detail,/if\(!isHost\)void getMemberFollow/);
  assert.match(detail,/setMemberFollow\(session,room.host.id,!follow\)/);
  assert.match(detail,/roomLive \? mediaAvailable \? "LIVE"/);
+});
+
+test("legacy or malformed owner responses never authorize creation or edit even if directory is empty",()=>{
+ const owned={id:"owner-room",title:"Friends",language:"Telugu",category:"RADIO",status:"LIVE",interestIds:[]};
+ assert.deepEqual(parseRadioEditorCapability(owned),{state:"legacy",owned});
+ for(const response of [parseRadioEditorCapability(null),parseRadioEditorCapability({editorVersion:1}),parseRadioEditorCapability({editorVersion:1,currentRoom:{...owned,interestIds:undefined}}),radioEditorFailure(400),radioEditorFailure(401),radioEditorFailure(404),radioEditorFailure(500),radioEditorFailure(undefined)]){
+  assert.notEqual(response.state,"ready");
+  assert.equal(radioEditorCanSubmit(response,true,true,true,false,false),false);
+ }
+ assert.equal(radioEditorCanSubmit(parseRadioEditorCapability({editorVersion:1,currentRoom:null}),true,true,true,false,false),true);
+ assert.equal(radioEditorCanSubmit(parseRadioEditorCapability({editorVersion:1,currentRoom:owned}),true,true,true,false,false),true);
+ assert.equal(radioEditorCanSubmit(parseRadioEditorCapability({editorVersion:1,currentRoom:null}),true,false,true,false,false),false);
+});
+test("independent real catalogues remain usable while owner capability fails closed",()=>{
+ const form=readFileSync(new URL("../src/RadioRoomCreateForm.tsx",import.meta.url),"utf8");
+ assert.doesNotMatch(form,/Promise\.all/);
+ assert.match(form,/getLanguageCatalogue\(target\)\.then/);
+ assert.match(form,/getInterestCatalogue\(target\)\.then/);
+ assert.match(form,/getRadioRoomEditorCapability\(target\)\.then/);
+ assert.match(form,/radio-editor-capability/);
+ assert.match(form,/Room creation and editing require a server update/);
+ assert.match(form,/disabled=\{!canSubmit\}/);
+ assert.match(form,/languageLoad.state==="ready"\?selectedRoomLanguage/);
 });

@@ -3,11 +3,11 @@ import {ActivityIndicator,Alert,StyleSheet,View} from "react-native";
 import {Ionicons} from "@expo/vector-icons";
 import type {AuthSession,LiveRoomSummary} from "@uokay/contracts";
 import {LocalizedText as Text,LocalizedTextInput as TextInput,LocalizedPressable as Pressable} from "./localization";
-import {ApiRequestError,endLiveRoom,getCurrentHostedRoom,getInterestCatalogue,getLanguageCatalogue,getLiveRooms,updateHostedRoom,type CurrentHostedRoom,type InterestCatalogueEntry,type LanguageCatalogueEntry} from "./services/api";
-import {eligibleRoomLanguages,ownLiveRoom,roomTitleLength,searchRoomLanguages,selectedRoomLanguage,validRadioRoomTitle} from "./radio-room-create";
+import {endLiveRoom,getRadioRoomEditorCapability,getInterestCatalogue,getLanguageCatalogue,getLiveRooms,updateHostedRoom,type InterestCatalogueEntry,type LanguageCatalogueEntry} from "./services/api";
+import {eligibleRoomLanguages,ownLiveRoom,radioEditorCanSubmit,type RadioEditorCapability,roomTitleLength,searchRoomLanguages,selectedRoomLanguage,validRadioRoomTitle} from "./radio-room-create";
 import {colors,sizes} from "./theme";
 
-type Result={languages:LanguageCatalogueEntry[];interests:InterestCatalogueEntry[];owned:CurrentHostedRoom|null;joinable:LiveRoomSummary|null;error:boolean};
+type Load<T>={state:'loading'|'ready'|'error';data:T};
 export function RadioRoomCreateForm({session,busy,error,onCreate,onReopen,onSaved}:{
  session:AuthSession;busy:boolean;error:string;
  onCreate:(title:string,language:string,interestIds:string[])=>Promise<"created"|"conflict"|"failed">;onReopen:(room:LiveRoomSummary)=>void;onSaved:()=>void;
@@ -19,7 +19,10 @@ export function RadioRoomCreateForm({session,busy,error,onCreate,onReopen,onSave
  const [expanded,setExpanded]=useState(false);
  const [query,setQuery]=useState("");
  const [attempt,setAttempt]=useState(0);
- const [result,setResult]=useState<Result|null>(null);
+ const [languageLoad,setLanguageLoad]=useState<Load<LanguageCatalogueEntry[]>>({state:"loading",data:[]});
+ const [interestLoad,setInterestLoad]=useState<Load<InterestCatalogueEntry[]>>({state:"loading",data:[]});
+ const [capability,setCapability]=useState<RadioEditorCapability|null>(null);
+ const [directory,setDirectory]=useState<LiveRoomSummary[]>([]);
  const [conflict,setConflict]=useState(false);
  const [submitting,setSubmitting]=useState(false);
  const [endError,setEndError]=useState("");
@@ -27,40 +30,42 @@ export function RadioRoomCreateForm({session,busy,error,onCreate,onReopen,onSave
  const mounted=useRef(true);useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
  const owner=useRef(session);owner.current=session;
  useEffect(()=>{
-  let active=true;setResult(null);
+  let active=true;setLanguageLoad({state:"loading",data:[]});setInterestLoad({state:"loading",data:[]});setCapability(null);setDirectory([]);
   const target=owner.current;
-  void Promise.all([getLanguageCatalogue(target),getInterestCatalogue(target),getLiveRooms(target).catch(()=>null),getCurrentHostedRoom(target).catch(cause=>{
-   if(cause instanceof ApiRequestError&&cause.statusCode===404)return undefined;
-   throw cause;
-  })]).then(([languages,categories,rooms,current])=>{
-   if(!active)return;
-   if(current===undefined&&!rooms)throw new Error("Room availability unknown");
-   const owned=current===undefined?ownLiveRoom(rooms??[],target.user.id):current;
-   const joinable=owned?rooms?.find(room=>room.id===owned.id&&room.host.id===target.user.id&&room.status==="LIVE")??null:null;
-   const validLanguages=eligibleRoomLanguages(languages);
-   const availableInterests=categories.flatMap(category=>category.interests);
-   if(owned){setTitle(owned.title);setSelected(validLanguages.find(entry=>entry.englishName===owned.language)?.id??"");setInterests((owned.interestIds??[]).filter(id=>availableInterests.some(item=>item.id===id)));}
-   setResult({languages:validLanguages,interests:availableInterests,owned,joinable,error:false});
-  }).catch(()=>{if(active)setResult({languages:[],interests:[],owned:null,joinable:null,error:true});});
+  // Each real catalogue settles independently; an old/failed owner endpoint cannot erase them.
+  void getLanguageCatalogue(target).then(entries=>{if(active)setLanguageLoad({state:"ready",data:eligibleRoomLanguages(entries)});}).catch(()=>{if(active)setLanguageLoad({state:"error",data:[]});});
+  void getInterestCatalogue(target).then(categories=>{if(active)setInterestLoad({state:"ready",data:categories.flatMap(category=>category.interests)});}).catch(()=>{if(active)setInterestLoad({state:"error",data:[]});});
+  void getLiveRooms(target).then(rooms=>{if(active)setDirectory(rooms);}).catch(()=>undefined);
+  void getRadioRoomEditorCapability(target).then(status=>{if(active)setCapability(status);}).catch(()=>{if(active)setCapability({state:"unknown",owned:null});});
   return()=>{active=false;};
  },[session.user.id,attempt]);
- const language=result&&!result.error?selectedRoomLanguage(result.languages,selected):null;
- const selectedEntry=result?.languages.find(entry=>entry.id===selected);
- const choices=result?searchRoomLanguages(result.languages,query):[];
+ const owned=capability?.owned??(capability?.state==="ready"?null:ownLiveRoom(directory,session.user.id));
+ const joinable=owned?directory.find(room=>room.id===owned.id&&room.host.id===session.user.id&&room.status==="LIVE")??null:null;
+ const preset=useRef<string|null>(null);
+ useEffect(()=>{
+  if(!owned||languageLoad.state!=="ready"||interestLoad.state!=="ready")return;
+  if(preset.current===owned.id)return;
+  preset.current=owned.id;
+  setTitle(owned.title);setSelected(languageLoad.data.find(entry=>entry.englishName===owned.language)?.id??"");
+  setInterests((owned.interestIds??[]).filter(id=>interestLoad.data.some(item=>item.id===id)));
+ },[owned,languageLoad,interestLoad]);
+ const language=languageLoad.state==="ready"?selectedRoomLanguage(languageLoad.data,selected):null;
+ const selectedEntry=languageLoad.data.find(entry=>entry.id===selected);
+ const choices=searchRoomLanguages(languageLoad.data,query);
  const working=busy||submitting;
- const editing=result?.owned?.category==="RADIO";
- const canSubmit=Boolean(result&&!result.error&&(!result.owned||editing)&&(!conflict||editing)&&language&&validRadioRoomTitle(title)&&!working);
+ const editing=owned?.category==="RADIO";
+ const canSubmit=radioEditorCanSubmit(capability,Boolean(language),interestLoad.state==="ready"&&interests.every(id=>interestLoad.data.some(item=>item.id===id)),validRadioRoomTitle(title),working,conflict);
  async function submit(){
   if(!canSubmit||!language||lock.current)return;
   lock.current=true;setSubmitting(true);
   try{
-   if(editing&&result?.owned){
-    await updateHostedRoom(owner.current,result.owned.id,{title:title.trim(),language,interestIds:interests});if(mounted.current)onSaved();
+   if(editing&&capability?.state==="ready"&&capability.owned){
+    await updateHostedRoom(owner.current,capability.owned.id,{title:title.trim(),language,interestIds:interests});if(mounted.current)onSaved();
    }else if(await onCreate(title.trim(),language,interests)==="conflict"){setConflict(true);setAttempt(value=>value+1);}
   }catch{setEndError("Could not save room details. Check connection and retry.");}finally{lock.current=false;setSubmitting(false);}
  }
  function confirmEnd(){
-  const room=result?.owned;
+  const room=capability?.state==="ready"?capability.owned:null;
   if(!room||working||lock.current)return;
   Alert.alert("End active room?","Everyone will leave this room.",[{text:"Cancel",style:"cancel"},{text:"End room",style:"destructive",onPress:()=>{
    if(lock.current||!mounted.current)return;
@@ -70,11 +75,12 @@ export function RadioRoomCreateForm({session,busy,error,onCreate,onReopen,onSave
  }
  return <View style={styles.form}>
   <Text style={styles.note}>Only an approved live host can start an RJ audio room.</Text>
-  {result?.owned?<View style={styles.notice}><Text style={styles.label}>You already have an active room.</Text><Text numberOfLines={2} style={styles.note}>{result.owned.title}</Text>{result.joinable?<Pressable testID="radio-reopen-active" accessibilityRole="button" disabled={working} onPress={()=>onReopen(result.joinable!)} style={styles.primary}><Text style={styles.primaryText}>Open active room</Text></Pressable>:<Text style={styles.note}>This room is not available to reopen. End it before creating another.</Text>}{endError?<Text accessibilityRole="alert" style={styles.error}>{endError}</Text>:null}<Pressable testID="radio-end-existing" accessibilityRole="button" disabled={working} onPress={confirmEnd} style={styles.retry}><Text style={styles.error}>End active room</Text></Pressable></View>:null}{!result?.owned||editing?<>
+  {capability?.state!=="ready"?<View testID="radio-editor-capability" style={styles.notice}><Text accessibilityRole="alert" style={styles.note}>{capability===null?"Checking room editing availability.":capability.state==="legacy"?"Room creation and editing require a server update. You can prepare your draft below.":"Could not confirm room editing availability. Saving is disabled until the updated server is verified."}</Text>{capability!==null?<Pressable accessibilityRole="button" onPress={()=>setAttempt(value=>value+1)} style={styles.retry}><Text style={styles.link}>Retry room availability</Text></Pressable>:null}</View>:null}
+  {owned?<View style={styles.notice}><Text style={styles.label}>You already have an active room.</Text><Text numberOfLines={2} style={styles.note}>{owned.title}</Text>{joinable?<Pressable testID="radio-reopen-active" accessibilityRole="button" disabled={working} onPress={()=>onReopen(joinable!)} style={styles.primary}><Text style={styles.primaryText}>Open active room</Text></Pressable>:<Text style={styles.note}>This room is not available to reopen. End it before creating another.</Text>}{endError?<Text accessibilityRole="alert" style={styles.error}>{endError}</Text>:null}<Pressable testID="radio-end-existing" accessibilityRole="button" disabled={working||capability?.state!=="ready"} onPress={confirmEnd} style={styles.retry}><Text style={styles.error}>End active room</Text></Pressable></View>:null}{!owned||editing?<>
    <View style={styles.labelRow}><Text style={styles.label}>Room title</Text><Text style={roomTitleLength(title)>60?styles.error:styles.note}>{roomTitleLength(title)}/60</Text></View>
    <TextInput testID="radio-room-title" accessibilityLabel="Room title" placeholder="What would you like to talk about?" placeholderTextColor={colors.textMuted} value={title} onChangeText={setTitle} autoCapitalize="sentences" editable={!working} style={styles.field}/>
    <Text style={styles.label}>Language</Text>
-   {!result?<View style={styles.status}><ActivityIndicator color={colors.primaryButton}/><Text style={styles.note}>Loading languages and room availability…</Text></View>:result.error?<View style={styles.notice}><Text style={styles.error}>Could not load languages or room availability.</Text><Pressable accessibilityRole="button" onPress={()=>setAttempt(value=>value+1)} style={styles.retry}><Text style={styles.link}>Retry</Text></Pressable></View>:!result.languages.length?<View style={styles.notice}><Text style={styles.note}>No languages are currently available.</Text><Pressable accessibilityRole="button" onPress={()=>setAttempt(value=>value+1)} style={styles.retry}><Text style={styles.link}>Retry</Text></Pressable></View>:<>
+   {languageLoad.state==="loading"?<View style={styles.status}><ActivityIndicator color={colors.primaryButton}/><Text style={styles.note}>Loading languages…</Text></View>:languageLoad.state==="error"?<View style={styles.notice}><Text style={styles.error}>Could not load languages.</Text><Pressable accessibilityRole="button" onPress={()=>setAttempt(value=>value+1)} style={styles.retry}><Text style={styles.link}>Retry</Text></Pressable></View>:!languageLoad.data.length?<View style={styles.notice}><Text style={styles.note}>No languages are currently available.</Text><Pressable accessibilityRole="button" onPress={()=>setAttempt(value=>value+1)} style={styles.retry}><Text style={styles.link}>Retry</Text></Pressable></View>:<>
     <Pressable testID="radio-language-picker" accessibilityRole="button" accessibilityLabel={language?"Language: "+language:"Choose language"} accessibilityState={{expanded,disabled:working}} disabled={working} onPress={()=>{setExpanded(value=>!value);setQuery("");}} style={[styles.field,styles.dropdown]}>
      <Text style={language?styles.label:styles.note}>{selectedEntry?selectedEntry.englishName:"Choose language"}</Text><Ionicons name={expanded?"chevron-up":"chevron-down"} size={20} color={colors.textSecondary}/>
     </Pressable>
@@ -84,7 +90,7 @@ export function RadioRoomCreateForm({session,busy,error,onCreate,onReopen,onSave
       {!choices.length?<Text style={styles.note}>No matching languages.</Text>:choices.length>12?<Text style={styles.note}>Search to find more languages.</Text>:null}
     </View>:null}
    </>}
-   {result&&!result.error?<View style={styles.options}><Text style={styles.label}>Interests · choose up to five</Text><TextInput accessibilityLabel="Search interests" placeholder="Search interests" placeholderTextColor={colors.textMuted} value={interestQuery} onChangeText={setInterestQuery} style={styles.field}/>{result.interests.filter(item=>item.displayName.toLocaleLowerCase().includes(interestQuery.trim().toLocaleLowerCase())||interests.includes(item.id)).slice(0,12).map(item=><Pressable accessibilityRole="checkbox" accessibilityState={{checked:interests.includes(item.id),disabled:working||(!interests.includes(item.id)&&interests.length>=5)}} key={item.id} disabled={working||(!interests.includes(item.id)&&interests.length>=5)} onPress={()=>setInterests(current=>current.includes(item.id)?current.filter(id=>id!==item.id):[...current,item.id])} style={styles.option}><Text style={styles.label}>{item.displayName}</Text><Ionicons name={interests.includes(item.id)?"checkbox":"square-outline"} size={19} color={colors.primaryButton}/></Pressable>)}</View>:null}
+   {interestLoad.state==="loading"?<View style={styles.status}><ActivityIndicator color={colors.primaryButton}/><Text style={styles.note}>Loading interests.</Text></View>:interestLoad.state==="error"?<View style={styles.notice}><Text style={styles.error}>Could not load interests.</Text><Pressable accessibilityRole="button" onPress={()=>setAttempt(value=>value+1)} style={styles.retry}><Text style={styles.link}>Retry</Text></Pressable></View>:<View style={styles.options}><Text style={styles.label}>Interests · choose up to five</Text><TextInput accessibilityLabel="Search interests" placeholder="Search interests" placeholderTextColor={colors.textMuted} value={interestQuery} onChangeText={setInterestQuery} style={styles.field}/>{interestLoad.data.filter(item=>item.displayName.toLocaleLowerCase().includes(interestQuery.trim().toLocaleLowerCase())||interests.includes(item.id)).slice(0,12).map(item=><Pressable accessibilityRole="checkbox" accessibilityState={{checked:interests.includes(item.id),disabled:working||(!interests.includes(item.id)&&interests.length>=5)}} key={item.id} disabled={working||(!interests.includes(item.id)&&interests.length>=5)} onPress={()=>setInterests(current=>current.includes(item.id)?current.filter(id=>id!==item.id):[...current,item.id])} style={styles.option}><Text style={styles.label}>{item.displayName}</Text><Ionicons name={interests.includes(item.id)?"checkbox":"square-outline"} size={19} color={colors.primaryButton}/></Pressable>)}</View>}
    {endError?<Text accessibilityRole="alert" style={styles.error}>{endError}</Text>:null}
    {conflict&&!editing?<Text style={styles.error}>You already have an active room. End it before creating another.</Text>:null}
    {error?<Text accessibilityRole="alert" style={styles.error}>{error}</Text>:null}

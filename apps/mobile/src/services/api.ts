@@ -1,3 +1,4 @@
+import { parseRadioEditorCapability,radioEditorFailure,type RadioEditorCapability } from "../radio-room-create";
 import type {
   ApiError,
   AuthenticatedUserProfile,
@@ -1038,8 +1039,14 @@ export function getLiveRooms(session: AuthSession, language?: string, category?:
 }
 
 export type CurrentHostedRoom = Pick<LiveRoomSummary,"id"|"title"|"language"|"category"|"status"|"interestIds">;
-export function getCurrentHostedRoom(session: AuthSession) {
-  return request<CurrentHostedRoom|null>(`${API_ROUTES.rooms}/current-hosted`, {}, accessToken(session));
+export async function getRadioRoomEditorCapability(session:AuthSession):Promise<RadioEditorCapability>{
+  try{return parseRadioEditorCapability(await request<unknown>(`${API_ROUTES.rooms}/current-hosted`,{},accessToken(session)));}
+  catch(cause){return radioEditorFailure(cause instanceof ApiRequestError?cause.statusCode:undefined);}
+}
+export async function getCurrentHostedRoom(session: AuthSession) {
+  const capability=await getRadioRoomEditorCapability(session);
+  if(capability.state!=="ready"&&!capability.owned)throw new ApiRequestError({statusCode:503,code:"ROOM_EDITOR_UNAVAILABLE",message:"Room editor requires the updated server."});
+  return capability.owned;
 }
 
 export function updateHostedRoom(session:AuthSession,id:string,payload:{title:string;language:string;interestIds:string[]}) {

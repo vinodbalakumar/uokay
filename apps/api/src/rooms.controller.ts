@@ -29,7 +29,7 @@ export class RoomsController {
   @Get("current-hosted")
   @Header("Cache-Control", "private, no-store")
   async currentHosted(@CurrentUser() user: UserClaims) {
-    return data(await this.rooms.currentHosted(user.sub));
+    return data({editorVersion:1,currentRoom:await this.rooms.currentHosted(user.sub)});
   }
 
   @Patch(":id")
