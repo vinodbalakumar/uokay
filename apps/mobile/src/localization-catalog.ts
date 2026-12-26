@@ -390,6 +390,8 @@ const messages: readonly Message[] = [
   ["You won’t receive audio or video calls while both are turned off.", "दोनों विकल्प बंद होने पर ऑडियो या वीडियो कॉल नहीं आएँगी।", "రెండు ఎంపికలు ఆఫ్‌లో ఉన్నప్పుడు ఆడియో లేదా వీడియో కాల్స్ రావు."],
   ["Add languages or interests in Profile Settings to filter nearby people.", "आसपास के लोगों को फ़िल्टर करने के लिए प्रोफ़ाइल सेटिंग में भाषा या रुचियाँ जोड़ें।", "సమీపంలోని వ్యక్తులను ఫిల్టర్ చేయడానికి ప్రొఫైల్ సెట్టింగ్‌లలో భాషలు లేదా అభిరుచులను జోడించండి."],
   ["Approximate city or state match", "अनुमानित शहर या राज्य का मिलान", "సుమారు నగరం లేదా రాష్ట్రం మ్యాచ్"],
+  ["Location not available", "स्थान उपलब्ध नहीं है", "ప్రాంతం అందుబాటులో లేదు"],
+  ["Approx. ", "लगभग ", "సుమారు "],
   ["Approximate location unavailable", "अनुमानित स्थान उपलब्ध नहीं", "సుమారు ప్రాంతం అందుబాటులో లేదు"],
   ["Checking for nearby friends.", "आसपास के दोस्त खोज रहे हैं।", "సమీప స్నేహితులను వెతుకుతున్నాం."],
   ["Choose whether to share an approximate location", "अनुमानित स्थान साझा करना है या नहीं, चुनें", "సుమారు ప్రాంతాన్ని పంచుకోవాలా వద్దా ఎంచుకోండి"],

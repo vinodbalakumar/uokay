@@ -9,7 +9,7 @@ import { UCoinHeaderBadge, UCoinIcon } from "./UCoinHeaderBadge";
 import { getConnectCenteredHeaderLayout, getUCoinHeaderMetrics } from "./ucoin-header-layout";
 import { callerCallModeDisabledHint } from "./caller-call-mode";
 import { CardPresenceLabel } from "./CardPresenceLabel";
-import { canStartProfileCall, connectColumnCount, profileMetadataSlotHeight, publicLocationPresentation, connectProfilePhotoSize, connectProfileStatus, prioritizeAvailableProfiles } from "./connect-profile-state";
+import { canStartProfileCall, connectColumnCount, profileMetadataSlotHeight, cardLocationPresentation, connectProfilePhotoSize, connectProfileStatus, prioritizeAvailableProfiles } from "./connect-profile-state";
 import { categoryTopicNames, DISCOVERY_FILTER_LIMIT, toggleDiscoveryCategory, toggleFilterValue, validDiscoveryFilterValue, validDiscoverySelection, type RecommendedFilters } from "./discovery-filters";
 import { getInterestCatalogue, getLanguageCatalogue, getRandomConnectPricing, type InterestCatalogueCategory, type LanguageCatalogueEntry } from "./services/api";
 import { colors, radius, shadows, sizes } from "./theme";
@@ -70,7 +70,7 @@ const ProfileCard = memo(function ProfileCard({
   const languageHeight = profileMetadataSlotHeight(15, 1, fontScale);
   const interestsHeight = profileMetadataSlotHeight(12, 2, fontScale, 17);
   const portrait = connectProfilePhotoSize(screenWidth, screenHeight);
-  const location = publicLocationPresentation(profile.showLocation, profile.locationName);
+  const location = cardLocationPresentation(profile.showLocation, profile.locationName);
   const isOnline = online(profile);
   const statusText = connectProfileStatus(profile);
   const callEnabled = isOnline && profile.presence === "AVAILABLE";
@@ -111,8 +111,8 @@ const ProfileCard = memo(function ProfileCard({
           <Ionicons name={favourite ? "heart" : "heart-outline"} size={20} color={colors.primary} />
         </Pressable>
       </View>
-      <View style={[styles.metadataSlot, { minHeight: locationHeight }]}>{location ? <Pressable accessibilityRole="button" accessibilityLabel={`Open ${profile.nickname}'s profile, ${location.accessibilityLabel}`} onPress={onOpen} style={styles.metaLine}><Ionicons name="location-outline" size={15} color={colors.textMuted} /><Text translateContent={false} numberOfLines={2} style={styles.meta}>{location.text}</Text></Pressable> : null}</View>
-      <View style={[styles.metadataSlot, { minHeight: languageHeight }]}>{profile.languages.length ? <View style={styles.metaLine}><Ionicons name="globe-outline" size={15} color={colors.textMuted} /><Text numberOfLines={1} style={styles.meta}>{profile.languages.join(" · ")}</Text></View> : null}</View>
+      <View style={[styles.metadataSlot, { minHeight: locationHeight }]}>{location ? <Pressable accessibilityRole="button" accessibilityLabel={`Open ${profile.nickname}'s profile, ${location.accessibilityLabel}`} onPress={onOpen} style={styles.metaLine}><Ionicons name="location" size={15} color={colors.primaryButton} /><Text numberOfLines={1} style={styles.meta}>{location.approximate?<Text>Approx. </Text>:null}<Text translateContent={false}>{location.text}</Text></Text></Pressable> : <Text numberOfLines={1} style={styles.meta}>Location not available</Text>}</View>
+      <View style={[styles.metadataSlot, { minHeight: languageHeight }]}>{profile.languages.length ? <View style={styles.metaLine}><Ionicons name="globe-outline" size={15} color={colors.secondary} /><Text translateContent={false} numberOfLines={1} style={styles.meta}>{profile.languages.join(" · ")}</Text></View> : null}</View>
       <View style={[styles.metadataSlot, { minHeight: interestsHeight }]}>{profile.interests.length ? <View style={styles.interests}>{profile.interests.slice(0, 2).map(interest => <View key={interest} style={styles.interestChip}><Text translateContent={false} accessibilityLabel={interest} numberOfLines={1} style={styles.interestText}>{interest}</Text></View>)}</View> : null}</View>
       <View style={styles.callRow}>{callButton("AUDIO")}{callButton("VIDEO")}</View>
     </View>

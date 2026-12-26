@@ -93,3 +93,9 @@ export function publicProfileAvailability(profile: UserProfile, fresh = true, bl
 export function publicProfileCallEnabled(profile: UserProfile, mode: CallMode, callerModes: readonly CallMode[], busy: boolean, fresh = true, blocked = false) {
   return fresh && !blocked && !busy && callerModes.includes(mode) && canStartProfileCall(profile, mode);
 }
+
+/** Card-only presentation: one pin in the UI, approximation spelled out rather than a second glyph. */
+export function cardLocationPresentation(showLocation:boolean,locationName:string|null|undefined){
+ const location=publicLocationPresentation(showLocation,locationName);
+ return location?{text:location.text.replace(/^≈ /u,""),approximate:location.text.startsWith("≈ "),accessibilityLabel:location.accessibilityLabel}:null;
+}

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { canStartProfileCall, connectColumnCount, profileMetadataSlotHeight, connectProfileLocation, publicLocationPresentation, connectProfilePhotoSize, connectProfileStatus, prioritizeAvailableProfiles } from "../src/connect-profile-state.ts";
+import { canStartProfileCall, connectColumnCount, profileMetadataSlotHeight, connectProfileLocation, cardLocationPresentation, publicLocationPresentation, connectProfilePhotoSize, connectProfileStatus, prioritizeAvailableProfiles } from "../src/connect-profile-state.ts";
 
 const profile = (id, overrides = {}) => ({
   id,
@@ -118,4 +118,10 @@ describe("Public location display", () => {
       accessibilityLabel: "Approximate location: San Francisco, California, United States",
     });
   });
+});
+
+it("card location keeps full accessibility disclosure and no second glyph",()=>{
+ assert.deepEqual(cardLocationPresentation(true,"Approx. Phoenix, Arizona, United States"),{text:"Phoenix",approximate:true,accessibilityLabel:"Approximate location: Phoenix, Arizona, United States"});
+ assert.equal(cardLocationPresentation(false,"Phoenix"),null);
+ assert.equal(cardLocationPresentation(true,"undefined"),null);
 });

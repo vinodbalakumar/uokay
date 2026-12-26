@@ -130,16 +130,19 @@ test("small phones, increased text and tablets reserve amount widths without fab
   assert.match(badge, /maxFontSizeMultiplier=\{1.5\}/);
 });
 
-test("Home and Connect conditionally render real compact locations without clipping or placeholders", () => {
-  assert.match(app, /const location = publicLocationPresentation\(profile.showLocation, profile.locationName\)/);
-  assert.match(app, /\{location \? <View accessibilityLabel=\{location.accessibilityLabel\}[^\n]*?<Text translateContent=\{false\} numberOfLines=\{2\} style=\{homeCardStyles.languages\}>\{location.text\}<\/Text><\/View> : null\}/);
-  assert.match(connect, /const location = publicLocationPresentation\(profile.showLocation, profile.locationName\)/);
-  assert.match(connect, /\{location \? <Pressable[^\n]*?location.accessibilityLabel[^\n]*?<Text translateContent=\{false\} numberOfLines=\{2\} style=\{styles.meta\}>\{location.text\}/);
-  assert.doesNotMatch(app, /numberOfLines=\{1\}[^\n]*?\{location.text\}/);
-  assert.doesNotMatch(app.slice(app.indexOf("const HomeProfileCard"), app.indexOf("function relativeCallDate")), /Location not shared|Location unavailable|Estimated country|Approximate location/);
+test("Home and Connect render one colorful location pin and an honest neutral fallback", () => {
+  for(const source of [app,connect]){
+    assert.match(source,/const location = cardLocationPresentation\(profile.showLocation, profile.locationName\)/);
+    assert.match(source,/name="location" size=\{15\} color=\{colors.primaryButton\}/);
+    assert.match(source,/location.approximate\?<Text>Approx. <\/Text>/);
+    assert.match(source,/numberOfLines=\{1\}[^\n]*?\{location.text\}/);
+    assert.match(source,/Location not available/);
+    assert.match(source,/name="globe-outline" size=\{15\} color=\{colors.secondary\}/);
+  }
   for (const path of ["../src/SessionsScreen.tsx", "../src/HomeFavouritesRail.tsx"]) {
     assert.doesNotMatch(read(path), /Location not shared|Location unavailable|location-outline/);
   }
+
 });
 
 test("Home and Connect reserve silent metadata space and align call actions without fixed card heights", () => {

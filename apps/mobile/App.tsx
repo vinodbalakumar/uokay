@@ -82,7 +82,7 @@ import { PROFILE_CHILD_ROUTES, routeForProfileAction, type ProfileAction } from 
 import { androidBackAction, confirmRootBack, type RootBackArm } from "./src/android-back-navigation";
 import { PublicPersonProfile } from "./src/PublicPersonProfile";
 import { HOME_FAVOURITES_MAX_AGE_MS } from "./src/home-favourites-model";
-import { profileMetadataSlotHeight, publicLocationPresentation } from "./src/connect-profile-state";
+import { profileMetadataSlotHeight, cardLocationPresentation } from "./src/connect-profile-state";
 import { CardPresenceLabel } from "./src/CardPresenceLabel";
 import { UOkayLogo } from "./src/UOkayLogo";
 import { P2pMediaCall } from "./src/P2pMediaCall";
@@ -223,7 +223,7 @@ const HomeProfileCard = React.memo(function HomeProfileCard({ profile, callerMod
   const shadowOpacity = scrollX.interpolate({ inputRange, outputRange: [0.04, 0.18, 0.04], extrapolate: "clamp" });
   const presence = profile.presence === "AVAILABLE" && !profile.online ? "OFFLINE" : profile.presence;
   const statusText = uconnectCardPresenceCopy(presence);
-  const location = publicLocationPresentation(profile.showLocation, profile.locationName);
+  const location = cardLocationPresentation(profile.showLocation, profile.locationName);
   return <Animated.View style={[homeCardStyles.card, { width, opacity, borderColor, shadowOpacity }]}>
       <Pressable accessibilityRole="button" accessibilityLabel={`View ${profile.nickname}'s profile`} onPress={onOpen} style={homeCardStyles.portrait}>
         <ProfileAvatar imageUri={profile.avatarUrl} fallbackImageUri={profile.defaultAvatar?.assetKey} displayName={profile.nickname} gender={profile.gender} variant="portrait" width={width} height={100} borderRadius={17} style={homeCardStyles.portraitImage} />
@@ -233,8 +233,8 @@ const HomeProfileCard = React.memo(function HomeProfileCard({ profile, callerMod
           <Pressable accessibilityRole="button" accessibilityLabel={`View ${profile.nickname}'s profile`} onPress={onOpen} style={homeCardStyles.namePress}><Text numberOfLines={1} style={homeCardStyles.name}>{profile.nickname}{profile.age !== null && profile.age !== undefined ? `, ${profile.age}` : ""}</Text></Pressable>
           <View style={homeCardStyles.presenceSlot}><CardPresenceLabel presence={presence} label={statusText} /></View>
         </View>
-        <View style={[homeCardStyles.metadataSlot, { minHeight: metadataHeight }]}>{location ? <View accessibilityLabel={location.accessibilityLabel} style={homeCardStyles.metaRow}><Ionicons name="location-outline" size={14} color={colors.textMuted} /><Text translateContent={false} numberOfLines={2} style={homeCardStyles.languages}>{location.text}</Text></View> : null}</View>
-        <View style={[homeCardStyles.metadataSlot, { minHeight: metadataHeight }]}>{profile.languages.length ? <View style={homeCardStyles.metaRow}><Ionicons name="globe-outline" size={14} color={colors.textMuted} /><Text numberOfLines={2} style={homeCardStyles.languages}>{profile.languages.join(" · ")}</Text></View> : null}</View>
+        <View style={[homeCardStyles.metadataSlot, { minHeight: metadataHeight }]}>{location ? <View accessibilityLabel={location.accessibilityLabel} style={homeCardStyles.metaRow}><Ionicons name="location" size={15} color={colors.primaryButton} /><Text numberOfLines={1} style={homeCardStyles.languages}>{location.approximate?<Text>Approx. </Text>:null}<Text translateContent={false}>{location.text}</Text></Text></View> : <Text numberOfLines={1} style={homeCardStyles.languages}>Location not available</Text>}</View>
+        <View style={[homeCardStyles.metadataSlot, { minHeight: metadataHeight }]}>{profile.languages.length ? <View style={homeCardStyles.metaRow}><Ionicons name="globe-outline" size={15} color={colors.secondary} /><Text translateContent={false} numberOfLines={1} style={homeCardStyles.languages}>{profile.languages.join(" · ")}</Text></View> : null}</View>
         {modes.length ? <View style={homeCardStyles.actions}>{modes.map(mode => {
           const audio = mode === "AUDIO";
           const ownModeEnabled = callerModes.includes(mode);
