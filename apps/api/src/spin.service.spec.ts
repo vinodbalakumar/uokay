@@ -66,6 +66,9 @@ describe("SpinService", () => {
       isSimulation: true,
     });
     expect(replay).toMatchObject({ claim: { id: first.claim?.id, replayed: true }, balance: first.balance });
+    // A second, deliberately distinct idempotency key cannot mint another daily spin.
+    await expect(service.claim(userId, "new-distinct-claim-key-0002")).rejects.toMatchObject({ response: { code: "SPIN_COOLDOWN" } });
+    await expect(service.status(userId)).resolves.toMatchObject({ eligible: false, balance: first.balance });
     expect(createClaim).toHaveBeenCalledTimes(1);
     expect(createLedger).toHaveBeenCalledTimes(1);
     expect(createLedger).toHaveBeenCalledWith({

@@ -55,3 +55,15 @@ test("confirmed claim with failed key deletion is reported as storage failure", 
 test("secure storage keys use characters supported by Expo SecureStore", () => {
   assert.match(spinClaimStorageKey("d5192b92-d6d8-4f1b-a693-1fc13bb8b5a7"), /^[A-Za-z0-9._-]+$/);
 });
+
+test("known server rejection retires only the rejected entitlement; ambiguous responses retain the exact key", async () => {
+  const store = memoryStore();
+  for (const code of ["SPIN_COOLDOWN", "SPIN_AD_GRANT_UNAVAILABLE"]) {
+    await assert.rejects(executeRecoverableSpinClaim(store,"a",null,()=>"old",async()=>{throw {code,statusCode:409}}), e=>e.code===code);
+    assert.equal(await readPendingSpinClaimKey(store,"a"),null);
+  }
+  await assert.rejects(executeRecoverableSpinClaim(store,"a",null,()=>"ambiguous",async()=>{throw {code:"SPIN_COOLDOWN",statusCode:503}}));
+  assert.equal(await readPendingSpinClaimKey(store,"a"),"ambiguous");
+  await executeRecoverableSpinClaim(store,"a","new-key",()=>"other",async key=>{assert.equal(key,"ambiguous");return {claim:"same"}});
+  assert.equal(await readPendingSpinClaimKey(store,"a"),null);
+});

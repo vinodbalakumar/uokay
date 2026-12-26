@@ -1,5 +1,10 @@
 import type { SpinClaimRecoveryStore } from "./spin-claim-recovery";
 
+export function isQaSpinEmptyRejection(error: unknown): boolean {
+  if(!error || typeof error !== "object") return false;
+  const {code,statusCode}=error as {code?:unknown;statusCode?:unknown};
+  return statusCode===409 && code==="QA_TEST_SPIN_EMPTY";
+}
 export function qaSpinClaimStorageKey(userId: string) { return "uokay.qa.spin.claim." + userId; }
 export async function readQaSpinClaim(store: SpinClaimRecoveryStore, userId: string): Promise<string | null> {
   const raw=await store.getItemAsync(qaSpinClaimStorageKey(userId));
@@ -17,7 +22,12 @@ export async function executeQaSpinClaim<T>(
   const storage=qaSpinClaimStorageKey(userId);
   const key=await readQaSpinClaim(store,userId) ?? createKey();
   await store.setItemAsync(storage,JSON.stringify({key,detail:"test-animation"}));
-  const result=await claim(key);
+  let result: T;
+  try { result=await claim(key); }
+  catch(error) {
+    if(isQaSpinEmptyRejection(error)) await store.deleteItemAsync(storage);
+    throw error;
+  }
   if (!confirm(result)) throw new Error("Video spin result unavailable. Retry this spin.");
   // A network failure or delete failure conserves this idempotency key.
   await store.deleteItemAsync(storage);

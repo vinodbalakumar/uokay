@@ -50,7 +50,14 @@ test("result overlay uses true receipt, positive and calm zero outcomes and pres
   assert.match(screen, /\{receipt\.credits\} UCoins/);
   assert.match(screen, /Your next free spin is coming soon/);
   assert.match(screen, /Updated balance/);
-  assert.match(screen, /NEXT SPIN/);
+  assert.match(screen, /Daily free spin/);
+  assert.match(screen, /Earned video spin/);
+  assert.match(screen, /spin remaining/);
+  assert.match(screen, /dailyRemaining=\{status\?\.eligible \? 1 : 0\}/);
+  assert.match(screen, /earnedRemaining=\{adSpins\}/);
+  assert.doesNotMatch(screen, /adSpins \+ counts.qaSpins/);
+  assert.match(screen, /CONTINUE/);
+  assert.doesNotMatch(screen, /onNext=\{[^\n]*spinNext\(/);
 });
 test("history offers customer-facing transaction details and tolerates older rows", () => {
   for (const field of ["rewardId", "configurationVersion", "source", "status"]) assert.match(history, new RegExp(`${field}\\?:`));

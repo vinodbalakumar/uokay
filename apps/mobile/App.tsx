@@ -22,7 +22,7 @@ import { getRecordingPermissionsAsync, requestRecordingPermissionsAsync, setAudi
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { getDeviceRegionCode } from "./src/CountryCodePicker";
 import { LegalDocumentSheet, type LegalDocument } from "./src/LegalDocumentSheet";
-import { clearPendingSpinClaim, executeRecoverableSpinClaim, readPendingSpinClaimKey, SpinClaimStorageError } from "./src/spin-claim-recovery";
+import { clearPendingSpinClaim, executeRecoverableSpinClaim, readPendingSpinClaimKey, SpinClaimRejectedError, SpinClaimStorageError } from "./src/spin-claim-recovery";
 import { spinErrorMessage } from "./src/spin-error";
 import { LanguageProvider, LocalizedPressable as Pressable, LocalizedText as Text, LocalizedTextInput as TextInput } from "./src/localization";
 import { translateMessage } from "./src/localization-catalog";
@@ -1030,6 +1030,17 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
         }
       }
     } catch (e) {
+      if (e instanceof SpinClaimRejectedError && sessionRef.current?.user.id === session.user.id) {
+        spinClaimKeyRef.current = null;
+        setSpinStage("intro");
+        const generation = spinClaimGenerationRef.current;
+        try {
+          const fresh = await getSpinStatus(session);
+          if (sessionRef.current?.user.id === session.user.id && generation === spinClaimGenerationRef.current) setSpinStatus(fresh);
+        } catch {
+          if (sessionRef.current?.user.id === session.user.id && generation === spinClaimGenerationRef.current) setSpinStatus(null);
+        }
+      }
       if (__DEV__) console.warn("[spin] status request failed", e instanceof ApiRequestError ? { code: e.code, statusCode: e.statusCode } : e instanceof SpinClaimStorageError ? { code: e.code, operation: e.operation } : { errorName: e instanceof Error ? e.name : "UnknownError" });
       setSpinError(spinErrorMessage(e));
     }
@@ -1078,6 +1089,17 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
       setDemoBalance(claimed.balance);
       setSpinReceipt(claimed.claim);
     } catch (e) {
+      if (e instanceof SpinClaimRejectedError && sessionRef.current?.user.id === session.user.id) {
+        spinClaimKeyRef.current = null;
+        setSpinStage("intro");
+        const generation = spinClaimGenerationRef.current;
+        try {
+          const fresh = await getSpinStatus(session);
+          if (sessionRef.current?.user.id === session.user.id && generation === spinClaimGenerationRef.current) setSpinStatus(fresh);
+        } catch {
+          if (sessionRef.current?.user.id === session.user.id && generation === spinClaimGenerationRef.current) setSpinStatus(null);
+        }
+      }
       if (__DEV__) console.warn("[spin] claim request failed", e instanceof ApiRequestError ? { code: e.code, statusCode: e.statusCode } : e instanceof SpinClaimStorageError ? { code: e.code, operation: e.operation } : { errorName: e instanceof Error ? e.name : "UnknownError" });
       setSpinError(spinErrorMessage(e));
     }

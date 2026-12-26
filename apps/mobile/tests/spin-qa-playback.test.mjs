@@ -163,7 +163,7 @@ test("single spin action deterministically recovers pending claims before fresh 
   assert.equal(nextSpinAction({...available,pendingQa:true,qaKnown:false}),null);
   assert.equal(nextSpinAction({...available,dailyEligible:false,regularVideoSpins:0,qaKnown:false}),null);
   assert.match(screen,/else if \(nextAction === "qa-video"\) void submitQaSpin\(\)/);
-  assert.match(screen,/onNext=\{\(\) => \{ onStage\("intro"\); if \(canSpin\) spinNext\(\)/);
+  assert.match(screen,/onNext=\{\(\) => \{ setQaResult\(undefined\); onStage\("intro"\); \}\}/);
   assert.equal((screen.match(/<SpinRewardWheel /g)||[]).length,1);
   assert.doesNotMatch(screen,/Private QA video spin|QaSpinExperience/);
 });

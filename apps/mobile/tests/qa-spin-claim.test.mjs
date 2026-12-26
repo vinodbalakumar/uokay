@@ -28,3 +28,11 @@ test("unconfirmed claim keeps key; successful receipt retires key; storage is pe
  await executeQaSpinClaim(store,"a",()=>"wrong",async key=>{assert.equal(key,"first");return {testOnly:true}},r=>r.testOnly);
  assert.equal(await readQaSpinClaim(store,"a"),null);
 });
+
+test("authoritative empty entitlement clears the QA key, ambiguous failure keeps it",async()=>{
+  const {store}=fixture();
+  await assert.rejects(executeQaSpinClaim(store,"a",()=>"old",async()=>{throw {code:"QA_TEST_SPIN_EMPTY",statusCode:409}},()=>true));
+  assert.equal(await readQaSpinClaim(store,"a"),null);
+  await assert.rejects(executeQaSpinClaim(store,"a",()=>"retry",async()=>{throw {code:"QA_TEST_SPIN_EMPTY",statusCode:503}},()=>true));
+  assert.equal(await readQaSpinClaim(store,"a"),"retry");
+});
