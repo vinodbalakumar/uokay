@@ -3,6 +3,7 @@ import { BadRequestException, ConflictException, ForbiddenException, ServiceUnav
 import { InvalidNativePushTokenError, NativePushDispatcher, NativePushService, NativePushTokenVault } from "./native-push.service.js";
 import type { NativePushEvent } from "@prisma/client";
 import type { PrismaService } from "./prisma.service.js";
+import { configuration } from "./config.js";
 
 const userId = "5bb76bc6-346a-4e80-9796-2f195e77e2f7";
 const otherUserId = "0bdc2ab1-8aca-4ff8-a6b3-e1c2e1e1fc38";
@@ -264,5 +265,47 @@ describe("NativePushDispatcher", () => {
     await dispatcher.processDueDeliveries(10, now);
     expect(update).toHaveBeenCalledWith({ where: { id: delivery.id }, data: { status: "RETRY", availableAt: new Date(now.getTime() + 15_000), leaseUntil: null, lastErrorCode: "PROVIDER_RETRYABLE" } });
     expect(JSON.stringify(update.mock.calls)).not.toContain("private details");
+  });
+});
+
+describe("Committed incoming call push", () => {
+  const callId = "11111111-1111-4111-8111-111111111111";
+  const now = new Date("2026-12-25T00:00:00Z");
+  let enabled = false;
+  beforeEach(() => { enabled = configuration.nativeIncomingCallPushEnabled; configuration.nativeIncomingCallPushEnabled = true; });
+  afterEach(() => { configuration.nativeIncomingCallPushEnabled = enabled; });
+  function fixture(ringing: boolean, blocked: boolean) {
+    const findCall = jest.fn(async () => ringing ? { id: callId, initiatorId: otherUserId, receiverId: userId } : null);
+    const findBlock = jest.fn(async () => blocked ? { id: "block" } : null);
+    const send = jest.fn(async () => undefined);
+    const encrypted = new NativePushTokenVault(encryptionKey).encrypt(token);
+    const findRegistrations = jest.fn(async () => [{ id: "incoming-registration", provider: "FCM", environment: "DEVELOPMENT", ...encrypted, encryptionVersion: 1 }]);
+    const prisma = {
+      callSession: { findFirst: findCall }, userBlock: { findFirst: findBlock },
+      user: { findFirst: async () => ({ notifyFavouriteOnline: false }) },
+      nativePushRegistration: { findMany: findRegistrations },
+    } as unknown as PrismaService;
+    return { dispatcher: new NativePushDispatcher(prisma, { supports: () => true, send }, encryptionKey), findCall, findBlock, send, findRegistrations };
+  }
+  it("fails closed if the explicit incoming-call gate is off", async () => {
+    configuration.nativeIncomingCallPushEnabled = false;
+    const f = fixture(true, false);
+    await f.dispatcher.notifyCommittedIncomingCall(callId, now);
+    expect(f.findCall).not.toHaveBeenCalled();
+    expect(f.send).not.toHaveBeenCalled();
+  });
+  it("targets the actual eligible receiver with generic data after rechecking ring and block", async () => {
+    const f = fixture(true, false);
+    await f.dispatcher.notifyCommittedIncomingCall(callId, now);
+    expect(f.findCall).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ id: callId, status: "RINGING", createdAt: { gt: new Date(now.getTime()-60_000) } }) }));
+    expect(f.findRegistrations).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ userId, authorizedEvents: { has: "INCOMING_CALL" } }) }));
+    expect(f.send).toHaveBeenCalledTimes(1);
+    expect(f.send).toHaveBeenCalledWith(expect.objectContaining({ event: "INCOMING_CALL", payload: { route: "call", callId }, idempotencyKey: "incoming:"+callId+":incoming-registration" }));
+  });
+  it.each([[false,false],[true,true]])("does not send for expired or blocked calls", async (ringing, blocked) => {
+    const f = fixture(ringing, blocked);
+    await f.dispatcher.notifyCommittedIncomingCall(callId, now);
+    expect(f.findRegistrations).not.toHaveBeenCalled();
+    expect(f.send).not.toHaveBeenCalled();
   });
 });

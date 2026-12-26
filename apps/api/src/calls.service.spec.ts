@@ -2,6 +2,7 @@ import { jest } from "@jest/globals";
 import { configuration } from "./config.js";
 import { callModeAvailability, CallsService } from "./calls.service.js";
 import type { PrismaService } from "./prisma.service.js";
+import type { NativePushDispatcher } from "./native-push.service.js";
 
 const viewerId = "d5192b92-d6d8-4f1b-a693-1fc13bb8b5a7";
 const otherId = "9bcba31e-4882-4750-8fe0-75dd335c9247";
@@ -340,7 +341,7 @@ describe("CallsService state transitions", () => {
 });
 
 describe("CallsService Matrimony introduction calls", () => {
-  function serviceFor(options: { accepted?: boolean; consentingProfiles?: boolean; engaged?: boolean; receiverEngaged?: boolean; videoEnabled?: boolean; initiatorAudioEnabled?: boolean; blocked?: boolean; underage?: boolean; callerUnderageAtCall?: boolean; targetUnderageAtCall?: boolean } = {}) {
+  function serviceFor(options: { accepted?: boolean; consentingProfiles?: boolean; engaged?: boolean; receiverEngaged?: boolean; videoEnabled?: boolean; initiatorAudioEnabled?: boolean; blocked?: boolean; underage?: boolean; callerUnderageAtCall?: boolean; targetUnderageAtCall?: boolean } = {}, dispatcher?: NativePushDispatcher) {
     let createInput: unknown;
     let participantQuery: unknown;
     const availabilityQueries: unknown[] = [];
@@ -383,7 +384,7 @@ describe("CallsService Matrimony introduction calls", () => {
       },
     };
     const prisma = { $transaction: async <T>(callback: (transaction: typeof tx) => Promise<T>) => callback(tx) };
-    return { service: new CallsService(prisma as unknown as PrismaService), created: () => createInput, participantQuery: () => participantQuery, availabilityQueries: () => availabilityQueries };
+    return { service: new CallsService(prisma as unknown as PrismaService, dispatcher), created: () => createInput, participantQuery: () => participantQuery, availabilityQueries: () => availabilityQueries };
   }
 
   it("rejects a call unless an accepted interest connects the two members", async () => {
@@ -417,6 +418,18 @@ describe("CallsService Matrimony introduction calls", () => {
     expect(fixture.availabilityQueries()).toContainEqual(expect.objectContaining({
       where: expect.objectContaining({ id: viewerId, dateOfBirth: { lte: expect.any(Date) }, lastSeenAt: { gt: expect.any(Date) }, audioCallsEnabled: true }),
     }));
+  });
+
+  it("signals only a committed direct ring and does not fail the call when push fails", async () => {
+    const notify = jest.fn(async () => { throw new Error("provider unavailable"); });
+    const dispatcher = { notifyCommittedIncomingCall: notify } as unknown as NativePushDispatcher;
+    const fixture = serviceFor({}, dispatcher);
+    await expect(fixture.service.startDirectCall(viewerId, otherId, "AUDIO")).resolves.toMatchObject({ id: "new-call", status: "RINGING" });
+    expect(notify).toHaveBeenCalledTimes(1);
+    expect(notify).toHaveBeenCalledWith("new-call");
+    const rejected = serviceFor({ receiverEngaged: true }, dispatcher);
+    await expect(rejected.service.startDirectCall(viewerId, otherId, "AUDIO")).rejects.toMatchObject({ response: { code: "PARTICIPANT_UNAVAILABLE" } });
+    expect(notify).toHaveBeenCalledTimes(1);
   });
 
   it("requires direct call initiators and targets to be active adults with fresh presence and matching call-mode preference", async () => {

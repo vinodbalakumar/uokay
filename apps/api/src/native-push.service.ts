@@ -241,6 +241,23 @@ export class NativePushDispatcher implements OnModuleInit, OnModuleDestroy {
     await this.prisma.nativePushDelivery.update({ where: { id }, data: { status, leaseUntil: null, lastErrorCode: errorCode } });
   }
 
+  /** Only newly committed, still-ringing calls may wake an explicitly registered recipient. */
+  async notifyCommittedIncomingCall(callId: string, now = new Date()): Promise<void> {
+    if (!configuration.nativeIncomingCallPushEnabled || !this.provider || !this.vault.configured) return;
+    const call = await this.prisma.callSession.findFirst({
+      where: { id: callId, status: "RINGING", receiverId: { not: null }, createdAt: { gt: new Date(now.getTime() - 60_000) },
+        initiator: { status: "ACTIVE" }, receiver: { status: "ACTIVE" } },
+      select: { id: true, initiatorId: true, receiverId: true },
+    });
+    if (!call?.receiverId || call.receiverId === call.initiatorId) return;
+    const blocked = await this.prisma.userBlock.findFirst({
+      where: { OR: [{ blockerId: call.initiatorId, blockedId: call.receiverId }, { blockerId: call.receiverId, blockedId: call.initiatorId }] },
+      select: { id: true },
+    });
+    if (blocked) return;
+    await this.dispatch(call.receiverId, "INCOMING_CALL", { route: "call", callId: call.id }, "incoming:" + call.id);
+  }
+
   async dispatch(userId: string, event: NativePushEvent, payload: Readonly<Record<string, string>>, idempotencyKey: string, sessionId?: string): Promise<{ status: "DELIVERED" | "PARTIAL" | "FAILED" | "NOT_CONFIGURED" | "NOT_AUTHORIZED"; delivered: number; removed: number; failed: number }> {
     if (!this.provider || !this.vault.configured) return { status: "NOT_CONFIGURED", delivered: 0, removed: 0, failed: 0 };
     if (!isSafePayload(event, payload) || !idempotencyKey || idempotencyKey.length > 320) return { status: "NOT_AUTHORIZED", delivered: 0, removed: 0, failed: 0 };

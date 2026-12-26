@@ -24,6 +24,7 @@ export const configuration = {
     configuredSecret && configuredSecret !== DEVELOPMENT_PLACEHOLDER
       ? configuredSecret
       : randomBytes(48).toString("base64url"),
+  nativeIncomingCallPushEnabled: process.env.NATIVE_INCOMING_CALL_PUSH_ENABLED?.trim().toLowerCase() === "true",
   nativePushTokenEncryptionKey: process.env.NATIVE_PUSH_TOKEN_ENCRYPTION_KEY?.trim() || null,
   nativePushFcmProjectId: process.env.NATIVE_PUSH_FCM_PROJECT_ID?.trim() || null,
   nativePushFcmClientEmail: process.env.NATIVE_PUSH_FCM_CLIENT_EMAIL?.trim() || null,

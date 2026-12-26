@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { ConflictException, ForbiddenException, Injectable, NotFoundException, ServiceUnavailableException } from "@nestjs/common";
+import { ConflictException, ForbiddenException, Injectable, NotFoundException, Optional, ServiceUnavailableException } from "@nestjs/common";
 import type { CallFeedback, CallFeedbackTag as ContractCallFeedbackTag, CallHistoryItem, CallMediaStatus, CallSession, CallWaitingLease, MatchPreferences, SubmitCallFeedbackRequest } from "@uokay/contracts";
 import { CallMode, CallStatus, Prisma } from "@prisma/client";
 import { AccessToken, RoomServiceClient, TrackSource, WebhookReceiver, type WebhookEvent } from "livekit-server-sdk";
@@ -11,11 +11,18 @@ import { applyProviderPresenceEvent, classifyCallMediaWebhook, summarizeCallMedi
 import { configuration } from "./config.js";
 import { qaRtcPairAllowed } from "./qa-rtc-pair.js";
 import { PrismaService } from "./prisma.service.js";
+import { NativePushDispatcher } from "./native-push.service.js";
 import { calculateAge, toUserProfile } from "./users.js";
 
 @Injectable()
 export class CallsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(private readonly prisma: PrismaService, @Optional() private readonly nativePush?: NativePushDispatcher) {}
+
+  private notifyCommittedRing(call: CallSession): void {
+    if (call.status !== "RINGING") return;
+    // Delivery cannot roll back or delay an otherwise valid call.
+    void this.nativePush?.notifyCommittedIncomingCall(call.id).catch(() => undefined);
+  }
 
   async joinWaitingRoom(userId: string, mode: "AUDIO" | "VIDEO"): Promise<CallWaitingLease> {
     return this.prisma.$transaction(async tx => {
@@ -61,6 +68,7 @@ export class CallsService {
       return this.startDirectCallLocked(tx, userId, participantId, mode);
     });
     await closeLiveKitCallRooms(endedRooms);
+    this.notifyCommittedRing(result);
     return result;
   }
 
@@ -91,6 +99,7 @@ export class CallsService {
       return this.startDirectCallLocked(tx, userId, participantId, mode);
     });
     await closeLiveKitCallRooms(endedRooms);
+    this.notifyCommittedRing(result);
     return result;
   }
 
@@ -116,7 +125,7 @@ export class CallsService {
     // those locks in the opposite order from direct calls can deadlock.
     const endedRooms = await this.prisma.$transaction(tx => expireStaleCallSessions(tx, new Date()));
     await closeLiveKitCallRooms(endedRooms);
-    return this.prisma.$transaction(async (tx) => {
+    const result = await this.prisma.$transaction(async (tx) => {
       const selectedProvider = requireUsableCallProvider(await rtcProviderForNewMatch(tx));
       const excluded = new Set([userId]);
       const now = new Date();
@@ -226,6 +235,8 @@ export class CallsService {
         return this.toWire(call, call.receiver);
       }
     });
+    this.notifyCommittedRing(result);
+    return result;
   }
 
   private async matchQueuedRequest(

@@ -23,3 +23,7 @@ node scripts/qa/check-fcm-qa-credentials.mjs <protected-service-account-json-fil
 ```
 
 This offline preflight confirms expected identity, key format and encryption key length. It does not confirm IAM authority or remote delivery. A separate explicitly approved private QA deployment and consented test-device token registration are still needed. Keep the sender disabled in production, do not reuse QA key material across projects, and revoke the service account key when QA ends.
+
+## Incoming-call lifecycle foundation (source only)
+
+Committed RINGING direct, matched and introduction calls can invoke a nonblocking, server-validated incoming-call send. The recipient must still be active and explicitly registered for INCOMING_CALL; blocked, stale and non-ringing calls do not dispatch. Generic payload only. The new NATIVE_INCOMING_CALL_PUSH_ENABLED setting defaults OFF. Do not enable it on any live backend yet: durable call-specific delivery and retry/expiry, independent recipient opt-in and native notification routing, background call eligibility, verified QA credentials, and controlled real-device delivery remain required. Existing in-app polling and old clients are unchanged.
