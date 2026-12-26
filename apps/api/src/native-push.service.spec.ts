@@ -137,7 +137,7 @@ describe("NativePushDispatcher", () => {
 
   it("removes invalid provider tokens without logging or exposing their value", async () => {
     const encrypted = new NativePushTokenVault(encryptionKey).encrypt(token);
-    const findMany = jest.fn(async () => [{ id: "push-registration-1", provider: "FCM", environment: "DEVELOPMENT", ...encrypted, encryptionVersion: 1 }]);
+    const findMany = jest.fn(async () => [{ id: "push-registration-1", userId, sessionId, installationId, tokenHash:"exact-old-hash", provider: "FCM", environment: "DEVELOPMENT", ...encrypted, encryptionVersion: 1 }]);
     const deleteMany = jest.fn(async () => ({ count: 1 }));
     const prisma = {
       user: { findFirst: async () => ({ notifyFavouriteOnline: true }) },
@@ -146,7 +146,7 @@ describe("NativePushDispatcher", () => {
     const send = jest.fn(async () => { throw new InvalidNativePushTokenError(); });
     const dispatcher = new NativePushDispatcher(prisma, { supports: () => true, send }, encryptionKey);
     await expect(dispatcher.dispatch(userId, "INCOMING_CALL", { route: "call", callId: "11111111-1111-4111-8111-111111111111" }, "event-3", sessionId)).resolves.toEqual({ status: "FAILED", delivered: 0, removed: 1, failed: 1 });
-    expect(deleteMany).toHaveBeenCalledWith({ where: { id: "push-registration-1", userId } });
+    expect(deleteMany).toHaveBeenCalledWith({ where: { id: "push-registration-1", userId, sessionId, installationId, tokenHash:"exact-old-hash" } });
     expect(JSON.stringify(deleteMany.mock.calls)).not.toContain(token);
   });
 

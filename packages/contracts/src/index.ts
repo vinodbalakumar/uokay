@@ -785,6 +785,10 @@ export interface MatrimonyVerificationReviewItem extends MatrimonyVerificationVi
 
 export const API_BASE_PATH = "/api/v1" as const;
 
+/** Phase-one availability only. No public asset identity, price, or URL is exposed. */
+export interface CelebrityPhotoReadiness {status:"UNAVAILABLE";freeSlots:2;photos:[];canUnlock:false;}
+export interface CelebrityPhotoConsentReadiness {available:false;noticeVersion:string;purpose:string;}
+
 export const API_ROUTES = {
   requestOtp: `${API_BASE_PATH}/auth/otp/request`,
   sessionSwitchCapabilities: `${API_BASE_PATH}/auth/session/switch/capabilities`,
@@ -799,6 +803,8 @@ export const API_ROUTES = {
   meAccount: `${API_BASE_PATH}/me/account`,
   creatorApplication: `${API_BASE_PATH}/creators/application`,
   creatorDiscovery: `${API_BASE_PATH}/creators/discover`,
+  creatorPhotoReadiness: (id:string)=>`${API_BASE_PATH}/creators/${encodeURIComponent(id)}/photos`,
+  creatorPhotoConsentReadiness: `${API_BASE_PATH}/me/creator-photos`,
   creatorLiveStart: `${API_BASE_PATH}/creators/live`,
   creatorLiveEnd: (id: string) => `${API_BASE_PATH}/creators/live/${encodeURIComponent(id)}/end`,
   creatorFollow: (id: string) => `${API_BASE_PATH}/creators/${encodeURIComponent(id)}/follow`,

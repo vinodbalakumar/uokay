@@ -139,6 +139,14 @@ test("Home and Connect render one colorful location pin and an honest neutral fa
     assert.match(source,/Location not available/);
     assert.match(source,/name="globe-outline" size=\{15\} color=\{colors.secondary\}/);
   }
+  // The narrow Home rail uses the complete city alone, preserving the full
+  // approximate accessibility disclosure; Connect keeps its wider visible qualifier.
+  const homeCard=app.slice(app.indexOf("const HomeProfileCard"),app.indexOf("function relativeCallDate"));
+  assert.match(homeCard,/accessible accessibilityLabel=\{location.accessibilityLabel\}/);
+  assert.match(homeCard,/<Text translateContent=\{false\} numberOfLines=\{1\} style=\{homeCardStyles.languages\}>\{location.text\}<\/Text>/);
+  assert.doesNotMatch(homeCard,/location.approximate\?<Text>Approx. <\/Text>/);
+  assert.match(connect,/location.approximate\?<Text>Approx. <\/Text>/);
+  assert.match(homeCard,/metadataSlot, \{ minHeight: metadataHeight \}/);
   for (const path of ["../src/SessionsScreen.tsx", "../src/HomeFavouritesRail.tsx"]) {
     assert.doesNotMatch(read(path), /Location not shared|Location unavailable|location-outline/);
   }

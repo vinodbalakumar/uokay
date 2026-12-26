@@ -3,7 +3,7 @@ import { Ionicons } from "@expo/vector-icons";
 import type { AuthSession, CallMode, CreatorDiscoveryProfile } from "@uokay/contracts";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, AppState, FlatList, Image, ScrollView, StyleSheet, View, useWindowDimensions } from "react-native";
-import { ApiRequestError, followCreator, getCreatorDiscovery, unfollowCreator } from "./services/api";
+import { ApiRequestError, followCreator, getCreatorDiscovery, getCreatorPhotoReadiness, unfollowCreator } from "./services/api";
 import { ProfileAvatar } from "./ProfileAvatar";
 import { colors, radius, shadows, sizes, typography } from "./theme";
 import { LocalizedPressable as Pressable, LocalizedText as Text, LocalizedTextInput as TextInput } from "./localization";
@@ -191,10 +191,17 @@ export function CelebrityConnectScreen({ session, onBack, onJoinRoom, onCall, re
     </View>;
 
   const detail=creators.find(item=>item.id===detailId);
-  if(detailId)return <View style={styles.screen}><ScrollView style={styles.directory} contentContainerStyle={styles.list}><View style={styles.header}><Pressable accessibilityRole="button" accessibilityLabel="Back to creators" onPress={()=>setDetailId(null)} style={styles.iconButton}><Ionicons name="chevron-back" size={23} color={colors.textPrimary}/></Pressable><UOkayLogo width={94} height={42}/><View style={{width:sizes.touchTarget}}/></View>{detail?<>{renderCreator({item:detail})}<View style={styles.card}><Text style={styles.title}>About</Text><Text translateContent={false} style={styles.bio}>{detail.bio?.trim()||"No introduction available"}</Text></View></>:<Text style={styles.error}>Creator is no longer available.</Text>}</ScrollView></View>;
+  if(detailId)return <View style={styles.screen}><ScrollView style={styles.directory} contentContainerStyle={styles.list}><View style={styles.header}><Pressable accessibilityRole="button" accessibilityLabel="Back to creators" onPress={()=>setDetailId(null)} style={styles.iconButton}><Ionicons name="chevron-back" size={23} color={colors.textPrimary}/></Pressable><UOkayLogo width={94} height={42}/><View style={{width:sizes.touchTarget}}/></View>{detail?<>{renderCreator({item:detail})}<View style={styles.card}><Text style={styles.title}>About</Text><Text translateContent={false} style={styles.bio}>{detail.bio?.trim()||"No introduction available"}</Text></View>{detail.celebrityApproved===true&&!detail.qaTemporary?<CelebrityPhotoAvailability key={session.user.id+":"+detail.id} session={session} creatorId={detail.id}/>:null}</>:<Text style={styles.error}>Creator is no longer available.</Text>}</ScrollView></View>;
   return <View style={styles.screen} onLayout={event => setMeasuredWidth(event.nativeEvent.layout.width)}>
     <FlatList testID="celebrity-directory" data={visibleCreators} key={columns} numColumns={columns} keyExtractor={item => item.id} renderItem={renderCreator} ListHeaderComponent={header} ListEmptyComponent={empty} style={styles.directory} contentContainerStyle={styles.list} columnWrapperStyle={columns === 2 ? styles.columns : undefined} refreshing={refreshing} onRefresh={() => void refresh(true)} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" />
   </View>;
+}
+
+/** No placeholder faces, public avatar reuse, price or unlock control while delivery is unavailable. */
+function CelebrityPhotoAvailability({session,creatorId}:{session:AuthSession;creatorId:string}){
+  const [checking,setChecking]=useState(true);
+  useEffect(()=>{let current=true;setChecking(true);void getCreatorPhotoReadiness(session,creatorId).catch(()=>undefined).finally(()=>{if(current)setChecking(false)});return()=>{current=false}},[session.user.id,session.accessToken,creatorId]);
+  return <View style={styles.card}><Text accessibilityRole="header" style={styles.title}>Photos</Text><Text accessibilityLiveRegion="polite" style={styles.bio}>{checking?"Checking photo availability…":"Creator photos are unavailable right now."}</Text></View>;
 }
 
 const styles = StyleSheet.create({

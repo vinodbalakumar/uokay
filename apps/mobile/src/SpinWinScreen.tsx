@@ -14,7 +14,7 @@ import { executeQaSpinClaim, isQaSpinEmptyRejection, readQaSpinClaim } from "./q
 import { claimQaTestSpin, getQaSpinStatus, getQaSpinVideoSource, checkQaSpinVideoAvailability, type QaSpinVideoSource } from "./services/api";
 import { cancelQaVideo, completeQaVideo, qaAdsBuild, startQaVideoAttempt } from "./spin-qa-ad";
 import { QaSpinVideoPlayer } from "./QaSpinVideoPlayer";
-import { configuredQaWheelTarget, qaVideoAvailability, nextQaVideoPhase, nextSpinAction, qaSpinReadyCounts, type QaVideoEvent, type QaVideoPhase, type QaVideoMediaState } from "./spin-qa-state";
+import { configuredQaWheelTarget, qaVideoAvailability, nextQaVideoPhase, nextSpinAction, qaSpinReadyCounts, qaVideoReadyMessage, type QaVideoEvent, type QaVideoPhase, type QaVideoMediaState } from "./spin-qa-state";
 
 export type SpinStage = "intro" | "wheel" | "result";
 type Props = {
@@ -37,6 +37,7 @@ export function SpinWinScreen({ status, receipt, stage, loading, submitting, err
   const isRevealing = Boolean(receipt && stage === "wheel");
   const adSpins = status?.rewardedAd?.spinsAvailable ?? 0;
   const [nativeMessage, setNativeMessage] = useState("");
+  const [videoCompletionNotice, setVideoCompletionNotice] = useState(false);
   const [videoSource, setVideoSource] = useState<QaSpinVideoSource | null>(null);
   const [videoAttempt, setVideoAttempt] = useState<string | null>(null);
   const [videoError, setVideoError] = useState("");
@@ -71,6 +72,7 @@ export function SpinWinScreen({ status, receipt, stage, loading, submitting, err
   function applyQa(next: QaSpinStatus) {
     ++qaRead.current; // invalidate status requests issued before this write
     setQaStatus(next); setQaError(false);
+    if (!qaVideoReadyMessage(next, true, false)) setVideoCompletionNotice(false);
   }
   function updateMedia(state: QaVideoMediaState) {
     qaMediaRef.current = state;
@@ -82,6 +84,7 @@ export function SpinWinScreen({ status, receipt, stage, loading, submitting, err
       const next = await getQaSpinStatus(target);
       if (!current(target) || qaRead.current !== read) return;
       setQaStatus(next); setQaError(false);
+      if (!qaVideoReadyMessage(next, true, false)) setVideoCompletionNotice(false);
       // Status proves account entitlement and quota; the read-only metadata
       // proves that the exact owner-approved clip is actually available.
       if (next.testOnly === true && next.sampleViewsRemaining > 0 && (checkMedia || qaMediaRef.current !== "ready")) {
@@ -99,7 +102,7 @@ export function SpinWinScreen({ status, receipt, stage, loading, submitting, err
   }
   useEffect(() => {
     setQaStatus(null); setQaError(false); updateMedia("checking"); setQaPending(null); setQaClaimError(""); setQaResult(undefined); setQaAnimated(false);
-    setVideoSource(null); setVideoAttempt(null); setVideoError(""); setNativeMessage("");
+    setVideoSource(null); setVideoAttempt(null); setVideoError(""); setNativeMessage(""); setVideoCompletionNotice(false);
     phaseRef.current = "idle"; setVideoPhase("idle");
     if (session && qaAdsBuild) {
       void refreshQa(session, true);
@@ -132,7 +135,7 @@ export function SpinWinScreen({ status, receipt, stage, loading, submitting, err
     const timeout = setTimeout(() => controller.abort(), 90_000);
     const appState = AppState.addEventListener("change", state => { if (state !== "active") controller.abort(); });
     let attemptId: string | undefined;
-    setNativeMessage(""); setVideoError("");
+    setNativeMessage(""); setVideoCompletionNotice(false); setVideoError("");
     try {
       const attempt = await startQaVideoAttempt(target);
       attemptId = attempt.id;
@@ -179,7 +182,8 @@ export function SpinWinScreen({ status, receipt, stage, loading, submitting, err
         move("settled");
         // Do not present another native modal while iOS dismisses the video.
         // The now-available spin and next video are both explicit user actions.
-        setNativeMessage("Video completed. A spin is ready.");
+        setNativeMessage("");
+        setVideoCompletionNotice(Boolean(qaVideoReadyMessage(next, true, false)));
         onRetry();
       }
     } catch (cause) {
@@ -192,6 +196,7 @@ export function SpinWinScreen({ status, receipt, stage, loading, submitting, err
   async function cancelVideo(reason: "closed" | "error" | "background" = "closed") {
     const attempt = attemptRef.current;
     if (!attempt || !current(attempt.session) || !move("cancel")) return;
+    setVideoCompletionNotice(false);
     attempt.release?.();
     attemptRef.current = null; setVideoSource(null); setVideoAttempt(null); setVideoError("");
     try { await cancelQaVideo(attempt.session, attempt.id); } catch { /* next explicit start supersedes any abandoned attempt */ }
@@ -211,7 +216,8 @@ export function SpinWinScreen({ status, receipt, stage, loading, submitting, err
   const privateVideoAvailability = qaVideoAvailability(qaStatus, qaError, qaMedia);
   const onWatchAd = usePrivateQa ? (privateVideoAvailability === "ready" ? () => void watchVideo() : undefined) : externalWatchAd;
   const adPlaying = externalPlaying || videoPhase === "starting";
-  const adMessage = nativeMessage || externalMessage;
+  const adMessage = usePrivateQa ? nativeMessage || qaVideoReadyMessage(qaStatus, videoCompletionNotice,
+    qaError || qaPending !== false || Boolean(qaClaimError) || qaClaimBusy || videoPhase !== "idle") : externalMessage;
   const adsEnabled = Boolean(onWatchAd && (usePrivateQa || status?.rewardedAd?.available));
   const videoDetail = usePrivateQa
     ? privateVideoAvailability === "checking" ? "Checking video availability…"
@@ -233,7 +239,7 @@ export function SpinWinScreen({ status, receipt, stage, loading, submitting, err
     if (!session || !usePrivateQa || !qaStatus?.testOnly || qaClaimLock.current ||
         (counts.qaSpins < 1 && qaPending !== true)) return;
     const target = session;
-    qaClaimLock.current = true; setQaClaimBusy(true); setQaClaimError(""); setQaResult(undefined); setQaAnimated(false);
+    qaClaimLock.current = true; setQaClaimBusy(true); setQaClaimError(""); setQaResult(undefined); setQaAnimated(false); setNativeMessage("");
     onStage("intro");
     try {
       const next = await executeQaSpinClaim(SecureStore,target.user.id,
@@ -244,7 +250,16 @@ export function SpinWinScreen({ status, receipt, stage, loading, submitting, err
       if (current(target)) {
         try { setQaPending(Boolean(await readQaSpinClaim(SecureStore,target.user.id))); }
         catch { setQaPending(null); }
-        if (current(target)) { setQaClaimError(isQaSpinEmptyRejection(cause) ? "" : "Could not confirm the video spin. Retry."); void refreshQa(target); }
+        if (current(target)) {
+          const exhausted = isQaSpinEmptyRejection(cause);
+          if (exhausted) {
+            // A definitive no-entitlement result invalidates the prior positive snapshot immediately.
+            ++qaRead.current;
+            setQaStatus(null); setVideoCompletionNotice(false); setQaPending(false);
+          }
+          setQaClaimError(exhausted ? "" : "Could not confirm the video spin. Retry.");
+          void refreshQa(target);
+        }
       }
     } finally { qaClaimLock.current = false; if (current(target)) setQaClaimBusy(false); }
   }

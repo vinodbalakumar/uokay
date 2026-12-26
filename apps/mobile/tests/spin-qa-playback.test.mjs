@@ -4,7 +4,7 @@ import test from "node:test";
 
 const read = path => readFileSync(new URL(path, import.meta.url), "utf8");
 const playback = read("../src/spin-qa-ad.ts");
-import { configuredQaWheelTarget, nextQaVideoPhase, nextSpinAction, qaSpinReadyCounts, qaVideoAvailability } from "../src/spin-qa-state.ts";
+import { configuredQaWheelTarget, nextQaVideoPhase, nextSpinAction, qaSpinReadyCounts, qaVideoReadyMessage, qaVideoAvailability } from "../src/spin-qa-state.ts";
 const screen = read("../src/SpinWinScreen.tsx");
 const videoPlayer = read("../src/QaSpinVideoPlayer.tsx");
 const api = read("../src/services/api.ts");
@@ -217,4 +217,25 @@ test("Watch Video requires both authoritative remaining views and read-only veri
   assert.match(screen,/privateVideoAvailability === "ready" \? \(\) => void watchVideo/);
   assert.match(screen,/testID="spin-video-retry"[^\n]*refreshQa\(session, true\)/);
   assert.match(screen,/Boolean\(qaAdsBuild && session && !externalWatchAd\)/);
+});
+
+test("video completion notice follows the current authoritative unspent count, never a stale event",()=>{
+  const first={testOnly:true,availableTestSpins:1,sampleViewsRemaining:9};
+  const consumed={...first,availableTestSpins:0};
+  const banked={...first,availableTestSpins:3};
+  assert.equal(qaVideoReadyMessage(first,true,false),"1 test video spin ready.");
+  assert.equal(qaVideoReadyMessage(banked,true,false),"3 test video spins ready.");
+  assert.equal(qaVideoReadyMessage({...banked,availableTestSpins:2},true,false),"2 test video spins ready.");
+  assert.equal(qaVideoReadyMessage(consumed,true,false),"");
+  assert.equal(qaVideoReadyMessage(first,false,false),"");
+  assert.equal(qaVideoReadyMessage(null,true,false),"");
+  for(const invalid of [-1,1.5,Infinity,NaN]) assert.equal(qaVideoReadyMessage({...first,availableTestSpins:invalid},true,false),"");
+  assert.equal(qaVideoReadyMessage({...first,testOnly:false},true,false),"");
+  assert.equal(qaVideoReadyMessage(first,true,true),"","Pending/rejected/ambiguous claim must not advertise an unspent spin");
+  assert.match(screen,/qaVideoReadyMessage\(qaStatus, videoCompletionNotice,[\s\S]*?qaPending !== false[^\n]*qaClaimBusy/);
+  assert.match(screen,/setQaStatus\(null\); setVideoCompletionNotice\(false\); setQaPending\(false\)/);
+  assert.match(screen,/qaRead.current !== read/);
+  assert.match(screen,/if \(!qaVideoReadyMessage\(next, true, false\)\) setVideoCompletionNotice\(false\)/);
+  assert.doesNotMatch(screen,/Video completed\. A spin is ready\./);
+  assert.match(screen,/onNext=\{\(\) => \{ setQaResult\(undefined\); onStage\("intro"\); \}\}/);
 });

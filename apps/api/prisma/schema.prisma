@@ -287,6 +287,8 @@ model User {
   nearbyRevealConsent NearbyRevealConsent?
   nearbyRevealCards NearbyRevealCard[]
   nearbyRevealEntitlements NearbyRevealEntitlement[]
+  celebrityPrivatePhotos CelebrityPrivatePhoto[] @relation("CelebrityPhotoOwner")
+  celebrityPhotoEntitlements CelebrityPhotoEntitlement[] @relation("CelebrityPhotoViewer")
   spinClaims                   SpinClaim[]
   qaSpinOperations             QaSpinOperation[]
   spinAdGrants                 SpinAdGrant[]
@@ -1543,4 +1545,43 @@ model NearbyRevealEntitlement {
   viewer User @relation(fields: [viewerId], references: [id], onDelete: Cascade)
   @@index([viewerId, ownerId, consentRevision, expiresAt], map: "nearby_reveal_entitlements_viewer_owner_revision_expiry_idx")
   @@map("nearby_reveal_entitlements")
+}
+
+/// Private moderated creator photo metadata, never a public avatar or URL.
+/// The approval ordinal and tier are assigned once, not on display or scroll.
+model CelebrityPrivatePhoto {
+  id String @id @default(uuid()) @db.Uuid
+  ownerId String @map("owner_id") @db.Uuid
+  privateAssetId String @unique @map("private_asset_id") @db.Uuid
+  consentNoticeVersion String @map("consent_notice_version") @db.VarChar(32)
+  consentGrantedAt DateTime @map("consent_granted_at") @db.Timestamptz(3)
+  moderationStatus String @default("PENDING") @map("moderation_status") @db.VarChar(16)
+  approvedOrdinal Int? @map("approved_ordinal")
+  tier String? @db.VarChar(8)
+  approvedAt DateTime? @map("approved_at") @db.Timestamptz(3)
+  revokedAt DateTime? @map("revoked_at") @db.Timestamptz(3)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  owner User @relation("CelebrityPhotoOwner", fields:[ownerId], references:[id], onDelete:Cascade)
+  entitlements CelebrityPhotoEntitlement[]
+  @@unique([ownerId, approvedOrdinal], map:"celebrity_private_photos_owner_ordinal_key")
+  @@unique([id, ownerId], map:"celebrity_private_photos_id_owner_key")
+  @@index([ownerId, moderationStatus, revokedAt], map:"celebrity_private_photos_owner_status_idx")
+  @@map("celebrity_private_photos")
+}
+
+/// Durable verified per-photo access proof. No public issuance or spend route exists.
+model CelebrityPhotoEntitlement {
+  id String @id @default(uuid()) @db.Uuid
+  photoId String @map("photo_id") @db.Uuid
+  ownerId String @map("owner_id") @db.Uuid
+  viewerId String @map("viewer_id") @db.Uuid
+  spendReference String @unique @map("spend_reference") @db.VarChar(200)
+  creditsSpent Int @map("credits_spent")
+  verifiedAt DateTime @map("verified_at") @db.Timestamptz(3)
+  revokedAt DateTime? @map("revoked_at") @db.Timestamptz(3)
+  photo CelebrityPrivatePhoto @relation(fields:[photoId,ownerId], references:[id,ownerId], onDelete:Cascade)
+  viewer User @relation("CelebrityPhotoViewer", fields:[viewerId], references:[id], onDelete:Cascade)
+  @@unique([viewerId,photoId], map:"celebrity_photo_entitlements_viewer_photo_key")
+  @@index([photoId,ownerId,revokedAt], map:"celebrity_photo_entitlements_photo_owner_idx")
+  @@map("celebrity_photo_entitlements")
 }
