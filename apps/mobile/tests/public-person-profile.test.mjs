@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { publicProfileAvailability, publicProfileCallEnabled } from "../src/connect-profile-state.ts";
+import { publicProfileAbout, publicProfileAvailability, publicProfileCallEnabled } from "../src/connect-profile-state.ts";
 import { translateMessage } from "../src/localization-catalog.ts";
 
 const online={presence:"AVAILABLE",online:true,audioCallsEnabled:true,videoCallsEnabled:false};
@@ -40,8 +40,20 @@ test("Public person UI uses real profile, original logo, consistent accessible a
   assert.match(screen,/favourite:\{[^\n]*minHeight:sizes.touchTarget/);
   assert.match(screen,/rowAction:\{[^\n]*minHeight:sizes.touchTarget/);
   assert.match(screen,/props.favourite\?"heart":"heart-outline"/);
-  assert.match(screen,/p.bio\?\.trim\(\)/);
+  assert.match(screen,/\{publicProfileAbout\(p.bio\)\}/);
   assert.doesNotMatch(screen,/phoneE164|dateOfBirth|coordinates|latitude|longitude|fake|placeholder/i);
+});
+
+test("Blank public About uses the exact display-only fallback and preserves custom member content",()=>{
+  for(const value of [null, undefined, "", "   ", "\t\n", "\u00a0"]) assert.equal(publicProfileAbout(value), "Hey, what's up");
+  assert.equal(publicProfileAbout("  I enjoy music and cooking.  "), "I enjoy music and cooking.");
+  assert.equal(publicProfileAbout("తెలుగు మాట్లాడుతాను"), "తెలుగు మాట్లాడుతాను");
+  const screen=readFileSync(new URL("../src/PublicPersonProfile.tsx",import.meta.url),"utf8");
+  const app=readFileSync(new URL("../App.tsx",import.meta.url),"utf8");
+  assert.match(screen, /<Text accessibilityRole="header" style=\{styles.sectionTitle\}>About<\/Text><Text translateContent=\{false\} style=\{styles.bio\}>\{publicProfileAbout\(p.bio\)\}<\/Text>/);
+  assert.doesNotMatch(screen,/updateProfile|patch.bio/);
+  assert.doesNotMatch(app,/publicProfileAbout/);
+  assert.match(app,/patch.bio = bio.trim\(\) \|\| null/);
 });
 
 test("Home Favorites and other real entry points preserve origin, server state, explicit actions",()=>{
