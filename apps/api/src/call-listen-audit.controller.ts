@@ -18,6 +18,11 @@ class DecideListenAuditDto {
 @UseGuards(AdminAuthGuard)
 export class AdminCallListenAuditController {
   constructor(private readonly service:CallListenAuditService){}
+  @Get("listen-audit/readiness")
+  @Header("Cache-Control","no-store")
+  readiness(@CurrentAdmin() admin:AdminClaims) {
+    return data(this.service.adminReadiness(admin));
+  }
   @Post(":id/listen-audit")
   @Header("Cache-Control","no-store")
   async request(@CurrentAdmin() admin:AdminClaims,@Param("id",ParseUUIDPipe) id:string,@Body() body:RequestListenAuditDto) {

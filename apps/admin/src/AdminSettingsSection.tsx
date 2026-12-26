@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
-import { AdminApiError, canCreateAdminAccounts, createAdminAccount, type CreateAdminAccountInput, changeAdminPassword, getAdminCallRouting, setAdminCallRouting, type AdminCallRoutingStatus, getAdminCallRecording, turnOffAdminCallRecording, type AdminCallRecordingStatus } from "./api";
+import { AdminApiError, canCreateAdminAccounts, createAdminAccount, type CreateAdminAccountInput, changeAdminPassword, getAdminCallRouting, setAdminCallRouting, type AdminCallRoutingStatus, getAdminCallRecording, turnOffAdminCallRecording, type AdminCallRecordingStatus, getAdminLiveListeningReadiness, type AdminLiveListeningReadiness } from "./api";
 
 type PasswordField = "current" | "next" | "confirm";
 
@@ -53,7 +53,33 @@ export function AdminSettingsSection({ token, role, onPasswordChanged, onSignOut
       <p className="admin-password-hint">Passwords must be 16–256 characters. Your password is sent only to the authenticated API and is never saved in this browser.</p>
       <button className="button button-primary" type="submit" disabled={busy}>{busy ? <><span className="spinner" /> Changing password…</> : "Change password"}</button>
     </form>
-  </section>{role === "ADMIN" ? <><CallRoutingStatus token={token} /><CallRecordingStatus token={token} /><AdminAccountCreation token={token} /></> : null}</>;
+  </section>{role === "ADMIN" ? <><CallRoutingStatus token={token} /><CallRecordingStatus token={token} /><LiveListeningStatus token={token} /><AdminAccountCreation token={token} /></> : null}</>;
+}
+
+function LiveListeningStatus({ token }: { token: string }) {
+  const [status,setStatus]=useState<AdminLiveListeningReadiness|null>(null);
+  const [error,setError]=useState(false);
+  useEffect(()=>{
+    let alive=true;
+    setStatus(null);setError(false);
+    void getAdminLiveListeningReadiness(token).then(value=>{if(alive)setStatus(value);}).catch(()=>{if(alive)setError(true);});
+    return ()=>{alive=false;};
+  },[token]);
+  return <LiveListeningReadinessPanel status={status} error={error}/>;
+}
+
+export function LiveListeningReadinessPanel({status,error}:{status:AdminLiveListeningReadiness|null;error:boolean}) {
+  return <section className="panel data-panel admin-settings-panel" aria-label="Listen-only safety audit">
+    <div className="panel-heading"><div><span className="panel-kicker">SAFETY AND PRIVACY</span><h2>Listen-only call audit</h2><p>Separate from ordinary call records and conversation recording.</p></div><span className="record-count">Unavailable</span></div>
+    <div className="notice" role="status"><span className="notice-icon" aria-hidden="true">i</span><div><strong>No audio access</strong><p>{error?"Readiness could not be confirmed. Listening remains unavailable.":status?"Consent lifecycle is prepared. Audio access remains disabled until provider restrictions, visible indicators and immediate disconnection are verified.":"Checking readiness. Listening remains unavailable."}</p></div></div>
+    <dl className="admin-settings-summary">
+      <div><dt>Case scope</dt><dd>Active one-to-one safety report only, assigned administrator</dd></div>
+      <div><dt>Participant consent</dt><dd>Both people must independently agree to this specific call{status?` within ${status.consentWindowSeconds} seconds`:""}</dd></div>
+      <div><dt>Participant visibility</dt><dd>Visible active review indicator for both people; withdrawal must immediately disconnect the reviewer</dd></div>
+      <div><dt>Media restrictions</dt><dd>Audio only; no administrator microphone, camera, video, screen, messaging or recording</dd></div>
+    </dl>
+    <p>Call timestamps and lifecycle records remain available in Calls. Recorded administrative decisions remain in Audit log. No live review requests can be submitted from this console.</p>
+  </section>;
 }
 
 function CallRecordingStatus({ token }: { token: string }) {

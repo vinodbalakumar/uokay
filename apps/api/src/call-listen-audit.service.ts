@@ -56,6 +56,20 @@ function publicStatus(request: CallListenAuditRequest | null, ownAffirmed=false)
 export class CallListenAuditService {
   constructor(private readonly prisma:PrismaService) {}
 
+  adminReadiness(admin: AdminClaims) {
+    if(admin.role !== "ADMIN") throw denied();
+    // Shared runtime policy remains authoritative. This method reports readiness,
+    // never accepts consent, creates an audit case, returns a token, or initiates media.
+    return {
+      available: CALL_LISTEN_AUDIT_RUNTIME_READY, canOffer:false, canListen:false, listening:false, recording:false,
+      scope:"ACTIVE_ONE_TO_ONE_SAFETY_CASE", mediaScope:"AUDIO_ONLY", canPublishAudio:false,
+      canPublishVideo:false, canPublishData:false, canSubscribeVideo:false,
+      requiresBothConsents:true, requiresVisibleIndicator:true, requiresImmediateRevocation:true,
+      noticeVersion:CALL_LISTEN_AUDIT_NOTICE_VERSION, purpose:CALL_LISTEN_AUDIT_PURPOSE,
+      consentWindowSeconds:CALL_LISTEN_AUDIT_TTL_MS/1000,
+    } as const;
+  }
+
   async request(admin: AdminClaims,callId:string,reportId:string) {
     if(admin.role!=="ADMIN") throw denied();
     // No live solicitation, case data read or persistence before provider/indicator/removal proof.

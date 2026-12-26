@@ -29,6 +29,31 @@ export async function setAdminCallRouting(token: string, route: "LIVEKIT" | "P2P
   return result as AdminCallRoutingStatus;
 }
 
+export type AdminLiveListeningReadiness = {
+  available:false; canOffer:false; canListen:false; listening:false; recording:false;
+  scope:"ACTIVE_ONE_TO_ONE_SAFETY_CASE"; mediaScope:"AUDIO_ONLY";
+  canPublishAudio:false; canPublishVideo:false; canPublishData:false; canSubscribeVideo:false;
+  requiresBothConsents:true; requiresVisibleIndicator:true; requiresImmediateRevocation:true;
+  noticeVersion:string; purpose:string; consentWindowSeconds:number;
+};
+
+export async function getAdminLiveListeningReadiness(token:string):Promise<AdminLiveListeningReadiness> {
+  const result=unwrapData(await request<unknown>("/admin/calls/listen-audit/readiness",token));
+  if (!result || typeof result!=="object") throw new AdminApiError("Invalid live audio audit readiness.",502);
+  const row=result as Record<string,unknown>;
+  const disabled=["available","canOffer","canListen","listening","recording","canPublishAudio","canPublishVideo","canPublishData","canSubscribeVideo"];
+  const required=["requiresBothConsents","requiresVisibleIndicator","requiresImmediateRevocation"];
+  if (disabled.some(key=>row[key]!==false)||required.some(key=>row[key]!==true)
+      || row.scope!=="ACTIVE_ONE_TO_ONE_SAFETY_CASE"||row.mediaScope!=="AUDIO_ONLY"
+      || typeof row.noticeVersion!=="string"||!row.noticeVersion||typeof row.purpose!=="string"||!row.purpose
+      || typeof row.consentWindowSeconds!=="number"||!Number.isFinite(row.consentWindowSeconds)||row.consentWindowSeconds<=0) {
+    throw new AdminApiError("Live audio audit is unavailable in this console.",502);
+  }
+  // This console is read-only. Reject even a future ON response until actual
+  // consent, provider-enforced restrictions and immediate revocation are implemented.
+  return row as AdminLiveListeningReadiness;
+}
+
 export type AdminCallRecordingStatus = {
   enabled: boolean;
   ready: boolean;
