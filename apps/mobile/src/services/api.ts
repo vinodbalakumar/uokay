@@ -1,5 +1,4 @@
 import { parseRadioEditorCapability,radioEditorFailure,type RadioEditorCapability } from "../radio-room-create";
-import { DIRECT_AUDIO_WAITING_PROTOCOL } from "@uokay/contracts";
 import type {
   ApiError,
   AuthenticatedUserProfile,
@@ -82,6 +81,7 @@ import { afterSessionSwitchProtocol, SessionSwitchCapabilityUnavailableError, Se
 import { currentInstallationId } from "../installation-identity-platform";
 import { nativePushRegistrationReceipt, type NativePushRegistrationReceipt } from "../incoming-call-push-policy";
 import { BACKGROUND_WAITING_LEASE_INTEGRATED, acceptBackgroundWaitingAdmission, type BackgroundWaitingLease } from "../background-waiting-overlay";
+import { randomMatchBody, waitingRoomJoinBody } from "../direct-audio-waiting-protocol";
 import { installationSessionDecision } from "../session-install-binding";
 import { fetch as expoFetch } from "expo/fetch";
 import { prepareVerifiedPrivateMedia } from "../private-qa-video-download";
@@ -751,10 +751,7 @@ export function getSpinHistory(session: AuthSession, page = 1, limit = 20) {
 }
 
 export function startMatch(session: AuthSession, preferences: MatchPreferences, directAudioWaitingJoin = false) {
-  return request<CallSession>(API_ROUTES.matches, { method: "POST", body: JSON.stringify({
-    ...preferences,
-    ...(directAudioWaitingJoin ? { directAudioWaitingProtocol: DIRECT_AUDIO_WAITING_PROTOCOL } : {}),
-  }) }, accessToken(session));
+  return request<CallSession>(API_ROUTES.matches, { method: "POST", body: JSON.stringify(randomMatchBody(preferences, directAudioWaitingJoin)) }, accessToken(session));
 }
 
 export function getRandomConnectPricing(session: AuthSession) {
@@ -833,7 +830,7 @@ export function disconnectPresence(session: AuthSession) {
 }
 
 export function joinCallWaitingRoom(session: AuthSession, mode: "AUDIO" | "VIDEO", directAudioJoin = false) {
-  return request<CallWaitingLease>(API_ROUTES.waitingCall, { method: "POST", body: JSON.stringify({ mode, directAudioJoin }) }, accessToken(session));
+  return request<CallWaitingLease>(API_ROUTES.waitingCall, { method: "POST", body: JSON.stringify(waitingRoomJoinBody(mode, directAudioJoin)) }, accessToken(session));
 }
 
 export function getDirectAudioWaitingCapability(session: AuthSession) {

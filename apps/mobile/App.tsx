@@ -1,5 +1,6 @@
 import { refreshLocalInstallation } from "./src/installation-identity-platform";
 import { getRandomCallModeChoices } from "./src/random-call-modes";
+import { readDirectAudioWaitingReadiness } from "./src/direct-audio-waiting-protocol";
 import { callerAllowsCallMode, callerCallModeDisabledHint } from "./src/caller-call-mode";
 import { RandomCallTypeSheet } from "./src/RandomCallTypeSheet";
 import { UCoinHeaderBadge, UCoinIcon } from "./src/UCoinHeaderBadge";
@@ -9,7 +10,7 @@ import { HomeFavouritesRail } from "./src/HomeFavouritesRail";
 import { GroupLiveRoom } from "./src/GroupLiveRoom";
 import { RadioRoomDetail } from "./src/RadioRoomDetail";
 import { Ionicons } from "@expo/vector-icons";
-import { DIRECT_AUDIO_WAITING_PROTOCOL, type AuthSession, type AuthenticatedUserProfile, type BlockedAccountView, type CallHistoryItem, type CallMode, type CallSession, type ChatMessage, type ConversationSummary, type CreatorApplicationView, type CreatorDiscoveryProfile, type CreatorLiveStartResult, type FriendsOverview, type LiveRoomDetail, type LiveRoomSummary, type NotificationView, type ProfileUpdate, type RandomConnectPricing, type RoomCategory, type SafetyReport, type SpinClaimHistoryItem, type SpinClaimReceipt, type SpinClaimSource, type SpinStatus, type UserProfile } from "@uokay/contracts";
+import { type AuthSession, type AuthenticatedUserProfile, type BlockedAccountView, type CallHistoryItem, type CallMode, type CallSession, type ChatMessage, type ConversationSummary, type CreatorApplicationView, type CreatorDiscoveryProfile, type CreatorLiveStartResult, type FriendsOverview, type LiveRoomDetail, type LiveRoomSummary, type NotificationView, type ProfileUpdate, type RandomConnectPricing, type RoomCategory, type SafetyReport, type SpinClaimHistoryItem, type SpinClaimReceipt, type SpinClaimSource, type SpinStatus, type UserProfile } from "@uokay/contracts";
 import { StatusBar } from "expo-status-bar";
 import * as SplashScreen from "expo-splash-screen";
 import * as SecureStore from "expo-secure-store";
@@ -378,6 +379,7 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
   const [presenceError, setPresenceError] = useState("");
   const [randomSheetOpen, setRandomSheetOpen] = useState(false);
   const [directAudioWaitingAvailable, setDirectAudioWaitingAvailable] = useState(false);
+  const directAudioMatchCheckRef = useRef(false);
   const waitingConfirmationRef = useRef<ConfirmedWaiting|null>(null);
   const waitingOriginCallRef = useRef<{userId:string;callId:string}|null>(null);
   const rememberWaitingOrigin = useCallback((current: CallSession | null, userId:string) => {
@@ -1504,9 +1506,21 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
     } finally { callPermissionCheckRef.current = false; }
   };
   const match = async (mode: CallMode, directAudioWaitingJoin = false) => {
-    if (!session || busy || callStartingRef.current || !randomCallModes.includes(mode)) return;
+    if (!session || busy || callStartingRef.current || directAudioMatchCheckRef.current || !randomCallModes.includes(mode)) return;
     if (callRef.current && ["ACTIVE","QUEUED","RINGING"].includes(callRef.current.status)) { setScreen("call"); return; }
+    if (directAudioWaitingJoin && mode !== "AUDIO") return;
     if (!await requestCallPermissions(mode)) return;
+    if (directAudioWaitingJoin) {
+      directAudioMatchCheckRef.current = true;
+      const targetUserId = session.user.id;
+      const ready = await readDirectAudioWaitingReadiness(() => getDirectAudioWaitingCapability(session));
+      directAudioMatchCheckRef.current = false;
+      if (sessionRef.current?.user.id !== targetUserId) return;
+      if (!ready) {
+        notify("Secure direct audio is no longer available. Choose a regular call instead.", true);
+        return;
+      }
+    }
     setBusy(true); setMatchingMode(mode); matchCancelledRef.current = false; setMessage(""); callStartingRef.current = true;
     const attempt = ++matchAttemptRef.current;
     let timeoutId: ReturnType<typeof setTimeout> | undefined;
@@ -1562,9 +1576,9 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
     if (session) {
       const userId=session.user.id;
       void getRandomConnectPricing(session).then(setRandomPricing).catch(() => setRandomPricingError(true));
-      void getDirectAudioWaitingCapability(session).then(capability=>{
-        if(sessionRef.current?.user.id===userId) setDirectAudioWaitingAvailable(capability.protocol===DIRECT_AUDIO_WAITING_PROTOCOL&&capability.available);
-      }).catch(()=>{ if(sessionRef.current?.user.id===userId)setDirectAudioWaitingAvailable(false); });
+      void readDirectAudioWaitingReadiness(() => getDirectAudioWaitingCapability(session)).then(available=>{
+        if(sessionRef.current?.user.id===userId) setDirectAudioWaitingAvailable(available);
+      });
     }
     setRandomSheetOpen(true);
   };

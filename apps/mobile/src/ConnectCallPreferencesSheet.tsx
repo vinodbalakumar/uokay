@@ -4,7 +4,8 @@ import { Ionicons } from "@expo/vector-icons";
 import { SafeAreaProvider,SafeAreaView } from "react-native-safe-area-context";
 import type { AuthSession,CallMode,CallWaitingLease } from "@uokay/contracts";
 import { LocalizedText as Text } from "./localization";
-import { joinCallWaitingRoom,renewCallWaitingRoom,leaveCallWaitingRoom } from "./services/api";
+import { getDirectAudioWaitingCapability,joinCallWaitingRoom,renewCallWaitingRoom,leaveCallWaitingRoom } from "./services/api";
+import { readDirectAudioWaitingReadiness } from "./direct-audio-waiting-protocol";
 import { colors,sizes } from "./theme";
 import { WaitingRoomBubble } from "./WaitingRoomBubble";
 
@@ -87,6 +88,7 @@ export function ConnectCallPreferencesSheet({visible,session,engaged,onOpen,onCl
     const token=++generation.current;
     lock.current=true;setWorking(true);setError("");
     try{
+      if(directAudioJoin&&!await readDirectAudioWaitingReadiness(()=>getDirectAudioWaitingCapability(target)))throw new Error("Secure direct audio is no longer available. Join the regular Waiting Room instead.");
       const joined=await joinCallWaitingRoom(target,mode,directAudioJoin);
       if(generation.current!==token||!visibleRef.current||!foreground.current||engagedRef.current||sessionRef.current.user.id!==target.user.id){
         await leaveCallWaitingRoom(target,joined.id).catch(()=>undefined);return;
@@ -98,8 +100,16 @@ export function ConnectCallPreferencesSheet({visible,session,engaged,onOpen,onCl
       lock.current=false;if(generation.current===token)setWorking(false);
     }
   }
-  function join(mode:CallMode){
+  async function join(mode:CallMode){
     if(mode!=="AUDIO"){void createLease(mode,false);return;}
+    if(lock.current||active.current||!foreground.current||engagedRef.current||!visibleRef.current)return;
+    const target=sessionRef.current;
+    const generationAtRequest=generation.current;
+    lock.current=true;setWorking(true);setError("");
+    const directReady=await readDirectAudioWaitingReadiness(()=>getDirectAudioWaitingCapability(target));
+    lock.current=false;setWorking(false);
+    if(generation.current!==generationAtRequest||!visibleRef.current||!foreground.current||engagedRef.current||sessionRef.current.user.id!==target.user.id)return;
+    if(!directReady){void createLease(mode,false);return;}
     Alert.alert("Audio Waiting Room", "Your microphone stays off while you wait. Choose whether eligible callers may connect directly without another accept prompt.", [
       {text:"Keep incoming-call acceptance",style:"cancel",onPress:()=>void createLease(mode,false)},
       {text:"Allow direct audio joins",onPress:()=>void createLease(mode,true)},
