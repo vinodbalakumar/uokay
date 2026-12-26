@@ -83,7 +83,7 @@ test("earned QA spin has no purchase or cart and never calls real wallet ledger"
   assert.doesNotMatch(service, /qaCart\(|QA_SPIN_PACKAGES/);
   assert.doesNotMatch(controller, /@Post\("qa\/cart"\)/);
   assert.doesNotMatch(api, /checkoutQaSpinCart/);
-  assert.match(experience, /No reward issued/);
+  assert.match(experience, /No UCoins added/);
   assert.match(experience, /claimQaTestSpin/);
   assert.doesNotMatch(experience, /claimSpinReward|simulateQaCoinPurchase|Private QA video spin|QaSpinExperience/);
   assert.match(service, /SDK_COMPLETED_UNVERIFIED/);
@@ -178,7 +178,11 @@ test("configured video outcome uses only the exact server reward and version, ne
  assert.equal(configuredQaWheelTarget({...receipt,credits:50},status),null);
  assert.equal(configuredQaWheelTarget({...receipt,awardIssued:true},status),null);
  assert.equal(configuredQaWheelTarget({id:"old",segment:"A"},status),null);
- assert.match(screen,/No reward issued. Your UCoin balance is unchanged/);
+ assert.match(screen,/Private simulation only. Your balance is unchanged/);
+ assert.doesNotMatch(screen,/Test outcome:|Test video spin|test video spins:|test video spins ready/);
+ assert.match(screen,/simulationRemaining/);
+ assert.match(screen,/qaResult \? "Better Luck Next Time"/);
+ assert.match(screen,/qaResult \? <Text style=\{styles\.resultAmountText\}>No UCoins added<\/Text>/);
  assert.doesNotMatch(screen,/QA_WHEEL_SEGMENTS|testMode=|qaResult\.segment/);
 });
 
@@ -223,9 +227,9 @@ test("video completion notice follows the current authoritative unspent count, n
   const first={testOnly:true,availableTestSpins:1,sampleViewsRemaining:9};
   const consumed={...first,availableTestSpins:0};
   const banked={...first,availableTestSpins:3};
-  assert.equal(qaVideoReadyMessage(first,true,false),"1 test video spin ready.");
-  assert.equal(qaVideoReadyMessage(banked,true,false),"3 test video spins ready.");
-  assert.equal(qaVideoReadyMessage({...banked,availableTestSpins:2},true,false),"2 test video spins ready.");
+  assert.equal(qaVideoReadyMessage(first,true,false),"1 simulation video spin ready.");
+  assert.equal(qaVideoReadyMessage(banked,true,false),"3 simulation video spins ready.");
+  assert.equal(qaVideoReadyMessage({...banked,availableTestSpins:2},true,false),"2 simulation video spins ready.");
   assert.equal(qaVideoReadyMessage(consumed,true,false),"");
   assert.equal(qaVideoReadyMessage(first,false,false),"");
   assert.equal(qaVideoReadyMessage(null,true,false),"");

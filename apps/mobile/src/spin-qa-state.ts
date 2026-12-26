@@ -31,7 +31,7 @@ export function qaSpinReadyCounts(server: QaSpinStatus | null, dailyEligible: bo
 export function qaVideoReadyMessage(server: QaSpinStatus | null, completed: boolean, uncertain: boolean): string {
   if (!completed || uncertain || server?.testOnly !== true || !Number.isSafeInteger(server.availableTestSpins) || server.availableTestSpins <= 0) return "";
   const count = server.availableTestSpins;
-  return count === 1 ? "1 test video spin ready." : `${count} test video spins ready.`;
+  return count === 1 ? "1 simulation video spin ready." : `${count} simulation video spins ready.`;
 }
 
 export type QaVideoMediaState = "checking" | "ready" | "unavailable";
