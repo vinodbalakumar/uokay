@@ -49,7 +49,7 @@ export async function readBackgroundWaiting(tx: Prisma.TransactionClient, regist
     enabled: true, providerReady: ready(r.provider, r.environment), deliveryProven: BACKGROUND_PROVIDER_DELIVERY_PROVEN, now: now.getTime(),
     expectedMode: mode, receiverId: u.id, sessionId: r.sessionId, installationId: r.installationId,
     lease: { ...l, issuedAt: l.issuedAt.getTime(), expiresAt: l.expiresAt.getTime(), revokedAt: l.revokedAt?.getTime() ?? null },
-    registration: { ...r, authorized: r.authorizedEvents.includes("INCOMING_CALL"), sessionRevoked: !!r.session.revokedAt, sessionExpiresAt: r.session.expiresAt?.getTime() ?? null },
+    registration: { ...r, updatedAt: r.updatedAt.getTime(), authorized: r.authorizedEvents.includes("INCOMING_CALL"), sessionRevoked: !!r.session.revokedAt, sessionExpiresAt: r.session.expiresAt?.getTime() ?? null },
     receiver: { waitingLeaseId: u.waitingCallLeaseId, waitingMode: u.waitingCallMode, waitingExpiresAt: u.waitingCallExpiresAt?.getTime() ?? null, activeAdult: u.status === "ACTIVE" && adult(u.dateOfBirth, now), manualOnline: u.presencePreference === "ONLINE", modeAllowed: mode === "AUDIO" ? u.audioCallsEnabled : u.videoCallsEnabled },
   });
   return valid ? l : null;

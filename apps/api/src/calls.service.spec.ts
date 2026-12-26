@@ -559,13 +559,14 @@ describe("CallsService matchmaking exclusivity", () => {
     await expect(service.startMatch(viewerId, preferences)).resolves.toMatchObject({ status: "QUEUED", participant: null });
     expect(receivedCallFilters[0]).toMatchObject({
       status: "ACTIVE",
+      offlineSinceAt: null,
       dateOfBirth: { lte: expect.any(Date) },
       lastSeenAt: { gt: expect.any(Date) },
       AND: expect.arrayContaining([expect.objectContaining({ OR: expect.any(Array) })]),
       initiatedCalls: { none: { status: { in: ["QUEUED", "RINGING", "ACTIVE"] } } },
       receivedCalls: { none: { status: { in: ["QUEUED", "RINGING", "ACTIVE"] } } },
     });
-    expect(candidateRevalidationFilters[0]).toMatchObject({ status: "ACTIVE", dateOfBirth: { lte: expect.any(Date) }, lastSeenAt: { gt: expect.any(Date) }, AND: expect.arrayContaining([expect.objectContaining({ OR: expect.any(Array) })]) });
+    expect(candidateRevalidationFilters[0]).toMatchObject({ status: "ACTIVE", offlineSinceAt: null, dateOfBirth: { lte: expect.any(Date) }, lastSeenAt: { gt: expect.any(Date) }, AND: expect.arrayContaining([expect.objectContaining({ OR: expect.any(Array) })]) });
   });
 
   it("records selected waiting opt-in on a locked random reservation without creating active media", async () => {

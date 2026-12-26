@@ -1,6 +1,8 @@
 import { describe, expect, it, jest } from "@jest/globals";
 import type { AvatarGenderCategory } from "@prisma/client";
-import { ProfileService } from "./profile.service.js";
+// Optional IP geolocation provider is not under test here; keep this unit suite independent of its native data dependency.
+jest.unstable_mockModule("./ip-geolocation.service.js", () => ({ IpGeolocationService: class {} }));
+const { ProfileService } = await import("./profile.service.js");
 import type { PrismaService } from "./prisma.service.js";
 
 type Avatar = { id: string; avatarCode: string; genderCategory: AvatarGenderCategory; assetKey: string; displayName: string; sortOrder: number; isActive: boolean };
@@ -27,6 +29,9 @@ function harness({ gender = null, avatarUrl = null, defaultAvatarId = null, avat
     onboardingCompleted: false,
     audioCallsEnabled: true,
     videoCallsEnabled: true,
+    waitingCallLeaseId: null as string | null,
+    waitingCallMode: null as "AUDIO" | "VIDEO" | null,
+    waitingCallExpiresAt: null as Date | null,
     presencePreference: "ONLINE" as const,
     presencePreferenceStartsAt: null as Date | null,
     presencePreferenceExpiresAt: null as Date | null,
@@ -277,5 +282,27 @@ describe("consented device location fallback writes", () => {
     await expect(service.saveDeviceLocation("user-1", { source: "DEVICE_REGION", countryCode: "ZZ" })).rejects.toThrow();
     await expect(service.saveDeviceLocation("user-1", { source: "DEVICE_REGION", city: "Fake", countryCode: "US" })).rejects.toThrow();
     await expect(service.saveDeviceLocation("user-1", { source: "DEVICE_GPS", countryCode: "US", latitude: 1 } as never)).rejects.toThrow();
+  });
+});
+
+describe("Waiting Room preference revocation", () => {
+  it.each([{presencePreference:"OFFLINE" as const},{presencePreference:"DO_NOT_DISTURB" as const},{audioCallsEnabled:false},{callAvailability:"VIDEO" as const}])("clears exact waiting context on receiver opt-out %j", async patch => {
+    const { service, account, tx } = harness();
+    account.waitingCallLeaseId = "wait";
+    account.waitingCallMode = "AUDIO";
+    account.waitingCallExpiresAt = new Date(Date.now()+30_000);
+    await service.update("user-1",patch);
+    expect(account).toMatchObject({waitingCallLeaseId:null,waitingCallMode:null,waitingCallExpiresAt:null});
+    expect(tx.$queryRaw).toHaveBeenCalled();
+    await service.update("user-1",{presencePreference:"ONLINE",audioCallsEnabled:true});
+    expect(account.waitingCallLeaseId).toBeNull();
+  });
+  it("keeps selected audio waiting when only video is disabled", async () => {
+    const {service,account}=harness();
+    account.waitingCallLeaseId="wait";
+    account.waitingCallMode="AUDIO";
+    account.waitingCallExpiresAt=new Date(Date.now()+30_000);
+    await service.update("user-1",{videoCallsEnabled:false});
+    expect(account.waitingCallLeaseId).toBe("wait");
   });
 });

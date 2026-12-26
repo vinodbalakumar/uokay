@@ -964,6 +964,7 @@ async function isActiveUser(tx: Prisma.TransactionClient, userId: string): Promi
 
 function instantCallPresenceFilter(now = new Date()): Prisma.UserWhereInput {
   return {
+    offlineSinceAt: null,
     OR: [
       { presencePreference: "ONLINE" },
       {

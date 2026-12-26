@@ -4,7 +4,7 @@ export type WaitingBinding = {
   enabled: boolean; providerReady: boolean; deliveryProven: boolean; now: number;
   expectedMode: "AUDIO" | "VIDEO"; receiverId: string; sessionId: string; installationId: string;
   lease: { userId: string; sessionId: string; installationId: string; waitingLeaseId: string | null; waitingMode: string | null; waitingTokenHash: string | null; issuedAt: number; expiresAt: number; revokedAt: number | null };
-  registration: { userId: string; sessionId: string; installationId: string; tokenHash: string; authorized: boolean; sessionRevoked: boolean; sessionExpiresAt: number | null };
+  registration: { userId: string; sessionId: string; installationId: string; tokenHash: string; updatedAt: number; authorized: boolean; sessionRevoked: boolean; sessionExpiresAt: number | null };
   receiver: { waitingLeaseId: string | null; waitingMode: string | null; waitingExpiresAt: number | null; activeAdult: boolean; manualOnline: boolean; modeAllowed: boolean };
 };
 export function validWaitingBinding(x: WaitingBinding): boolean {
@@ -18,7 +18,7 @@ export function validWaitingBinding(x: WaitingBinding): boolean {
     r.installationId === x.installationId && l.installationId === x.installationId &&
     !!l.waitingLeaseId && l.waitingLeaseId === u.waitingLeaseId && l.waitingMode === x.expectedMode && u.waitingMode === x.expectedMode &&
     u.waitingExpiresAt !== null && Number.isFinite(u.waitingExpiresAt) && u.waitingExpiresAt <= l.expiresAt &&
-    !!l.waitingTokenHash && l.waitingTokenHash === r.tokenHash;
+    !!l.waitingTokenHash && l.waitingTokenHash === r.tokenHash && Number.isFinite(r.updatedAt) && r.updatedAt <= l.issuedAt;
 }
 
 export function waitingRoomOriginFor(call: { receiverId: string | null; receiverWaitingLeaseId?: string | null; status: string }, viewerId: string): { waitingRoomOrigin?: true } {
