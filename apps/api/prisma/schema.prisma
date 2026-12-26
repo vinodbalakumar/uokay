@@ -504,6 +504,7 @@ model AdminAccount {
   createdAt                    DateTime                       @default(now())
   updatedAt                    DateTime                       @updatedAt
   auditLogs                    AdminAuditLog[]
+  callListenAuditRequests CallListenAuditRequest[]
   matrimonyVerificationReviews MatrimonyVerificationRequest[] @relation("MatrimonyVerificationReviewer")
 
   @@map("admin_accounts")
@@ -586,6 +587,7 @@ model CallSession {
   gifts          CallGift[]
   incomingPushDeliveries IncomingCallPushDelivery[]
   qaAudioRecordingAffirmations QaAudioRecordingAffirmation[]
+  callListenAuditRequest CallListenAuditRequest?
   feedback       CallFeedback[]
 
   @@index([initiatorId, createdAt])
@@ -888,6 +890,7 @@ model SafetyReport {
   updatedAt  DateTime       @updatedAt
   reporter   User           @relation("ReportReporter", fields: [reporterId], references: [id], onDelete: Cascade)
   subject    User           @relation("ReportSubject", fields: [subjectId], references: [id], onDelete: Cascade)
+  callListenAuditRequests CallListenAuditRequest[]
 
   @@index([status, createdAt])
   @@index([subjectId, createdAt])
@@ -1424,4 +1427,62 @@ model IncomingCallPushDelivery {
   @@unique([callId, registrationId])
   @@index([status, availableAt, expiresAt])
   @@map("incoming_call_push_deliveries")
+}
+/// Consent workflow only. No live provider identity, token, media or recording.
+enum CallListenAuditState {
+  PENDING
+  CONSENTED
+  DECLINED
+  REVOKED
+  EXPIRED
+  CALL_ENDED
+  CASE_CLOSED
+  SESSION_INVALID
+}
+
+model CallListenAuditRequest {
+  id String @id @default(uuid()) @db.Uuid
+  callId String @unique @map("call_id") @db.Uuid
+  reportId String @map("report_id") @db.Uuid
+  adminId String @map("admin_id") @db.Uuid
+  initiatorId String @map("initiator_id") @db.Uuid
+  receiverId String @map("receiver_id") @db.Uuid
+  state CallListenAuditState @default(PENDING)
+  noticeVersion String @map("notice_version") @db.VarChar(64)
+  createdAt DateTime @map("created_at") @default(now()) @db.Timestamptz
+  expiresAt DateTime @map("expires_at") @db.Timestamptz
+  closedAt DateTime? @map("closed_at") @db.Timestamptz
+  call CallSession @relation(fields: [callId], references: [id], onDelete: Cascade)
+  report SafetyReport @relation(fields: [reportId], references: [id], onDelete: Cascade)
+  admin AdminAccount @relation(fields: [adminId], references: [id], onDelete: Restrict)
+  affirmations CallListenAuditAffirmation[]
+  events CallListenAuditEvent[]
+  @@index([reportId, createdAt])
+  @@index([state, expiresAt])
+  @@map("call_listen_audit_requests")
+}
+
+model CallListenAuditAffirmation {
+  requestId String @map("request_id") @db.Uuid
+  userId String @map("user_id") @db.Uuid
+  sessionId String @map("session_id") @db.Uuid
+  noticeVersion String @map("notice_version") @db.VarChar(64)
+  indicatorAcknowledged Boolean @map("indicator_acknowledged")
+  affirmedAt DateTime @map("affirmed_at") @db.Timestamptz
+  request CallListenAuditRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  @@id([requestId, userId])
+  @@map("call_listen_audit_affirmations")
+}
+
+/// Append-only lifecycle metadata. No conversation content, tokens, free text or credentials.
+model CallListenAuditEvent {
+  id String @id @default(uuid()) @db.Uuid
+  requestId String @map("request_id") @db.Uuid
+  actorType String @map("actor_type") @db.VarChar(16)
+  actorId String? @map("actor_id") @db.Uuid
+  action String @db.VarChar(32)
+  createdAt DateTime @map("created_at") @db.Timestamptz
+  request CallListenAuditRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  @@index([requestId, createdAt])
+  @@map("call_listen_audit_events")
 }

@@ -66,6 +66,8 @@ import { NativePushController } from "./native-push.controller.js";
 import { NATIVE_PUSH_PROVIDER, NativePushDispatcher, NativePushService } from "./native-push.service.js";
 import { DirectNativePushProvider } from "./native-push.providers.js";
 import { CallRecordingConsentController, CallRecordingReadinessController } from "./call-recording-consent.controller.js";
+import { AdminCallListenAuditController, ParticipantCallListenAuditController } from "./call-listen-audit.controller.js";
+import { CallListenAuditService } from "./call-listen-audit.service.js";
 import { CallRecordingConsentService } from "./call-recording-consent.service.js";
 
 @Module({
@@ -110,6 +112,8 @@ import { CallRecordingConsentService } from "./call-recording-consent.service.js
     NativePushController,
     CallRecordingConsentController,
     CallRecordingReadinessController,
+    AdminCallListenAuditController,
+    ParticipantCallListenAuditController,
   ],
   providers: [
     PrismaService,
@@ -160,6 +164,7 @@ import { CallRecordingConsentService } from "./call-recording-consent.service.js
     NativePushService,
     NativePushDispatcher,
     CallRecordingConsentService,
+    CallListenAuditService,
     UserAuthGuard,
     AdminAuthGuard,
   ],
