@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { canStartProfileCall, connectColumnCount, connectProfileLocation, publicLocationPresentation, connectProfilePhotoSize, connectProfileStatus, prioritizeAvailableProfiles } from "../src/connect-profile-state.ts";
+import { canStartProfileCall, connectColumnCount, profileMetadataSlotHeight, connectProfileLocation, publicLocationPresentation, connectProfilePhotoSize, connectProfileStatus, prioritizeAvailableProfiles } from "../src/connect-profile-state.ts";
 
 const profile = (id, overrides = {}) => ({
   id,
@@ -21,6 +21,17 @@ const profile = (id, overrides = {}) => ({
   defaultAvatarId: null,
   defaultAvatar: null,
   ...overrides,
+});
+
+describe("Equal profile metadata slots", () => {
+  it("reserves identical geometry independent of a shared location or other metadata and grows with accessibility font scale", () => {
+    assert.equal(profileMetadataSlotHeight(17, 2, 1), 34);
+    assert.equal(profileMetadataSlotHeight(17, 2, 2), 68);
+    assert.equal(profileMetadataSlotHeight(15, 2, 1.3), 39);
+    assert.equal(profileMetadataSlotHeight(12, 1, 2, 6), 30);
+    assert.equal(profileMetadataSlotHeight(15, 1, 0.85), 15);
+    assert.equal(profileMetadataSlotHeight(15, 1, Number.NaN), 15);
+  });
 });
 
 describe("Connect profile call affordances", () => {

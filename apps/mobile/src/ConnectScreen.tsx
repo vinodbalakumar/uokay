@@ -9,7 +9,7 @@ import { UCoinHeaderBadge, UCoinIcon } from "./UCoinHeaderBadge";
 import { getConnectCenteredHeaderLayout, getUCoinHeaderMetrics } from "./ucoin-header-layout";
 import { callerCallModeDisabledHint } from "./caller-call-mode";
 import { CardPresenceLabel } from "./CardPresenceLabel";
-import { canStartProfileCall, connectColumnCount, publicLocationPresentation, connectProfilePhotoSize, connectProfileStatus, prioritizeAvailableProfiles } from "./connect-profile-state";
+import { canStartProfileCall, connectColumnCount, profileMetadataSlotHeight, publicLocationPresentation, connectProfilePhotoSize, connectProfileStatus, prioritizeAvailableProfiles } from "./connect-profile-state";
 import { categoryTopicNames, DISCOVERY_FILTER_LIMIT, toggleDiscoveryCategory, toggleFilterValue, validDiscoveryFilterValue, validDiscoverySelection, type RecommendedFilters } from "./discovery-filters";
 import { getInterestCatalogue, getLanguageCatalogue, getRandomConnectPricing, type InterestCatalogueCategory, type LanguageCatalogueEntry } from "./services/api";
 import { colors, radius, shadows, sizes } from "./theme";
@@ -65,7 +65,10 @@ const ProfileCard = memo(function ProfileCard({
   onCall: (mode: CallMode) => void;
   onFavourite?: () => void;
 }) {
-  const { width: screenWidth, height: screenHeight } = useWindowDimensions();
+  const { width: screenWidth, height: screenHeight, fontScale } = useWindowDimensions();
+  const locationHeight = profileMetadataSlotHeight(15, 2, fontScale);
+  const languageHeight = profileMetadataSlotHeight(15, 1, fontScale);
+  const interestsHeight = profileMetadataSlotHeight(12, 1, fontScale, 6);
   const portrait = connectProfilePhotoSize(screenWidth, screenHeight);
   const location = publicLocationPresentation(profile.showLocation, profile.locationName);
   const isOnline = online(profile);
@@ -108,9 +111,9 @@ const ProfileCard = memo(function ProfileCard({
           <Ionicons name={favourite ? "heart" : "heart-outline"} size={20} color={colors.primary} />
         </Pressable>
       </View>
-      {location ? <Pressable accessibilityRole="button" accessibilityLabel={`Open ${profile.nickname}'s profile, ${location.accessibilityLabel}`} onPress={onOpen} style={[styles.metaLine, { alignItems: "flex-start" }]}><Ionicons name="location-outline" size={15} color={colors.textMuted} /><Text translateContent={false} style={styles.meta}>{location.text}</Text></Pressable> : null}
-      {profile.languages.length ? <View style={styles.metaLine}><Ionicons name="globe-outline" size={15} color={colors.textMuted} /><Text numberOfLines={1} style={styles.meta}>{profile.languages.join(" · ")}</Text></View> : null}
-      {profile.interests.length ? <View style={styles.interests}>{profile.interests.slice(0, 2).map(interest => <View key={interest} style={styles.interestChip}><Text translateContent={false} numberOfLines={1} style={styles.interestText}>{interest}</Text></View>)}</View> : null}
+      <View style={[styles.metadataSlot, { minHeight: locationHeight }]}>{location ? <Pressable accessibilityRole="button" accessibilityLabel={`Open ${profile.nickname}'s profile, ${location.accessibilityLabel}`} onPress={onOpen} style={styles.metaLine}><Ionicons name="location-outline" size={15} color={colors.textMuted} /><Text translateContent={false} numberOfLines={2} style={styles.meta}>{location.text}</Text></Pressable> : null}</View>
+      <View style={[styles.metadataSlot, { minHeight: languageHeight }]}>{profile.languages.length ? <View style={styles.metaLine}><Ionicons name="globe-outline" size={15} color={colors.textMuted} /><Text numberOfLines={1} style={styles.meta}>{profile.languages.join(" · ")}</Text></View> : null}</View>
+      <View style={[styles.metadataSlot, { minHeight: interestsHeight }]}>{profile.interests.length ? <View style={styles.interests}>{profile.interests.slice(0, 2).map(interest => <View key={interest} style={styles.interestChip}><Text translateContent={false} numberOfLines={1} style={styles.interestText}>{interest}</Text></View>)}</View> : null}</View>
       <View style={styles.callRow}>{callButton("AUDIO")}{callButton("VIDEO")}</View>
     </View>
   </View>;
@@ -344,11 +347,12 @@ const styles = StyleSheet.create({
   name: { flexShrink: 1, color: colors.textPrimary, fontSize: 17, fontWeight: "800" },
   presenceSlot: { maxWidth: "42%", minWidth: 0, flexShrink: 1, justifyContent: "center" },
   metaLine: { minWidth: 0, flexDirection: "row", alignItems: "center", gap: 5 },
-  meta: { flex: 1, color: colors.textSecondary, fontSize: 11, lineHeight: 15 },
-  interests: { minWidth: 0, flexDirection: "row", flexWrap: "wrap", columnGap: 7, rowGap: 5, marginTop: 2 },
-  interestChip: { maxWidth: "100%", minWidth: 0, paddingHorizontal: 8, paddingVertical: 3, borderRadius: radius.pill, backgroundColor: colors.pinkSurface },
-  interestText: { color: colors.textPrimary, fontSize: 9, fontWeight: "700" },
-  callRow: { flexDirection: "row", gap: 8, paddingTop: 3 },
+  metadataSlot: { minWidth: 0, justifyContent: "center" },
+  meta: { flex: 1, minWidth: 0, color: colors.textSecondary, fontSize: 11, lineHeight: 15, includeFontPadding: false },
+  interests: { minWidth: 0, flexDirection: "row", columnGap: 7 },
+  interestChip: { maxWidth: "100%", minWidth: 0, flexShrink: 1, paddingHorizontal: 8, paddingVertical: 3, borderRadius: radius.pill, backgroundColor: colors.pinkSurface },
+  interestText: { color: colors.textPrimary, fontSize: 9, lineHeight: 12, includeFontPadding: false, fontWeight: "700" },
+  callRow: { marginTop: "auto", flexDirection: "row", gap: 8, paddingTop: 3 },
   callButton: { flex: 1, minWidth: 0, minHeight: sizes.touchTarget, justifyContent: "center", alignItems: "stretch" },
   callPill: { minHeight: 32, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 4, paddingHorizontal: 5, paddingVertical: 3, borderRadius: 16, borderWidth: 1 },
   audioButton: { backgroundColor: colors.pinkSurface, borderColor: colors.pinkBorder },

@@ -28,6 +28,12 @@ export function connectProfilePhotoSize(width: number, height: number): { width:
   return { width: photoWidth, height: Math.max(124, Math.min(164, Math.round(photoWidth * 1.3))) };
 }
 
+/** Reserve metadata rows consistently even when their real content is absent. Font scaling remains unrestricted. */
+export function profileMetadataSlotHeight(lineHeight: number, lines: number, fontScale: number, extra = 0): number {
+  const scale = Number.isFinite(fontScale) && fontScale > 0 ? Math.max(1, fontScale) : 1;
+  return Math.ceil(lineHeight * lines * scale) + extra;
+}
+
 /** A public location is an opted-in place label, not a detected coordinate or placeholder. */
 function validPlacePart(part: string): boolean {
   const normalized = part.toLocaleLowerCase().replace(/[._]/g, " ").replace(/\s+/g, " ").trim();

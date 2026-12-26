@@ -132,14 +132,27 @@ test("small phones, increased text and tablets reserve amount widths without fab
 
 test("Home and Connect conditionally render real compact locations without clipping or placeholders", () => {
   assert.match(app, /const location = publicLocationPresentation\(profile.showLocation, profile.locationName\)/);
-  assert.match(app, /\{location \? <View accessibilityLabel=\{location.accessibilityLabel\}[^\n]*?<Text translateContent=\{false\} style=\{homeCardStyles.languages\}>\{location.text\}<\/Text><\/View> : null\}/);
+  assert.match(app, /\{location \? <View accessibilityLabel=\{location.accessibilityLabel\}[^\n]*?<Text translateContent=\{false\} numberOfLines=\{2\} style=\{homeCardStyles.languages\}>\{location.text\}<\/Text><\/View> : null\}/);
   assert.match(connect, /const location = publicLocationPresentation\(profile.showLocation, profile.locationName\)/);
-  assert.match(connect, /\{location \? <Pressable[^\n]*?location.accessibilityLabel[^\n]*?<Text translateContent=\{false\} style=\{styles.meta\}>\{location.text\}/);
+  assert.match(connect, /\{location \? <Pressable[^\n]*?location.accessibilityLabel[^\n]*?<Text translateContent=\{false\} numberOfLines=\{2\} style=\{styles.meta\}>\{location.text\}/);
   assert.doesNotMatch(app, /numberOfLines=\{1\}[^\n]*?\{location.text\}/);
   assert.doesNotMatch(app.slice(app.indexOf("const HomeProfileCard"), app.indexOf("function relativeCallDate")), /Location not shared|Location unavailable|Estimated country|Approximate location/);
   for (const path of ["../src/SessionsScreen.tsx", "../src/HomeFavouritesRail.tsx"]) {
     assert.doesNotMatch(read(path), /Location not shared|Location unavailable|location-outline/);
   }
+});
+
+test("Home and Connect reserve silent metadata space and align call actions without fixed card heights", () => {
+  assert.match(app, /profileMetadataSlotHeight\(17, 2, fontScale\)/);
+  assert.match(app, /<View style=\{\[homeCardStyles.metadataSlot, \{ minHeight: metadataHeight \}\]\}>\{location \?/);
+  assert.match(app, /<View style=\{\[homeCardStyles.metadataSlot, \{ minHeight: metadataHeight \}\]\}>\{profile.languages.length \?/);
+  assert.match(app, /actions: \{ marginTop: "auto", minHeight: 44/);
+  assert.match(connect, /profileMetadataSlotHeight\(15, 2, fontScale\)/);
+  assert.match(connect, /<View style=\{\[styles.metadataSlot, \{ minHeight: locationHeight \}\]\}>\{location \?/);
+  assert.match(connect, /<View style=\{\[styles.metadataSlot, \{ minHeight: languageHeight \}\]\}>\{profile.languages.length \?/);
+  assert.match(connect, /<View style=\{\[styles.metadataSlot, \{ minHeight: interestsHeight \}\]\}>\{profile.interests.length \?/);
+  assert.match(connect, /callRow: \{ marginTop: "auto"/);
+  assert.match(connect, /interestChip: \{[^\n]*flexShrink: 1/);
 });
 
 test("one premium UCoin vector mark is readable at existing sizes and is decorative around real balances/rates", () => {

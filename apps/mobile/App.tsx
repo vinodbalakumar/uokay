@@ -82,7 +82,7 @@ import { PROFILE_CHILD_ROUTES, routeForProfileAction, type ProfileAction } from 
 import { androidBackAction, confirmRootBack, type RootBackArm } from "./src/android-back-navigation";
 import { PublicPersonProfile } from "./src/PublicPersonProfile";
 import { HOME_FAVOURITES_MAX_AGE_MS } from "./src/home-favourites-model";
-import { publicLocationPresentation } from "./src/connect-profile-state";
+import { profileMetadataSlotHeight, publicLocationPresentation } from "./src/connect-profile-state";
 import { CardPresenceLabel } from "./src/CardPresenceLabel";
 import { UOkayLogo } from "./src/UOkayLogo";
 import { P2pMediaCall } from "./src/P2pMediaCall";
@@ -214,6 +214,8 @@ const HomeProfileCard = React.memo(function HomeProfileCard({ profile, callerMod
   scrollX: Animated.Value;
   snapInterval: number;
 }) {
+  const { fontScale } = useWindowDimensions();
+  const metadataHeight = profileMetadataSlotHeight(17, 2, fontScale);
   const modes = availableCallModes(profile);
   const inputRange = [(index - 1) * snapInterval, index * snapInterval, (index + 1) * snapInterval];
   const opacity = scrollX.interpolate({ inputRange, outputRange: [0.84, 1, 0.84], extrapolate: "clamp" });
@@ -231,8 +233,8 @@ const HomeProfileCard = React.memo(function HomeProfileCard({ profile, callerMod
           <Pressable accessibilityRole="button" accessibilityLabel={`View ${profile.nickname}'s profile`} onPress={onOpen} style={homeCardStyles.namePress}><Text numberOfLines={1} style={homeCardStyles.name}>{profile.nickname}{profile.age !== null && profile.age !== undefined ? `, ${profile.age}` : ""}</Text></Pressable>
           <View style={homeCardStyles.presenceSlot}><CardPresenceLabel presence={presence} label={statusText} /></View>
         </View>
-        {location ? <View accessibilityLabel={location.accessibilityLabel} style={[homeCardStyles.metaRow, { alignItems: "flex-start" }]}><Ionicons name="location-outline" size={14} color={colors.textMuted} /><Text translateContent={false} style={homeCardStyles.languages}>{location.text}</Text></View> : null}
-        {profile.languages.length ? <View style={homeCardStyles.metaRow}><Ionicons name="globe-outline" size={14} color={colors.textMuted} /><Text numberOfLines={2} style={homeCardStyles.languages}>{profile.languages.join(" · ")}</Text></View> : null}
+        <View style={[homeCardStyles.metadataSlot, { minHeight: metadataHeight }]}>{location ? <View accessibilityLabel={location.accessibilityLabel} style={homeCardStyles.metaRow}><Ionicons name="location-outline" size={14} color={colors.textMuted} /><Text translateContent={false} numberOfLines={2} style={homeCardStyles.languages}>{location.text}</Text></View> : null}</View>
+        <View style={[homeCardStyles.metadataSlot, { minHeight: metadataHeight }]}>{profile.languages.length ? <View style={homeCardStyles.metaRow}><Ionicons name="globe-outline" size={14} color={colors.textMuted} /><Text numberOfLines={2} style={homeCardStyles.languages}>{profile.languages.join(" · ")}</Text></View> : null}</View>
         {modes.length ? <View style={homeCardStyles.actions}>{modes.map(mode => {
           const audio = mode === "AUDIO";
           const ownModeEnabled = callerModes.includes(mode);
@@ -2558,12 +2560,13 @@ const homeCardStyles = StyleSheet.create({
   nameStatusRow: { width: "100%", minHeight: 24, flexDirection: "row", alignItems: "center", gap: 5 },
   namePress: { flex: 1, minWidth: 0, justifyContent: "center" },
   presenceSlot: { maxWidth: "52%", minWidth: 0, flexShrink: 1, justifyContent: "center" },
-  details: { gap: 4, paddingHorizontal: 10, paddingTop: 6, paddingBottom: 8 },
+  details: { flexGrow: 1, gap: 4, paddingHorizontal: 10, paddingTop: 6, paddingBottom: 8 },
   identity: { minWidth: 0, gap: 3 },
   name: { color: colors.textPrimary, fontSize: 15, lineHeight: 20, fontWeight: "800" },
   metaRow: { minWidth: 0, flexDirection: "row", alignItems: "center", gap: 4 },
-  languages: { flex: 1, minWidth: 0, color: colors.textSecondary, fontSize: 12, lineHeight: 17 },
-  actions: { minHeight: 44, flexDirection: "row", alignItems: "stretch", gap: 6 },
+  metadataSlot: { minWidth: 0, justifyContent: "center" },
+  languages: { flex: 1, minWidth: 0, color: colors.textSecondary, fontSize: 12, lineHeight: 17, includeFontPadding: false },
+  actions: { marginTop: "auto", minHeight: 44, flexDirection: "row", alignItems: "stretch", gap: 6 },
   callButton: { flex: 1, minWidth: 0, minHeight: sizes.button.minHeight, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 4, paddingHorizontal: 5, borderRadius: 14, borderWidth: 1 },
   singleAction: { width: "100%" },
   audioButton: { backgroundColor: colors.pinkSurface, borderColor: colors.callButtonAudioBorder },
