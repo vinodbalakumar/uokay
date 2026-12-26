@@ -5,6 +5,7 @@ type Message = readonly [english: string, hindi: string, telugu: string];
 // Keep English as the source key so app copy stays readable and missing entries
 // safely fall back instead of rendering an empty label.
 const messages: readonly Message[] = [
+  ["Press Back again to exit UOkay", "UOkay से बाहर निकलने के लिए फिर से बैक दबाएँ", "UOkay నుండి బయటకు వెళ్లడానికి మళ్లీ బ్యాక్ నొక్కండి"],
   ["Go back", "वापस जाएँ", "వెనక్కి వెళ్లండి"],
   ["GOOD CONVERSATIONS START HERE", "अच्छी बातचीत यहीं से शुरू होती है", "మంచి సంభాషణలు ఇక్కడే ప్రారంభమవుతాయి"],
   ["A little less scrolling.", "थोड़ा कम स्क्रॉल करें।", "కొంచెం తక్కువ స్క్రోలింగ్."],

@@ -17,7 +17,7 @@ import * as ImagePicker from "expo-image-picker";
 import * as Notifications from "expo-notifications";
 import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AccessibilityInfo, ActivityIndicator, Alert, Animated, AppState, BackHandler, FlatList, Image, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Vibration, View, useWindowDimensions } from "react-native";
+import { AccessibilityInfo, ActivityIndicator, Alert, Animated, AppState, BackHandler, FlatList, Image, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, ToastAndroid, Vibration, View, useWindowDimensions } from "react-native";
 import { getRecordingPermissionsAsync, requestRecordingPermissionsAsync, setAudioModeAsync, useAudioPlayer } from "expo-audio";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { getDeviceRegionCode } from "./src/CountryCodePicker";
@@ -72,7 +72,7 @@ import { AvatarSelectionScreen } from "./src/AvatarSelectionScreen";
 import { ReleaseNotesScreen } from "./src/ReleaseNotesScreen";
 import { ProfileSettingsScreens, type ProfileSettingsView } from "./src/ProfileSettingsScreens";
 import { PROFILE_CHILD_ROUTES, routeForProfileAction, type ProfileAction } from "./src/profile-navigation";
-import { androidBackAction } from "./src/android-back-navigation";
+import { androidBackAction, confirmRootBack, type RootBackArm } from "./src/android-back-navigation";
 import { PublicPersonProfile } from "./src/PublicPersonProfile";
 import { HOME_FAVOURITES_MAX_AGE_MS } from "./src/home-favourites-model";
 import { publicLocationPresentation } from "./src/connect-profile-state";
@@ -308,6 +308,7 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
   }, []);
   const maxWidth = wide ? 760 : 600;
   const [screen, setScreen] = useState<Screen>("welcome");
+  const rootBackArmRef = useRef<RootBackArm | null>(null);
   const [sessionsInitialTab, setSessionsInitialTab] = useState<"recents" | "favourites">("recents");
   const [profileReturnScreen, setProfileReturnScreen] = useState<Screen>("home");
   const [walletReturnScreen, setWalletReturnScreen] = useState<Screen>("home");
@@ -716,10 +717,20 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
 
   useEffect(() => {
     if (Platform.OS !== "android") return;
+    rootBackArmRef.current = null;
+    const lifecycle = AppState.addEventListener("change", state => { if (state !== "active") rootBackArmRef.current = null; });
     const profileChildScreens: readonly string[] = PROFILE_CHILD_ROUTES;
     const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
       const action = androidBackAction(screen, callRef.current?.status, Boolean(matchingMode) || callStartingRef.current || callPermissionCheckRef.current, roomCreateOpen);
-      if (action === "system") return false;
+      if (action === "confirm-exit") {
+        if (callRecoveryLoading) { rootBackArmRef.current = null; return true; }
+        const result = confirmRootBack(screen, rootBackArmRef.current, performance.now());
+        rootBackArmRef.current = result.next;
+        if (result.exit) return false;
+        ToastAndroid.show(translateMessage("Press Back again to exit UOkay", languagePreferences.uiLanguage), ToastAndroid.SHORT);
+        return true;
+      }
+      rootBackArmRef.current = null;
       if (action === "stay") return true;
       if (action === "terminal-call") { if (!callRecoveryLoading || callRef.current) dismissTerminalCall(); return true; }
       if (action === "report-return") { setScreen(reportReturn); return true; }
@@ -746,11 +757,12 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
       else if (profileChildScreens.includes(screen)) closeProfileChild();
       else if (screen === "about") goBackFromAbout();
       else if (screen === "auth") setScreen("welcome");
-      else return false;
+      else if (screen === "onboarding") return false; // Allow the onboarding step handler to consume Back.
+      else return true;
       return true;
     });
-    return () => subscription.remove();
-  }, [screen, matchingMode, roomCreateOpen, reportReturn, personReturnScreen, callRecoveryLoading, dismissTerminalCall, goBackFromAbout, closeProfileChild, goBackFromProfile, photoReturnScreen, settingsReturnScreen, walletReturnScreen]);
+    return () => { subscription.remove(); lifecycle.remove(); rootBackArmRef.current = null; };
+  }, [screen, matchingMode, roomCreateOpen, reportReturn, personReturnScreen, callRecoveryLoading, dismissTerminalCall, goBackFromAbout, closeProfileChild, goBackFromProfile, photoReturnScreen, settingsReturnScreen, walletReturnScreen, languagePreferences.uiLanguage]);
 
   const applySavedSession = useCallback(async (saved: AuthSession | null) => {
     if (!saved) {
