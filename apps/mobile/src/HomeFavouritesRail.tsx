@@ -38,8 +38,8 @@ export function HomeFavouritesRail({ sessionUserId, snapshot, featured, caller, 
   const view: HomeFavouritesView = homeFavouritesView(snapshot, sessionUserId, now);
   return <View testID="home-favourites-section" style={styles.section}>
     <View style={styles.heading}>
-      <Text accessibilityRole="header" style={styles.headingText}>Favorites</Text>
-      <Pressable testID="home-favourites-view-all" accessibilityRole="button" accessibilityLabel="View all favourites" onPress={onViewAll} style={styles.link}><Text style={styles.linkText}>View all</Text><Ionicons name="chevron-forward" size={15} color={colors.primaryButton} /></Pressable>
+      <View style={styles.headingTitle}><Ionicons accessibilityElementsHidden importantForAccessibility="no-hide-descendants" name="heart" size={18} color={colors.primaryButton} /><Text accessibilityRole="header" style={styles.headingText}>Favorites</Text></View>
+      <Pressable testID="home-favourites-view-all" accessibilityRole="button" accessibilityLabel="View all favourites" onPress={onViewAll} style={styles.viewAll}><View style={styles.viewAllPill}><Text style={styles.viewAllText}>View all</Text><Ionicons name="chevron-forward" size={13} color={colors.secondaryPressed} /></View></Pressable>
     </View>
     {featured?.featuredCelebrity === true && featured.id !== sessionUserId ? <Pressable accessibilityRole="button" onPress={()=>onOpenProfile(featured)} style={styles.notice}><ProfileAvatar imageUri={featured.avatarUrl} fallbackImageUri={featured.defaultAvatar?.assetKey} displayName={featured.nickname} gender={featured.gender} size={40}/><View style={{flex:1}}><Text translateContent={false} style={styles.name}>{featured.nickname}</Text><Text style={styles.status}>Featured Celebrity</Text></View><Ionicons name="star" size={18} color={colors.secondaryPressed}/></Pressable>:null}
     {view.kind === "ready" ? <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.rail}>
@@ -49,9 +49,9 @@ export function HomeFavouritesRail({ sessionUserId, snapshot, featured, caller, 
         const ready = favouriteReadyToTalk(profile, sessionCallEnabled(profile, caller, "AUDIO", callAvailable) || sessionCallEnabled(profile, caller, "VIDEO", callAvailable), false, active, peerPresenceAt(snapshot, profile.id, now), now);
         return <Pressable key={profile.id} accessibilityRole="button" accessibilityLabel={`Open ${profile.nickname}, ${presenceLabel(presence)}${ready ? ", ready to talk" : ""}`} onPress={() => {
         if (homeFavouritesView(snapshot, sessionUserId, Date.now()).kind === "ready") onOpenProfile(profile);
-      }} style={styles.person}>
-        <ProfileAvatar imageUri={profile.avatarUrl} fallbackImageUri={profile.defaultAvatar?.assetKey} displayName={profile.nickname} gender={profile.gender} size={56} online={presence === "AVAILABLE"} />
-        <View style={styles.personNameSlot}><Text translateContent={false} numberOfLines={1} style={styles.name}>{profile.nickname}</Text></View>
+      }} testID="home-favourite-profile" style={({ pressed }) => [styles.person, ready && styles.personReady, pressed && styles.personPressed]}>
+        <ProfileAvatar imageUri={profile.avatarUrl} fallbackImageUri={profile.defaultAvatar?.assetKey} displayName={profile.nickname} gender={profile.gender} variant="portrait" width={98} height={86} borderRadius={12} size={56} style={styles.portrait} online={presence === "AVAILABLE"} />
+        <View style={styles.personNameSlot}><Text translateContent={false} numberOfLines={1} style={styles.personName}>{profile.nickname}</Text></View>
         <View style={styles.presence}><CardPresenceLabel presence={presence} /></View>
         {ready ? <FavouriteReadyBadge reducedMotion={reducedMotion} compact /> : null}
       </Pressable>; })}
@@ -63,13 +63,21 @@ export function HomeFavouritesRail({ sessionUserId, snapshot, featured, caller, 
   </View>;
 }
 const styles = StyleSheet.create({
-  section: { width: "100%", gap: 6 },
+  section: { width: "100%", gap: 7 },
   heading: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8 },
+  headingTitle: { flexDirection: "row", alignItems: "center", gap: 7, flexShrink: 1, minWidth: 0 },
   headingText: { fontSize: 18, fontWeight: "800", color: colors.textPrimary, flexShrink: 1 },
+  viewAll: { minHeight: sizes.touchTarget, minWidth: sizes.touchTarget, alignItems: "center", justifyContent: "center" },
+  viewAllPill: { backgroundColor: colors.blueSurface, borderRadius: radius.pill, paddingHorizontal: 10, paddingVertical: 7, flexDirection: "row", alignItems: "center", gap: 3 },
+  viewAllText: { color: colors.secondaryPressed, fontSize: 12, fontWeight: "800", flexShrink: 1 },
   link: { minHeight: sizes.touchTarget, minWidth: sizes.touchTarget, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 3, paddingHorizontal: 6 },
   linkText: { color: colors.primaryButton, fontSize: 12, fontWeight: "800" },
-  rail: { gap: 9, paddingVertical: 2, paddingRight: 4, alignItems: "stretch" },
-  person: { width: 106, minHeight: 110, padding: 8, borderWidth: 1, borderRadius: radius.small, borderColor: colors.border, backgroundColor: colors.white, alignItems: "center", gap: 4 },
+  rail: { gap: 10, paddingVertical: 3, paddingRight: 4, alignItems: "stretch" },
+  person: { width: 116, minHeight: 142, padding: 8, borderWidth: 1, borderRadius: 17, borderColor: colors.border, backgroundColor: colors.white, alignItems: "center", gap: 3 },
+  personReady: { borderColor: colors.pinkBorder, backgroundColor: colors.pinkSurfaceSoft },
+  personPressed: { opacity: 0.86 },
+  portrait: { backgroundColor: colors.lavenderSurface },
+  personName: { fontSize: 13, fontWeight: "800", color: colors.textPrimary, textAlign: "center" },
   name: { fontSize: 12, fontWeight: "700", color: colors.textPrimary, textAlign: "center" },
   personNameSlot: { minHeight: 20, width: "100%", justifyContent: "center" },
   presence: { minHeight: 20, maxWidth: "100%", alignItems: "center", justifyContent: "center" },

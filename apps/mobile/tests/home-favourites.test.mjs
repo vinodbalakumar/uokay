@@ -178,3 +178,17 @@ test("actual Home, Connect, profile and both Sessions lists use one exact-ID pre
   assert.match(badge,/setInterval\(\(\) => \{ greeting.reset\(\); greeting.start\(\); \}, 6500\)/);
   assert.match(badge,/clearInterval\(replay\); greeting.stop/);
 });
+
+test("premium Home rail uses real portrait cards and shared presence with an eligibility-only accent", () => {
+  const rail=readFileSync(new URL("../src/HomeFavouritesRail.tsx",import.meta.url),"utf8");
+  assert.match(rail,/name="heart" size=\{18\} color=\{colors.primaryButton\}/);
+  assert.match(rail,/viewAll: \{ minHeight: sizes.touchTarget/);
+  assert.match(rail,/viewAllPill: \{ backgroundColor: colors.blueSurface/);
+  assert.match(rail,/<ProfileAvatar imageUri=\{profile.avatarUrl\} fallbackImageUri=\{profile.defaultAvatar\?\.assetKey\}[^\n]*variant="portrait"/);
+  assert.match(rail,/testID="home-favourite-profile" style=\{\(\{ pressed \}\) => \[styles.person, ready && styles.personReady, pressed && styles.personPressed\]\}/);
+  assert.match(rail,/personReady: \{ borderColor: colors.pinkBorder, backgroundColor: colors.pinkSurfaceSoft \}/);
+  assert.match(rail,/personNameSlot: \{ minHeight: 20/);
+  assert.match(rail,/presence: \{ minHeight: 20/);
+  assert.match(rail,/\{ready \? <FavouriteReadyBadge reducedMotion=\{reducedMotion\} compact \/> : null\}/);
+  assert.match(rail,/if \(homeFavouritesView\(snapshot, sessionUserId, Date.now\(\)\).kind === "ready"\) onOpenProfile\(profile\)/);
+});
