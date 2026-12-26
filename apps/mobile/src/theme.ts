@@ -94,6 +94,7 @@ export const colors = {
   pinkBorderSoft,
   pinkSurfaceSoft,
   inputFocused: primary,
+  connectProfileCardSurface: white + "F0",
   errorSurface: "#FEF2F2",
   errorBorder: "#FECACA",
   successSurface: "#F0FDF4",

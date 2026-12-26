@@ -2613,7 +2613,7 @@ const homeCallStyles = StyleSheet.create({
 });
 
 const homeCardStyles = StyleSheet.create({
-  card: { overflow: "hidden", borderRadius: 20, borderWidth: 1, borderColor: colors.pinkBorderSoft, backgroundColor: "rgba(255,255,255,0.94)", shadowColor: colors.secondary, shadowOffset: { width: 0, height: 5 }, shadowRadius: 16, elevation: 5 },
+  card: { overflow: "hidden", borderRadius: 20, borderWidth: 1, borderColor: colors.pinkBorderSoft, backgroundColor: colors.connectProfileCardSurface, shadowColor: colors.secondary, shadowOffset: { width: 0, height: 5 }, shadowRadius: 16, elevation: 5 },
   portrait: { width: "100%", height: 100, overflow: "hidden", alignItems: "center", justifyContent: "center", backgroundColor: colors.pinkSurface, borderTopLeftRadius: 18, borderTopRightRadius: 18 },
   portraitImage: { position: "absolute", left: 0, top: 0 },
   nameStatusRow: { width: "100%", minHeight: 24, flexDirection: "row", alignItems: "center", gap: 5 },

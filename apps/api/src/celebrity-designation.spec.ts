@@ -1,6 +1,15 @@
-import { AdminController } from "./admin.controller.js";
+import { jest } from "@jest/globals";
+import type { PrismaService } from "./prisma.service.js";
+import type { PublicSupportService } from "./public-support.service.js";
+import type { AdminPasswordService } from "./admin-password.service.js";
+import type { AdminClaims } from "./admin-auth.guard.js";
 import { toUserProfile } from "./users.js";
 import { canManageCelebrityDesignation } from "./admin-authorization.js";
+
+jest.unstable_mockModule("./admin-auth.guard.js", () => ({ AdminAuthGuard: class {} }));
+jest.unstable_mockModule("./admin-auth.service.js", () => ({ AdminAuthService: class {} }));
+jest.unstable_mockModule("./prisma.service.js", () => ({ PrismaService: class {} }));
+const { AdminController } = await import("./admin.controller.js");
 
 const id="00000000-0000-4000-8000-000000000001";
 const adminId="00000000-0000-4000-8000-000000000002";
@@ -14,7 +23,7 @@ function fixture(overrides: Record<string,unknown> = {}, updateCount=1) {
   const controller=new AdminController({$transaction:transact} as any,{} as any,{} as any);
   return {controller, updates, audit, transact};
 }
-const admin={sub:adminId,typ:"admin" as const,role:"ADMIN" as const};
+const admin: AdminClaims={sub:adminId,typ:"admin",role:"ADMIN"};
 describe("separate celebrity designation",()=>{
   it("only ADMIN has designation permission; generic MODERATOR/SUPPORT rejected before DB",async()=>{
     expect(canManageCelebrityDesignation("ADMIN")).toBe(true);

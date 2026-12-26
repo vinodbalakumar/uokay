@@ -140,7 +140,7 @@ export function CreatorApplicationPanel({ session, onLiveStarted,onOpenGroup }: 
 }
 
 function Input({ label, value, onChangeText, placeholder, multiline = false, maxLength, onBlur, error }: { label: string; value: string; onChangeText: (value: string) => void; placeholder: string; multiline?: boolean; maxLength: number; onBlur?:()=>void; error?:string }) {
-  return <View style={styles.field}><Text style={styles.label}>{label}</Text><TextInput accessibilityLabel={label} accessibilityState={error?{invalid:true}:undefined} value={value} onChangeText={onChangeText} onBlur={onBlur} placeholder={placeholder} placeholderTextColor={colors.textMuted} maxLength={maxLength} multiline={multiline} autoCapitalize="sentences" style={[styles.input, multiline && styles.multiline,error&&styles.inputInvalid]} />{error?<Text accessibilityRole="alert" style={styles.fieldError}>{error}</Text>:null}</View>;
+  return <View style={styles.field}><Text style={styles.label}>{label}</Text><TextInput accessibilityLabel={label} accessibilityHint={error} value={value} onChangeText={onChangeText} onBlur={onBlur} placeholder={placeholder} placeholderTextColor={colors.textMuted} maxLength={maxLength} multiline={multiline} autoCapitalize="sentences" style={[styles.input, multiline && styles.multiline,error&&styles.inputInvalid]} />{error?<Text accessibilityRole="alert" style={styles.fieldError}>{error}</Text>:null}</View>;
 }
 
 function Action({ label, icon, disabled, onPress, variant = "primary" }: { label: string; icon: keyof typeof Ionicons.glyphMap; disabled: boolean; onPress: () => void; variant?: "primary" | "video" }) {

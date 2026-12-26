@@ -340,7 +340,7 @@ const styles = StyleSheet.create({
   feedTitle: { color: colors.textPrimary, fontSize: 18, fontWeight: "800" },
   feedSubtitle: { color: colors.textMuted, fontSize: 11, marginTop: 2 },
   refresh: { width: sizes.touchTarget, height: sizes.touchTarget, alignItems: "center", justifyContent: "center", borderRadius: 14, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white },
-  card: { flex: 1, minWidth: 0, overflow: "hidden", flexDirection: "row", alignItems: "stretch", borderRadius: radius.card, borderWidth: 1, borderColor: colors.pinkBorderSoft, backgroundColor: "rgba(255,255,255,0.94)", ...shadows.card },
+  card: { flex: 1, minWidth: 0, overflow: "hidden", flexDirection: "row", alignItems: "stretch", borderRadius: radius.card, borderWidth: 1, borderColor: colors.pinkBorderSoft, backgroundColor: colors.connectProfileCardSurface, ...shadows.card },
   photoFrame: { flexShrink: 0, overflow: "hidden", alignSelf:"center", marginLeft:5, borderRadius:12, backgroundColor: colors.pinkSurface },
   favouriteButton: { flexShrink: 0, width: sizes.touchTarget, height: sizes.touchTarget, alignItems: "center", justifyContent: "center", borderRadius: 24, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.pinkSurface },
   cardBody: { flex: 1, minWidth: 0, justifyContent: "flex-start", gap: 5, paddingHorizontal: 8, paddingVertical: 6 },
