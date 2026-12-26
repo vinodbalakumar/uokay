@@ -26,6 +26,8 @@ test("confirmed lease alone creates the bubble, collapsing neither renews nor re
   assert.match(sheet,/\},\[lease\?\.id,lease\?\.expiresAt\]\)/);
   assert.match(sheet,/if\(active.current\)\{onClose\(\);return;\}/);
   assert.match(sheet,/lease&&!engaged\?<WaitingRoomBubble mode=\{lease.mode\} onOpen=\{onOpen\} hidden=\{visible\}/);
+  assert.match(sheet,/if\(engaged\|\|\(!visible&&!lease\)\)return null/);
+  assert.match(sheet,/\{visible&&!engaged\?<Modal visible transparent/);
   assert.match(sheet,/onRequestClose=\{collapseOrClose\}/);
   assert.match(sheet,/onPress=\{\(\)=>void leave\(\)\}/);
   assert.match(sheet,/if\(!engaged\)return;[\s\S]*?leaveCallWaitingRoom\(previous.session,previous.lease.id\)/);

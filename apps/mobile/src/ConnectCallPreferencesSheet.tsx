@@ -115,7 +115,10 @@ export function ConnectCallPreferencesSheet({visible,session,engaged,onOpen,onCl
     if(active.current){onClose();return;}
     void leave();
   }
-  return <>{lease&&!engaged?<WaitingRoomBubble mode={lease.mode} onOpen={onOpen} hidden={visible}/>:null}<Modal visible={visible&&!engaged} transparent animationType="slide" onRequestClose={collapseOrClose}>
+  // The persistent controller owns state/effects, not an invisible native modal.
+  // When idle it must introduce no additional hit-testable native node.
+  if(engaged||(!visible&&!lease))return null;
+  return <>{lease&&!engaged?<WaitingRoomBubble mode={lease.mode} onOpen={onOpen} hidden={visible}/>:null}{visible&&!engaged?<Modal visible transparent animationType="slide" onRequestClose={collapseOrClose}>
     <SafeAreaProvider style={styles.overlay}><SafeAreaView edges={["top","right","bottom","left"]} style={styles.safe}>
       <View testID="connect-call-preferences-sheet" accessibilityViewIsModal style={styles.sheet}>
         <View style={styles.heading}><Text accessibilityRole="header" style={styles.title}>{lease?lease.mode==="AUDIO"?"Audio Waiting Room":"Video Waiting Room":"Join a Waiting Room"}</Text><Pressable testID="connect-call-preferences-close" accessibilityRole="button" accessibilityLabel={lease?"Collapse waiting room":"Close waiting rooms"} onPress={collapseOrClose} style={styles.close}><Ionicons name={lease?"chevron-down":"close"} size={24} color={colors.textPrimary}/></Pressable></View>
@@ -132,7 +135,7 @@ export function ConnectCallPreferencesSheet({visible,session,engaged,onOpen,onCl
         {working?<ActivityIndicator color={colors.primaryButton}/>:null}
       </View>
     </SafeAreaView></SafeAreaProvider>
-  </Modal></>;
+  </Modal>:null}</>;
 }
 const styles=StyleSheet.create({
   overlay:{flex:1,backgroundColor:colors.scrim},safe:{flex:1,justifyContent:"flex-end"},
