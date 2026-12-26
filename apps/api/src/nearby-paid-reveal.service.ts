@@ -105,14 +105,14 @@ export class NearbyPaidRevealService{
       if(verified.length>=bounded)break;
     }
     return this.prisma.$transaction<NearbyPaidPreviewResponse>(async tx=>{
-      // One current page of handles per viewer session, nothing identifying a target.
+      // One current page per viewer (including prior sessions), nothing identifying a target.
       const ids=[...new Set([actor.sub,...verified.map(c=>c.ownerId)])].sort();
       await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "users" WHERE "id" IN (${Prisma.join(ids.map(id=>Prisma.sql`${id}::uuid`))}) ORDER BY "id" FOR UPDATE`);
       const fresh=new Date();
       const currentViewer=await tx.user.findUnique({where:{id:actor.sub},select:selection});
       if(!nearbyAdultProfile(currentViewer,fresh)||!nearbyCoarseLocation(currentViewer,fresh))return {status:"LOCATION_REQUIRED",cards:[],canUnlock:false};
       if(!await activeSession(tx,actor,fresh))throw denied();
-      await tx.nearbyRevealCard.deleteMany({where:{viewerId:actor.sub,viewerSessionId:actor.sid}});
+      await tx.nearbyRevealCard.deleteMany({where:{viewerId:actor.sub}});
       const cards:NearbyPaidPreviewResponse["cards"]=[];
       for(const candidate of verified){
         const [consent,currentOwner,blocked]=await Promise.all([
