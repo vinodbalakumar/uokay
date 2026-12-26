@@ -88,7 +88,7 @@ test("locking pauses video only, serializes in-flight camera startup, resumes on
   assert.match(room, /if \(forcePause \|\| !shouldEnable\(\)\) \{\s*await pause\(\)/);
   assert.match(room, /await participant\.setCameraEnabled\(false\)/);
   assert.match(room, /await participant\.setCameraEnabled\(true\);\s*\} finally \{[\s\S]*?if \(!shouldEnable\(\)\) await pause\(\)/);
-  assert.match(room, /publication\.source === sdk\.client\.Track\.Source\.Camera\) publication\.setEnabled\(cameraForeground\)/);
+  assert.match(room, /publication\.source === sdk\.client\.Track\.Source\.Camera\) publication\.setEnabled\(cameraForeground && surfaceVisible\)/);
   assert.match(room, /reconcileCamera\(!active\)/);
 });
 

@@ -50,6 +50,6 @@ test("supported device/readback and distinct footer controls for both providers"
   const p2p=readFileSync(new URL("../src/P2pMediaCall.native.tsx",import.meta.url),"utf8");
   assert.match(lk,/cameraQueue\.current\.catch/);assert.match(lk,/cameraForegroundEpoch\.current === requestedEpoch/);
   for(const source of [lk,p2p]) {assert.match(source,/flipPublishedCamera\(/);assert.match(source,/cameraInputCount > 1/);assert.match(source,/cameraFacing === "user"/);}
-  assert.match(lk,/eligible: mode === "VIDEO" && cameraForeground && !controlBusy/);
-  assert.match(p2p,/eligible: mode === "VIDEO" && connected && camera && !flipping/);
+  assert.match(lk,/eligible: surfaceVisible && mode === "VIDEO" && cameraForeground && !controlBusy/);
+  assert.match(p2p,/eligible: surfaceVisible && mode === "VIDEO" && connected && camera && !flipping/);
 });

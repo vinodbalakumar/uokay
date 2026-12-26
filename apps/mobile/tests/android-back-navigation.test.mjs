@@ -19,13 +19,17 @@ test("Nested screens return to their existing parent",()=>{
   assert.equal(androidBackAction("edit-profile"),"existing");
 });
 
-test("Engaged or matching call is never cancelled, hidden or left by hardware Back",()=>{
-  for(const status of ["QUEUED","RINGING","ACTIVE"]){
+test("Ringing stays protected; active call minimizes and remains protected while browsing",()=>{
+  for(const status of ["QUEUED","RINGING"]){
     assert.equal(androidBackAction("call",status),"stay");
     assert.equal(androidBackAction("home",status),"call");
     assert.equal(androidBackAction("discover",status),"call");
     assert.equal(androidBackAction("report",status),"report-return");
   }
+  assert.equal(androidBackAction("call","ACTIVE"),"home");
+  assert.equal(androidBackAction("home","ACTIVE"),"stay");
+  assert.equal(androidBackAction("discover","ACTIVE"),"home");
+  assert.equal(androidBackAction("report","ACTIVE"),"report-return");
   assert.equal(androidBackAction("discover",null,true),"stay");
   for(const status of ["ENDED","CANCELLED","DECLINED","FAILED","MISSED",null]) assert.equal(androidBackAction("call",status),"terminal-call");
   assert.equal(androidBackAction("call","UNKNOWN"),"stay");

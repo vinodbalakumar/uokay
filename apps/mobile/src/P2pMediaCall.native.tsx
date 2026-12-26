@@ -20,6 +20,7 @@ import { colors } from "./theme";
 type P2pMediaCallProps = {
   session: AuthSession; callId: string; mode: CallMode;
   initialMicrophoneMuted?: boolean;
+  surfaceVisible?:boolean;
   registerLocalStop: (stop: () => Promise<void>) => () => void;
   registerControls: (callId: string, value: CallFooterMediaControls) => () => void;
 };
@@ -43,7 +44,8 @@ function WaitingP2pMediaUnavailable({ callId, registerControls }: Pick<P2pMediaC
   return <View style={styles.wrap}><Text accessibilityRole="alert" style={styles.notice}>Waiting room peer-to-peer media is unavailable. End this call and try again later.</Text></View>;
 }
 
-function ActiveP2pMediaCall({ session, callId, mode, initialMicrophoneMuted, registerLocalStop, registerControls }: P2pMediaCallProps) {
+function ActiveP2pMediaCall({ session, callId, mode, surfaceVisible=true, initialMicrophoneMuted, registerLocalStop, registerControls }: P2pMediaCallProps) {
+  const surfaceVisibleRef=useRef(surfaceVisible);surfaceVisibleRef.current=surfaceVisible;
   const [local, setLocal] = useState<MediaStream | null>(null), [remote, setRemote] = useState<MediaStream | null>(null);
   const [connected, setConnected] = useState(false), [started, setStarted] = useState(false), [error, setError] = useState("");
   const [microphone, setMicrophone] = useState(false), [camera, setCamera] = useState(false), [speaker, setSpeaker] = useState(false);
@@ -94,7 +96,7 @@ function ActiveP2pMediaCall({ session, callId, mode, initialMicrophoneMuted, reg
       if (stopped.current || AppState.currentState !== "active") { await stop(); return; }
       transport.current = createP2pNativePeer({ role: config.role, video: mode === "VIDEO", initialMicrophoneMuted: initialMicrophoneMuted === true, iceServers: config.iceServers, relayOnly: config.relayOnly,
         signaling: { send: signal => sendP2pSignal(currentSession.current, callId, signal), read: after => readP2pSignals(currentSession.current, callId, after) },
-        onLocal: stream => { if (!stopped.current) { setLocal(stream); const facing = currentCameraFacing(stream.getVideoTracks()[0]); if (facing) setCameraFacing(facing); setMicrophone(stream.getAudioTracks().some(t => t.enabled)); setCamera(stream.getVideoTracks().some(t => t.enabled)); } },
+        onLocal: stream => { if (!stopped.current) { if(!surfaceVisibleRef.current) for(const track of stream.getVideoTracks()) track.enabled=false; setLocal(stream); const facing = currentCameraFacing(stream.getVideoTracks()[0]); if (facing) setCameraFacing(facing); setMicrophone(stream.getAudioTracks().some(t => t.enabled)); setCamera(stream.getVideoTracks().some(t => t.enabled)); } },
         onRemote: stream => { if (!stopped.current) setRemote(stream); },
         onConnection: value => { if (!stopped.current) setConnected(value); },
         onFailure: () => { if (!stopped.current) { setConnected(false); setError("Could not connect to the peer."); void stop(); } },
@@ -102,8 +104,13 @@ function ActiveP2pMediaCall({ session, callId, mode, initialMicrophoneMuted, reg
       await transport.current.start();
     } catch { if (!stopped.current) { setError("Peer-to-peer media is unavailable."); await stop(); } }
   }
+  useEffect(()=>{
+    if(surfaceVisible||mode!=="VIDEO")return;
+    for(const track of transport.current?.localTracks().filter(track=>track.kind==="video")??[])track.enabled=false;
+    setCamera(false);
+  },[surfaceVisible,mode]);
   const toggle = useCallback((kind: "audio" | "video") => {
-    if (!connected || stopped.current || flipBusy.current) return;
+    if (!connected || stopped.current || flipBusy.current || kind === "video" && !surfaceVisibleRef.current) return;
     const tracks = transport.current?.localTracks().filter(track => track.kind === kind) ?? [];
     if (!tracks.length) return;
     const next = !tracks.some(track => track.enabled);
@@ -140,11 +147,11 @@ function ActiveP2pMediaCall({ session, callId, mode, initialMicrophoneMuted, reg
   }, [cameraFlipAvailable, localTrack, stop]);
   useEffect(() => registerControls(callId, { disabled: !connected || stopped.current || flipping, microphoneEnabled: microphone, cameraEnabled: camera, speakerEnabled: speaker, cameraFlipAvailable, flipCamera: () => void flipCamera(),
     toggleMicrophone: () => toggle("audio"), toggleCamera: () => toggle("video"), toggleSpeaker: () => void toggleSpeaker() }), [connected, callId, microphone, camera, speaker, registerControls, toggle, toggleSpeaker, flipping, cameraFlipAvailable, flipCamera]);
-  const gate = useVideoFaceRenderGate({ callId, eligible: mode === "VIDEO" && connected && camera && !flipping && !stopped.current && Boolean(localTrack && remoteTrack), local: localTrack, remote: remoteTrack, remoteParticipantSid: remoteTrack?.id ?? null });
+  const gate = useVideoFaceRenderGate({ callId, eligible: surfaceVisible && mode === "VIDEO" && connected && camera && !flipping && !stopped.current && Boolean(localTrack && remoteTrack), local: localTrack, remote: remoteTrack, remoteParticipantSid: remoteTrack?.id ?? null });
   return <View style={styles.wrap}>
     {error ? <Text accessibilityRole="alert" style={styles.notice}>{error}</Text> : <Text style={styles.notice}>{connected ? "Peer connection connected" : started ? "Connecting…" : "Start private media"}</Text>}
     {!started && !error ? <Pressable accessibilityRole="button" onPress={() => void start()} style={styles.button}><Text style={styles.buttonText}>Start call media</Text></Pressable> : null}
-    {mode === "VIDEO" && connected ? <View style={styles.video}>
+    {mode === "VIDEO" && connected && surfaceVisible ? <View style={styles.video}>
       {gate.enabled && gate.open && local && remote ? <><RTCView streamURL={remote.toURL()} style={styles.remote} objectFit="cover" /><RTCView streamURL={local.toURL()} style={styles.local} objectFit="cover" mirror={cameraFacing === "user"} zOrder={1} /></> : <Text style={styles.notice}>Show both faces to see video. Audio continues.</Text>}
     </View> : null}
   </View>;

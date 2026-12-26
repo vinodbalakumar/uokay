@@ -7,7 +7,10 @@ const terminal = new Set(["ENDED", "CANCELLED", "DECLINED", "MISSED", "FAILED"])
 // hardware Back action accepts, cancels or ends a real call.
 export function androidBackAction(screen: string, currentCallStatus?: string | null, matching = false, roomCreateOpen = false): AndroidBackAction {
   if (screen === "report") return "report-return";
-  if (currentCallStatus && engaged.has(currentCallStatus)) return screen === "call" ? "stay" : "call";
+  if (currentCallStatus === "ACTIVE") {
+    if (screen === "call") return "home";
+    if (screen === "home" || screen === "welcome") return "stay";
+  } else if (currentCallStatus && engaged.has(currentCallStatus)) return screen === "call" ? "stay" : "call";
   if (screen === "call") return !currentCallStatus || terminal.has(currentCallStatus) ? "terminal-call" : "stay";
   if (matching) return "stay";
   switch (screen) {

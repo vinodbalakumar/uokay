@@ -58,6 +58,7 @@ import { CommunityFeedScreen, canShowCommunityFeed } from "./src/CommunityFeedSc
 import { favouritesStore, useFavouritesStore } from "./src/favourites-store";
 import { withCanonicalPeerPresence, peerPresenceAt, PEER_PRESENCE_MAX_AGE_MS } from "./src/favourites-store-core";
 import { formatCallDuration } from "./src/call-feedback";
+import { ActiveCallBubble } from "./src/ActiveCallBubble";
 import { CallGiftTray } from "./src/CallGiftTray";
 import { CallFeedbackScreen } from "./src/CallFeedbackScreen";
 import { canApplyCallRecovery } from "./src/call-recovery-guard";
@@ -1425,6 +1426,7 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
   };
   const match = async (mode: CallMode) => {
     if (!session || busy || callStartingRef.current || !randomCallModes.includes(mode)) return;
+    if (callRef.current && ["ACTIVE","QUEUED","RINGING"].includes(callRef.current.status)) { setScreen("call"); return; }
     if (!await requestCallPermissions(mode)) return;
     setBusy(true); setMatchingMode(mode); matchCancelledRef.current = false; setMessage(""); callStartingRef.current = true;
     const attempt = ++matchAttemptRef.current;
@@ -1485,6 +1487,7 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
     let reported = false;
     const fail = (text: string) => { reported = true; notify(text, true); onFailure?.(text); };
     if (!session || callStartingRef.current) return;
+    if (callRef.current && ["ACTIVE","QUEUED","RINGING"].includes(callRef.current.status)) { fail("End the current call first."); return; }
     if (busy) { fail("Another action is still processing. Please try again."); return; }
     if (!callerAllowsCallMode(session.user, mode)) { fail(callerCallModeDisabledHint(mode)); return; }
     callStartingRef.current = true;
@@ -1514,6 +1517,7 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
 
   const openCreatorRoom = async (roomId: string, mediaMode: CallMode) => {
     if (!session) return;
+    if (callRef.current && ["ACTIVE","QUEUED","RINGING"].includes(callRef.current.status)) { notify("End the current call before entering a live room.",true); return; }
     setRoomsError(""); setActiveRoom(null); setScreen("room");
     setActiveRoomMediaMode(mediaMode);
     try { setActiveRoom(await joinLiveRoom(session, roomId)); }
@@ -1624,6 +1628,7 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
 
   const createRoom = async (adultFlirtConsent = false) => {
     if (!session) return;
+    if (callRef.current && ["ACTIVE","QUEUED","RINGING"].includes(callRef.current.status)) { notify("End the current call before entering a live room.",true); return; }
     const title = roomTitle.trim(); const language = roomLanguage.trim();
     if (title.length < 3 || title.length > 60) { setRoomsError("Room title must be 3–60 characters."); return; }
     if (!language || language.length > 40) { setRoomsError("Enter a language (up to 40 characters)."); return; }
@@ -1642,6 +1647,7 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
     finally { setRoomActionBusy(false); }
   };
   const joinRoom = async (adultFlirtConsent = false) => {
+    if (callRef.current && ["ACTIVE","QUEUED","RINGING"].includes(callRef.current.status)) { notify("End the current call before entering a live room.",true); return; }
     if (!session || !activeRoom) return;
     if (activeRoom.category === "FLIRT_LOUNGE_18_PLUS" && !adultFlirtConsent) {
       Alert.alert("Flirt Room · 18+", "Your account date of birth must show that you are 18 or older. This room is audio-first, and video is unavailable until mutual-consent video is supported.", [
@@ -1685,6 +1691,7 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
   };
   const openRoom = async (room: LiveRoomSummary) => {
     if (!session) return;
+    if (callRef.current && ["ACTIVE","QUEUED","RINGING"].includes(callRef.current.status)) { notify("End the current call before entering a live room.",true); return; }
     setRoomsError(""); setActiveRoom(null); setActiveRoomMediaMode(room.mediaMode ?? "AUDIO"); setScreen("room");
     try { setActiveRoom(await getLiveRoom(session, room.id)); }
     catch (e) { setRoomsError(errorText(e)); }
@@ -2275,7 +2282,7 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
     }}
   /> : welcome;
   const walletPage = session ? <ScrollView contentContainerStyle={[s.page, centered]}><View style={profileStyles.navigation}><Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => setScreen(walletReturnScreen)} style={profileStyles.back}><Ionicons name="chevron-back" size={23} color={colors.textPrimary} /></Pressable><Text style={profileStyles.navigationTitle}>UCoins</Text><View style={profileStyles.navigationSpacer} /></View><WalletPanel session={session} /></ScrollView> : welcome;
-  const hostPage = session ? <ScrollView contentContainerStyle={[s.page, centered]}><View style={profileStyles.navigation}><Pressable accessibilityRole="button" accessibilityLabel="Back to profile" onPress={closeProfileChild} style={profileStyles.back}><Ionicons name="chevron-back" size={23} color={colors.textPrimary} /></Pressable><Text style={profileStyles.navigationTitle}>Creator & Host</Text><View style={profileStyles.navigationSpacer} /></View><CreatorApplicationPanel session={session} onLiveStarted={openStartedCreatorLive} /></ScrollView> : welcome;
+  const hostPage = session ? <ScrollView contentContainerStyle={[s.page, centered]}><View style={profileStyles.navigation}><Pressable accessibilityRole="button" accessibilityLabel="Back to profile" onPress={closeProfileChild} style={profileStyles.back}><Ionicons name="chevron-back" size={23} color={colors.textPrimary} /></Pressable><Text style={profileStyles.navigationTitle}>Creator & Host</Text><View style={profileStyles.navigationSpacer} /></View>{returnableCall ? <Notice text="End the current call before starting a live room." /> : <CreatorApplicationPanel session={session} onLiveStarted={openStartedCreatorLive} />}</ScrollView> : welcome;
 
   const currentFavouritePerson = personFromFavourite && person ? favouritesState.items.find(row => row.id === person.id) : undefined;
   const basePerson = currentFavouritePerson ?? person;
@@ -2310,6 +2317,8 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
   const mediaFooter = call?.status === "ACTIVE" && callHasMediaProvider && localMediaStoppedCallId !== call.id && activeMediaControls?.callId === call.id ? activeMediaControls.controls : null;
   const activeVideoSurface = Boolean(call?.status === "ACTIVE" && call.mode === "VIDEO" && callHasMediaProvider && session && localMediaStoppedCallId !== call.id);
   const callControlsRoomy = width < 340 || fontScale >= 1.5;
+  const keepCallStage = Boolean(session && call?.status === "ACTIVE" && callHasMediaProvider);
+  const showCallStage = screen === "call";
   const callPage = call?.status === "ENDED" && call.startedAt && call.participant && session
     ? <CallFeedbackScreen key={call.id} session={session} call={call} onDone={() => dismissTerminalCall(session.user.id, call.id)} onReport={() => startReport(call.participant)} onBlock={() => call.participant && block(call.participant)} />
     : <View testID="call-stage-screen" style={callStyles.frame}>
@@ -2352,7 +2361,7 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
           {!unavailableLegacyCall && call.status === "ACTIVE" && call.startedAt ? <CallElapsed startedAt={call.startedAt} /> : null}
           {!unavailableLegacyCall && !activeVideoSurface && isCallEngaged && call.status !== "ACTIVE" ? <Text style={callStyles.statusCopy}>{incomingRinging ? "Accept when you're ready." : call.status === "QUEUED" ? "Looking for someone available." : `Waiting for ${call.participant?.nickname ?? "them"} to answer.`}</Text> : null}
         </View>
-        {call.status === "ACTIVE" && call.provider === "LIVEKIT_LOCAL" && session && localMediaStoppedCallId !== call.id ? <View style={[callStyles.media, activeVideoSurface && callStyles.videoMedia]}><LiveMediaCall session={session} callId={call.id} mode={call.mode} initialMicrophoneMuted={waitingOriginCall} registerLocalStop={registerCallMediaStop} registerControls={registerActiveMediaControls} /></View> : call.status === "ACTIVE" && call.provider === "P2P" && session && localMediaStoppedCallId !== call.id ? <View style={[callStyles.media, activeVideoSurface && callStyles.videoMedia]}><P2pMediaCall key={call.id} session={session} callId={call.id} mode={call.mode} initialMicrophoneMuted={waitingOriginCall} registerLocalStop={registerCallMediaStop} registerControls={registerActiveMediaControls} /></View> : call.status === "ACTIVE" && localMediaStoppedCallId !== call.id ? <Notice text="Calls are unavailable right now. Please try again later." /> : null}
+        {call.status === "ACTIVE" && call.provider === "LIVEKIT_LOCAL" && session && localMediaStoppedCallId !== call.id ? <View style={[callStyles.media, activeVideoSurface && callStyles.videoMedia]}><LiveMediaCall session={session} callId={call.id} mode={call.mode} surfaceVisible={showCallStage} initialMicrophoneMuted={waitingOriginCall} registerLocalStop={registerCallMediaStop} registerControls={registerActiveMediaControls} /></View> : call.status === "ACTIVE" && call.provider === "P2P" && session && localMediaStoppedCallId !== call.id ? <View style={[callStyles.media, activeVideoSurface && callStyles.videoMedia]}><P2pMediaCall key={call.id} session={session} callId={call.id} mode={call.mode} surfaceVisible={showCallStage} initialMicrophoneMuted={waitingOriginCall} registerLocalStop={registerCallMediaStop} registerControls={registerActiveMediaControls} /></View> : call.status === "ACTIVE" && localMediaStoppedCallId !== call.id ? <Notice text="Calls are unavailable right now. Please try again later." /> : null}
         {call.status === "ACTIVE" ? <Pressable testID="call-report-person" accessibilityRole="button" accessibilityLabel="Report this person" onPress={() => startReport(call.participant)} style={callStyles.reportAction}><Ionicons name="flag-outline" size={16} color={colors.textSecondary} /><Text style={callStyles.reportText}>Report this person</Text></Pressable> : null}
         </View>
       </> : <Empty icon="call-outline" title="No active call" body="Start a call from Home or Connect." action="Go home" onPress={() => setScreen("home")} />}
@@ -2420,7 +2429,7 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
 
   const blockedAccountsPage = <ScrollView contentContainerStyle={[s.page, centered]}><Pressable accessibilityRole="button" accessibilityLabel="Back to Settings" onPress={() => setScreen("settings")} style={s.back}><Ionicons name="chevron-back" size={24} color={colors.textPrimary} /></Pressable><Text style={s.eyebrow}>PRIVACY & SAFETY</Text><Text style={s.title}>Blocked accounts</Text>{message ? <Notice text={message} error={error} /> : null}<BlockedAccounts accounts={blockedAccounts} loading={blockedAccountsLoading} error={blockedAccountsError} unblockingId={blockedAccountsUpdatingId} onRefresh={() => void refreshBlockedAccounts()} onUnblock={(account) => void unblockAccount(account)} /></ScrollView>;
 
-  const page = ({ welcome, about, auth, verify, onboarding, home, discover, "creator-connect": session ? <CelebrityConnectScreen session={session} onBack={() => setScreen("home")} onJoinRoom={(roomId, mediaMode) => void openCreatorRoom(roomId, mediaMode)} onCall={(creator: CreatorDiscoveryProfile, mode) => void callProfile(creator, mode)} /> : welcome, spotlight: session ? <CreatorSpotlightScreen session={session} onBack={() => setScreen("home")} onRequestIntro={(creator, mode) => callProfile(creator, mode)} onReport={startReport} onBlock={block} /> : welcome, friends: friendsPage, rooms: roomsPage, "flirt-rooms": flirtRoomsPage, "room-category": roomCategoryPage, room: roomPage, games: <ConversationGames onBack={() => setScreen("home")} />, chat: chatScreen, history: historyPage, spin: spinPage, "spin-history": spinHistoryPage, "spin-rules": spinRulesPage, profile, "edit-profile": profileEdit, photo: profilePhoto, "gender-settings": profileSettingsPage, "discovery-settings": profileSettingsPage, "language-settings": profileSettingsPage, "location-settings": profileSettingsPage, "interest-settings": profileSettingsPage, "call-settings": profileSettingsPage, "avatar-selection": avatarSelectionPage, wallet: walletPage, host: hostPage, privacy: privacyPage, person: personPage, call: callPage, report: reportPage, settings, "release-notes": <ReleaseNotesScreen onBack={() => setScreen("settings")} />, notifications: notificationsPage, blocked: blockedAccountsPage } as const)[screen];
+  const page = ({ welcome, about, auth, verify, onboarding, home, discover, "creator-connect": session ? <CelebrityConnectScreen session={session} onBack={() => setScreen("home")} onJoinRoom={(roomId, mediaMode) => void openCreatorRoom(roomId, mediaMode)} onCall={(creator: CreatorDiscoveryProfile, mode) => void callProfile(creator, mode)} /> : welcome, spotlight: session ? <CreatorSpotlightScreen session={session} onBack={() => setScreen("home")} onRequestIntro={(creator, mode) => callProfile(creator, mode)} onReport={startReport} onBlock={block} /> : welcome, friends: friendsPage, rooms: roomsPage, "flirt-rooms": flirtRoomsPage, "room-category": roomCategoryPage, room: roomPage, games: <ConversationGames onBack={() => setScreen("home")} />, chat: chatScreen, history: historyPage, spin: spinPage, "spin-history": spinHistoryPage, "spin-rules": spinRulesPage, profile, "edit-profile": profileEdit, photo: profilePhoto, "gender-settings": profileSettingsPage, "discovery-settings": profileSettingsPage, "language-settings": profileSettingsPage, "location-settings": profileSettingsPage, "interest-settings": profileSettingsPage, "call-settings": profileSettingsPage, "avatar-selection": avatarSelectionPage, wallet: walletPage, host: hostPage, privacy: privacyPage, person: personPage, call: null, report: reportPage, settings, "release-notes": <ReleaseNotesScreen onBack={() => setScreen("settings")} />, notifications: notificationsPage, blocked: blockedAccountsPage } as const)[screen];
   const activeTabKey: Tab = screen === "creator-connect" || screen === "profile" ? "friends" : screen as Tab;
   const showTabBar = tabs.some(tab => tab.key === screen) || screen === "creator-connect" || screen === "profile";
   const tabBar = session && showTabBar ? <View style={[s.tabs, wide && s.rail]}>{wide ? <View style={{ paddingHorizontal: 12, paddingBottom: 22 }}><Brand /></View> : null}{tabs.map(tab => <Pressable key={tab.key} testID={`tab-${tab.key}`} accessibilityRole="tab" accessibilityState={{ selected: activeTabKey === tab.key }} onPress={() => { setScreen(tab.key); setMessage(""); }} style={[s.tab, wide && s.tabWide, activeTabKey === tab.key && s.tabActive]}><Ionicons name={tab.icon} size={21} color={activeTabKey === tab.key ? colors.primaryButton : colors.textMuted} /><Text style={[s.tabLabel, activeTabKey === tab.key && s.tabLabelActive]}>{tab.label}</Text></Pressable>)}</View> : null;
@@ -2441,7 +2450,11 @@ function AppRuntime({ onAccountCleared }: { onAccountCleared: () => void }) {
       else if (screen === "wallet") setScreen(walletReturnScreen);
       else closeProfileChild();
     }}
-  ><StatusBar style="dark" />{session && wide && tabBar ? <View style={s.wideShell}>{tabBar}<View style={s.wideContent}>{page}</View></View> : <View style={{ flex: 1 }}>{page}{!wide && tabBar}</View>}{session && !["welcome","auth","verify","onboarding"].includes(screen) ? <ConnectCallPreferencesSheet key={session.user.id} session={session} visible={waitingSheetOwner === session.user.id} engaged={Boolean(returnableCall)} onOpen={() => setWaitingSheetOwner(session.user.id)} onClose={() => setWaitingSheetOwner(null)} onEnded={text => notify(text,true)} onLeaseConfirmed={lease => { waitingConfirmationRef.current={userId:session.user.id,mode:lease.mode,confirmedAt:Date.now()}; }} onLeaseCleared={() => { if(waitingConfirmationRef.current?.userId===session.user.id) waitingConfirmationRef.current=null; }} /> : null}<LegalDocumentSheet visible={legalDocument !== null} document={legalDocument ?? "terms"} onClose={() => setLegalDocument(null)} /><RandomCallTypeSheet visible={randomSheetOpen} choices={randomCallModeChoices} pricing={randomPricing} pricingError={randomPricingError} onClose={() => setRandomSheetOpen(false)} onMatch={(mode) => { setRandomSheetOpen(false); void match(mode); }} onOpenCallSettings={() => { setRandomSheetOpen(false); openProfileRoute("callAvailability"); }} /></SafeAreaView>}<NativePushRegistration session={session} favouriteAlertsEnabled={favouritesState.notifyWhenOnline} onOpenFavourites={openFavouritesFromPush} onOpenIncomingCall={openIncomingCallFromPush} /></SafeAreaProvider></LanguageProvider>;
+  ><StatusBar style="dark" /><View style={{flex:1}}>
+      {!showCallStage ? (session && wide && tabBar ? <View style={s.wideShell}>{tabBar}<View style={s.wideContent}>{page}</View></View> : <View style={{flex:1}}>{page}{!wide && tabBar}</View>) : null}
+      {showCallStage || keepCallStage ? <View key={session && call ? callKey(session.user.id,call.id)+":"+call.provider : "call-empty"} testID="persistent-call-stage" pointerEvents={showCallStage ? "auto" : "none"} accessibilityElementsHidden={!showCallStage} importantForAccessibility={showCallStage ? "auto" : "no-hide-descendants"} style={[StyleSheet.absoluteFill,!showCallStage && {opacity:0}]}>{callPage}</View> : null}
+      {!showCallStage && keepCallStage && call && session ? <ActiveCallBubble key={callKey(session.user.id,call.id)} mode={call.mode} startedAt={call.startedAt} controls={mediaFooter} ending={endingCallId === call.id} stopped={localMediaStoppedCallId === call.id} onOpen={() => setScreen("call")} onEnd={() => void stopCall()} /> : null}
+    </View>{session && !["welcome","auth","verify","onboarding"].includes(screen) ? <ConnectCallPreferencesSheet key={session.user.id} session={session} visible={waitingSheetOwner === session.user.id} engaged={Boolean(returnableCall)} onOpen={() => setWaitingSheetOwner(session.user.id)} onClose={() => setWaitingSheetOwner(null)} onEnded={text => notify(text,true)} onLeaseConfirmed={lease => { waitingConfirmationRef.current={userId:session.user.id,mode:lease.mode,confirmedAt:Date.now()}; }} onLeaseCleared={() => { if(waitingConfirmationRef.current?.userId===session.user.id) waitingConfirmationRef.current=null; }} /> : null}<LegalDocumentSheet visible={legalDocument !== null} document={legalDocument ?? "terms"} onClose={() => setLegalDocument(null)} /><RandomCallTypeSheet visible={randomSheetOpen} choices={randomCallModeChoices} pricing={randomPricing} pricingError={randomPricingError} onClose={() => setRandomSheetOpen(false)} onMatch={(mode) => { setRandomSheetOpen(false); void match(mode); }} onOpenCallSettings={() => { setRandomSheetOpen(false); openProfileRoute("callAvailability"); }} /></SafeAreaView>}<NativePushRegistration session={session} favouriteAlertsEnabled={favouritesState.notifyWhenOnline} onOpenFavourites={openFavouritesFromPush} onOpenIncomingCall={openIncomingCallFromPush} /></SafeAreaProvider></LanguageProvider>;
 }
 
 function Loading({ label }: { label: string }) { return <View style={s.loading}><ActivityIndicator color={colors.primaryButton} /><Text style={s.small}>{label}</Text></View>; }

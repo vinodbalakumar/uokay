@@ -32,7 +32,7 @@ export type CallFooterMediaControls = {
 };
 type RegisterCallControls = (callId: string, controls: CallFooterMediaControls) => () => void;
 
-export function LiveMediaCall({ session, callId, mode, initialMicrophoneMuted=false, registerLocalStop, registerControls }: { session: AuthSession; callId: string; mode: CallMode; initialMicrophoneMuted?: boolean; registerLocalStop: RegisterLocalStop; registerControls: RegisterCallControls }) {
+export function LiveMediaCall({ session, callId, mode, surfaceVisible=true, initialMicrophoneMuted=false, registerLocalStop, registerControls }: { session: AuthSession; callId: string; mode: CallMode; surfaceVisible?:boolean; initialMicrophoneMuted?: boolean; registerLocalStop: RegisterLocalStop; registerControls: RegisterCallControls }) {
   const [credentials, setCredentials] = useState<{ serverUrl: string; participantToken: string } | null>(null);
   const [sdk, setSdk] = useState<{ native: LiveKitNative; client: LiveKitClient } | null>(null);
   const [error, setError] = useState("");
@@ -67,14 +67,14 @@ export function LiveMediaCall({ session, callId, mode, initialMicrophoneMuted=fa
   if (isExpoGo) return <Text style={s.message}>Audio and video calls need the UOkay development build. Expo Go does not include the call module.</Text>;
   if (error) return <Text style={s.error}>{error}</Text>;
   if (!sdk || !credentials) return <ActivityIndicator color={colors.primary} />;
-  return <><NativeRoom {...credentials} callId={callId} mode={mode} initialMicrophoneMuted={initialMicrophoneMuted} sdk={sdk} registerLocalStop={registerLocalStop} registerControls={registerControls} onRetry={() => {
+  return <><NativeRoom {...credentials} callId={callId} mode={mode} surfaceVisible={surfaceVisible} initialMicrophoneMuted={initialMicrophoneMuted} sdk={sdk} registerLocalStop={registerLocalStop} registerControls={registerControls} onRetry={() => {
     setCredentials(null);
     setError("");
     setCredentialAttempt(value => value + 1);
   }} /><CallRecordingInlineStatus session={session} callId={callId} /></>;
 }
 
-function NativeRoom({ serverUrl, participantToken, callId, mode, initialMicrophoneMuted, sdk, onRetry, registerLocalStop, registerControls }: { serverUrl: string; participantToken: string; callId: string; mode: CallMode; initialMicrophoneMuted:boolean; sdk: { native: LiveKitNative; client: LiveKitClient }; onRetry: () => void; registerLocalStop: RegisterLocalStop; registerControls: RegisterCallControls }) {
+function NativeRoom({ serverUrl, participantToken, callId, mode, surfaceVisible, initialMicrophoneMuted, sdk, onRetry, registerLocalStop, registerControls }: { serverUrl: string; participantToken: string; callId: string; mode: CallMode; surfaceVisible:boolean; initialMicrophoneMuted:boolean; sdk: { native: LiveKitNative; client: LiveKitClient }; onRetry: () => void; registerLocalStop: RegisterLocalStop; registerControls: RegisterCallControls }) {
   // One-to-one mobile calls use a bounded single camera layer. This avoids
   // decoder churn (180p/360p/8px transitions) and multiple encoders on low-RAM QA
   // devices. Transport congestion control still adapts bandwidth/framerate.
@@ -198,11 +198,11 @@ function NativeRoom({ serverUrl, participantToken, callId, mode, initialMicropho
 
   const LiveKitRoom = sdk.native.LiveKitRoom;
   return <LiveKitRoom room={room} serverUrl={serverUrl} token={participantToken} connect={audioReady} audio={false} video={false} connectOptions={{ autoSubscribe: true }} onDisconnected={() => { if (audioReady && !mediaLifecycle.isDisposed()) failMedia("Call media disconnected."); }} onError={error => { if (!mediaLifecycle.isDisposed()) failMedia(error.message); }}>
-    <NativeRoomControls callId={callId} mode={mode} initialMicrophoneMuted={initialMicrophoneMuted} room={room} sdk={sdk} registerControls={registerControls} backgroundNotice={backgroundNotice} isMediaStopped={mediaLifecycle.isDisposed} onUnsafeCamera={failMedia} diagnostics={rtcQaStatsEnabled(process.env.EXPO_PUBLIC_RTC_QA_STATS, serverUrl)} />
+    <NativeRoomControls callId={callId} mode={mode} surfaceVisible={surfaceVisible} initialMicrophoneMuted={initialMicrophoneMuted} room={room} sdk={sdk} registerControls={registerControls} backgroundNotice={backgroundNotice} isMediaStopped={mediaLifecycle.isDisposed} onUnsafeCamera={failMedia} diagnostics={rtcQaStatsEnabled(process.env.EXPO_PUBLIC_RTC_QA_STATS, serverUrl)} />
   </LiveKitRoom>;
 }
 
-function NativeRoomControls({ callId, mode, initialMicrophoneMuted, room, sdk, diagnostics, registerControls, backgroundNotice, isMediaStopped, onUnsafeCamera }: { callId: string; mode: CallMode; initialMicrophoneMuted:boolean; room: InstanceType<LiveKitClient["Room"]>; sdk: { native: LiveKitNative; client: LiveKitClient }; diagnostics: boolean; registerControls: RegisterCallControls; backgroundNotice: string; isMediaStopped: () => boolean; onUnsafeCamera: (message: string) => void }) {
+function NativeRoomControls({ callId, mode, surfaceVisible, initialMicrophoneMuted, room, sdk, diagnostics, registerControls, backgroundNotice, isMediaStopped, onUnsafeCamera }: { callId: string; mode: CallMode; surfaceVisible:boolean; initialMicrophoneMuted:boolean; room: InstanceType<LiveKitClient["Room"]>; sdk: { native: LiveKitNative; client: LiveKitClient }; diagnostics: boolean; registerControls: RegisterCallControls; backgroundNotice: string; isMediaStopped: () => boolean; onUnsafeCamera: (message: string) => void }) {
   const connection = sdk.native.useConnectionState();
   const cameraTracks = sdk.native.useTracks(mode === "VIDEO" ? [sdk.client.Track.Source.Camera] : []);
   const tracks = sdk.native.useTracks(mode === "VIDEO" ? [sdk.client.Track.Source.Camera, sdk.client.Track.Source.Microphone] : [sdk.client.Track.Source.Microphone], { onlySubscribed: true });
@@ -225,6 +225,7 @@ function NativeRoomControls({ callId, mode, initialMicrophoneMuted, room, sdk, d
   const appForeground = useRef(AppState.currentState === "active");
   const [cameraForeground, setCameraForeground] = useState(appForeground.current);
   const cameraWanted = useRef(false);
+  const surfaceVisibleRef=useRef(surfaceVisible);surfaceVisibleRef.current=surfaceVisible;
   const cameraForegroundEpoch = useRef(0);
   const cameraQueue = useRef<Promise<void>>(Promise.resolve());
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; cameraWanted.current = false; }; }, []);
@@ -236,7 +237,7 @@ function NativeRoomControls({ callId, mode, initialMicrophoneMuted, room, sdk, d
       const participant = room.localParticipant;
       const shouldEnable = () => mode === "VIDEO" && mounted.current && !isMediaStopped() &&
         appForeground.current && AppState.currentState === "active" &&
-        cameraWanted.current && room.state === "connected";
+        surfaceVisibleRef.current && cameraWanted.current && room.state === "connected";
       const pause = async () => {
         if (!participant.isCameraEnabled) return;
         try {
@@ -294,6 +295,14 @@ function NativeRoomControls({ callId, mode, initialMicrophoneMuted, room, sdk, d
     return () => subscription.remove();
   }, [mode, reconcileCamera, room]);
 
+  // A minimized video call pauses outgoing camera and requires explicit re-enable
+  // upon restore. Audio transport/AudioSession remain mounted.
+  useEffect(() => {
+    if (mode !== "VIDEO" || surfaceVisible) return;
+    cameraForegroundEpoch.current += 1;
+    cameraWanted.current=false;
+    void reconcileCamera(true).catch(()=>undefined);
+  },[mode,surfaceVisible,reconcileCamera]);
   useEffect(() => {
     if (mode !== "VIDEO") return;
     // A fixed visible video layer avoids decoder resize churn; explicitly
@@ -301,14 +310,14 @@ function NativeRoomControls({ callId, mode, initialMicrophoneMuted, room, sdk, d
     const syncRemoteVideo = () => {
       for (const participant of room.remoteParticipants.values()) {
         for (const publication of participant.videoTrackPublications.values()) {
-          if (publication.source === sdk.client.Track.Source.Camera) publication.setEnabled(cameraForeground);
+          if (publication.source === sdk.client.Track.Source.Camera) publication.setEnabled(cameraForeground && surfaceVisible);
         }
       }
     };
     syncRemoteVideo();
     room.on(sdk.client.RoomEvent.TrackPublished, syncRemoteVideo);
     return () => { room.off(sdk.client.RoomEvent.TrackPublished, syncRemoteVideo); };
-  }, [cameraForeground, mode, room, sdk]);
+  }, [cameraForeground, surfaceVisible, mode, room, sdk]);
   useEffect(() => {
     if (connection !== "connected" || initialPublication.current || isMediaStopped()) return;
     initialPublication.current = true;
@@ -325,7 +334,7 @@ function NativeRoomControls({ callId, mode, initialMicrophoneMuted, room, sdk, d
       // A microphone failure must not masquerade as a published camera, or prevent
       // the separately authorized camera capture. Never start after disconnection.
       if (mode === "VIDEO" && mounted.current && room.state === "connected" &&
-          appForeground.current && AppState.currentState === "active") {
+          appForeground.current && AppState.currentState === "active" && surfaceVisibleRef.current) {
         cameraWanted.current = true;
         try {
           await reconcileCamera();
@@ -403,7 +412,7 @@ function NativeRoomControls({ callId, mode, initialMicrophoneMuted, room, sdk, d
         }
       }
       else {
-        if (!appForeground.current || AppState.currentState !== "active") return;
+        if (!surfaceVisibleRef.current || !appForeground.current || AppState.currentState !== "active") return;
         cameraWanted.current = !room.localParticipant.isCameraEnabled;
         try { await reconcileCamera(); }
         catch (error) { cameraWanted.current = false; throw error; }
@@ -436,7 +445,7 @@ function NativeRoomControls({ callId, mode, initialMicrophoneMuted, room, sdk, d
   // Display-only opt-in gate: negotiated media transport is unchanged.
   const faceGate = useVideoFaceRenderGate({
     callId,
-    eligible: mode === "VIDEO" && cameraForeground && !controlBusy && !isMediaStopped() && connection === "connected" &&
+    eligible: surfaceVisible && mode === "VIDEO" && cameraForeground && !controlBusy && !isMediaStopped() && connection === "connected" &&
       room.remoteParticipants.size === 1 && isCameraEnabled && Boolean(localCamera && remoteCamera),
     local: localCamera?.publication.track?.mediaStreamTrack,
     remote: remoteCamera?.publication.track?.mediaStreamTrack,
@@ -456,7 +465,7 @@ function NativeRoomControls({ callId, mode, initialMicrophoneMuted, room, sdk, d
     if (!mounted.current || !captureReady || controlLock.current || !cameraFlipAvailable) return;
     const requestedEpoch = cameraForegroundEpoch.current;
     const allowed = () => cameraForegroundEpoch.current === requestedEpoch && mounted.current && !isMediaStopped() && appForeground.current && AppState.currentState === "active" &&
-      cameraWanted.current && room.state === "connected" && room.localParticipant.isCameraEnabled;
+      surfaceVisibleRef.current && cameraWanted.current && room.state === "connected" && room.localParticipant.isCameraEnabled;
     if (!allowed()) return;
     controlLock.current = true; setControlBusy(true);
     const pending = cameraQueue.current.catch(() => undefined).then(async () => {
@@ -489,7 +498,7 @@ function NativeRoomControls({ callId, mode, initialMicrophoneMuted, room, sdk, d
     {subscriptionError ? <Text accessibilityRole="alert" style={s.error}>Could not subscribe to a remote media track. Check your connection.</Text> : null}
     {captureError ? <Text accessibilityRole="alert" style={s.error}>{captureError}</Text> : null}
     {mode === "VIDEO" && cameraForeground && captureReady && !isCameraEnabled ? <Text style={s.caption}>Your camera is not publishing.</Text> : null}
-    {mode === "VIDEO" && cameraForeground ? <View testID="call-remote-video-surface" style={s.videoSurface}>
+    {mode === "VIDEO" && cameraForeground && surfaceVisible ? <View testID="call-remote-video-surface" style={s.videoSurface}>
       {remoteCamera && faceGate.open ? <VideoTrack key={remoteCamera.publication.trackSid} trackRef={remoteCamera} objectFit="cover" zOrder={0} style={s.remoteVideo} /> : <View style={s.videoWaiting}><Text style={s.videoWaitingText}>{faceGate.enabled ? "Show both faces to see video. Audio continues." : "Waiting for the other person's camera."}</Text></View>}
       {localCamera && !controlBusy ? <VideoTrack key={localCamera.publication.trackSid} trackRef={localCamera} objectFit="cover" mirror={cameraFacing === "user"} zOrder={1} style={s.localPreview} /> : null}
     </View> : null}

@@ -80,7 +80,7 @@ test("screen gate unmounts remote view, leaves audio and native remote track sub
   assert.match(room,/room\.remoteParticipants\.size === 1 && isCameraEnabled/);
   assert.match(room,/remoteCamera && faceGate\.open \? <VideoTrack/);
   assert.match(room,/Show both faces to see video\. Audio continues\./);
-  assert.match(room,/publication\.setEnabled\(cameraForeground\)/);
+  assert.match(room,/publication\.setEnabled\(cameraForeground && surfaceVisible\)/);
   assert.doesNotMatch(hook,/publishData|setMicrophoneEnabled|disconnect\(\)|_setVideoEffect/);
   assert.match(hook,/versionRef\.current\.epoch \+ 1/);
   assert.match(hook,/setActivation\(value => value \+ 1\)/);
